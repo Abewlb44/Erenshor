@@ -10,6 +10,11 @@ set "DLL=%~dp0src\AscendantRealms\bin\Release\netstandard2.1\AscendantRealms.dll
 if not exist "%DLL%" goto fail
 copy /Y "%DLL%" "%GAME%\plugins\AscendantRealms.dll"
 if errorlevel 1 goto fail
+if exist "%~dp0AtlasArt\icon00.rgba" (
+  if not exist "%GAME%\plugins\AtlasArt\" mkdir "%GAME%\plugins\AtlasArt"
+  copy /Y "%~dp0AtlasArt\*.rgba" "%GAME%\plugins\AtlasArt\"
+  if errorlevel 1 goto fail
+)
 echo Installed AscendantRealms. Launch Erenshor to test.
 pause
 exit /b 0

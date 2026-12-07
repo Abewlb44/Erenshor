@@ -24,6 +24,6 @@ Keep backup copies of saves before testing. Avoid bundling or redistributing cop
 
 ## First milestone
 
-Confirm the installed Erenshor version, whether it uses a Mono or IL2CPP Unity runtime, and an appropriate mod loader (potentially BepInEx). Once verified, implement and test the smallest loadable plugin before modifying character stats or saves.
+Confirm the installed Erenshor version, whether it uses a Mono or IL2CPP Unity runtime, and an appropriate mod loader (Lunaris (current community backend) or BepInEx for compatibility). Once verified, implement and test the smallest loadable plugin before modifying character stats or saves.
 
 This is an unofficial fan-made project and is not affiliated with the game developer.

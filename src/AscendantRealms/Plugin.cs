@@ -1,19 +1,21 @@
 using Lunaris;
 using UnityEngine;
 using AscendantRealms;
-[LunarisPlugin("AscendantRealms","0.3.0","Abewlb44","Grand Atlas preview")]
+[LunarisPlugin("AscendantRealms","0.3.1","Abewlb44","Grand Atlas preview")]
 public class AscendantRealmsPlugin:LunarisPlugin {
- GrandAtlas atlas; bool open; int branch=-1,node=0; float zoom=1; Vector2 pan; string status=""; GUIStyle title,small,detail;
+ GrandAtlas atlas; bool open; int branch=-1,node=0; float zoom=1; Vector2 pan; string status=""; GUIStyle title,small,detail; Texture2D orb;
  Color gold=new Color(.83f,.69f,.42f);
  void Awake(){atlas=new GrandAtlas();Debug.Log("[AscendantRealms] 0.3.0 Grand Atlas preview");}
  void Update(){if(Input.GetKeyDown(KeyCode.F8))open=!open;}
  void Fill(Rect r,Color c){var old=GUI.color;GUI.color=c;GUI.DrawTexture(r,Texture2D.whiteTexture);GUI.color=old;}
- void Line(Vector2 a,Vector2 b,Color c){var m=GUI.matrix;var d=b-a;GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y,d.x)*Mathf.Rad2Deg,a);Fill(new Rect(a.x,a.y,d.magnitude,2),c);GUI.matrix=m;}
- Color Tint(int b)=>Color.HSVToRGB(b/20f,.48f,.95f);
+ void Line(Vector2 a,Vector2 b,Color c){if(Event.current.type!=EventType.Repaint)return;int steps=Mathf.Max(1,Mathf.CeilToInt(Vector2.Distance(a,b)/1.5f));for(int j=0;j<=steps;j++){var p=Vector2.Lerp(a,b,j/(float)steps);Fill(new Rect(p.x-1,p.y-1,2,2),c);}}
+ Color Tint(int b)=>Color.HSVToRGB((b/20f+.28f)%1f,.48f,.95f);
  void Text(Rect r,string s,GUIStyle st,Color c){var old=GUI.contentColor;GUI.contentColor=c;GUI.Label(r,s,st);GUI.contentColor=old;}
  void OnGUI(){if(!open||atlas==null)return;
  if(title==null){title=new GUIStyle(GUI.skin.label){fontSize=22,alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};small=new GUIStyle(GUI.skin.label){fontSize=11,alignment=TextAnchor.MiddleCenter};detail=new GUIStyle(GUI.skin.label){fontSize=14,wordWrap=true};}
- float scale=Mathf.Min((Screen.width-12)/1000f,(Screen.height-12)/680f);var m=GUI.matrix;GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-1000*scale)/2,(Screen.height-680*scale)/2,0),Quaternion.identity,new Vector3(scale,scale,1));try{Draw();}finally{GUI.matrix=m;}}
+ float scale=Mathf.Min(1f,Mathf.Min((Screen.width-32)/1000f,(Screen.height-32)/680f));var m=GUI.matrix;GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-1000*scale)/2,(Screen.height-680*scale)/2,0),Quaternion.identity,new Vector3(scale,scale,1));try{Draw();}finally{GUI.matrix=m;}}
+ void OnDestroy(){if(orb!=null)Destroy(orb);}
+ void Orb(Vector2 p,float size,Color c,bool owned){if(orb==null){orb=new Texture2D(64,64,TextureFormat.RGBA32,false);for(int y=0;y<64;y++)for(int x=0;x<64;x++){float d=Vector2.Distance(new Vector2(x,y),new Vector2(31.5f,31.5f))/32f;float a=d<.62f?.22f:d<.78f?1f:Mathf.Clamp01((1-d)*2);orb.SetPixel(x,y,new Color(1,1,1,a));}orb.Apply();}var old=GUI.color;GUI.color=c;GUI.DrawTexture(new Rect(p.x-size/2,p.y-size/2,size,size),orb);GUI.color=old;if(owned)Fill(new Rect(p.x-3,p.y-3,6,6),c);}
  void Draw(){
  Fill(new Rect(0,0,1000,680),gold);Fill(new Rect(2,2,996,676),new Color(.08f,.075f,.065f));
  Text(new Rect(0,5,1000,35),"ASCENDANT REALMS | GRAND ATLAS",title,gold);
@@ -27,10 +29,10 @@ public class AscendantRealmsPlugin:LunarisPlugin {
  Fill(new Rect(0,0,730,530),new Color(.025f,.045f,.085f));
  var e=Event.current; if(new Rect(0,0,730,530).Contains(e.mousePosition)){if(e.type==EventType.ScrollWheel){zoom=Mathf.Clamp(zoom-e.delta.y*.12f,.65f,3f);e.Use();}if(e.type==EventType.MouseDrag&&e.button==1){pan+=e.delta;e.Use();}}
  var rng=new System.Random(550);for(int i=0;i<230;i++)Fill(new Rect(rng.Next(730),rng.Next(530),i%13==0?2:1,1),new Color(.65f,.75f,.95f,.4f));
- if(branch<0){for(int b=0;b<20;b++){float a=(b%10)*Mathf.PI*2/10+(b/10)*.28f;float radius=b<10?125:230;Vector2 p=Transform(new Vector2(365+Mathf.Cos(a)*radius*1.25f,265+Mathf.Sin(a)*radius));Line(Transform(new Vector2(365,265)),p,new Color(.35f,.31f,.23f));if(GUI.Button(new Rect(p.x-53,p.y-17,106,34),GrandAtlas.Specs[b]+"\n"+atlas.Count(b)+"/20",small)){branch=b;node=0;zoom=1;pan=Vector2.zero;break;}}}
+ if(branch<0){for(int b=0;b<20;b++){float a=(b%10)*Mathf.PI*2/10+(b/10)*.28f;float radius=b<10?125:230;Vector2 p=Transform(new Vector2(365+Mathf.Cos(a)*radius*1.25f,265+Mathf.Sin(a)*radius));Line(Transform(new Vector2(365,265)),p,new Color(.35f,.31f,.23f));Orb(p,32,Tint(b),atlas.Count(b)>0);if(GUI.Button(new Rect(p.x-53,p.y+16,106,34),GrandAtlas.Specs[b]+"\n"+atlas.Count(b)+"/20",small)||GUI.Button(new Rect(p.x-16,p.y-16,32,32),GUIContent.none,GUIStyle.none)){branch=b;node=0;zoom=1;pan=Vector2.zero;break;}}}
  else {var points=new Vector2[20];for(int i=0;i<20;i++){int depth=i==0?0:i<3?1:i<7?2:i<12?3:i<18?4:5;int start=depth==0?0:depth==1?1:depth==2?3:depth==3?7:depth==4?12:18;int count=depth==0?1:depth==1?2:depth==2?4:depth==3?5:depth==4?6:2;float x=365+(i-start-(count-1)*.5f)*105;float y=465-depth*85;points[i]=Transform(new Vector2(x,y));}
  for(int i=1;i<20;i++)Line(points[GrandAtlas.Parent(i)],points[i],atlas.Owned[branch,i]?Tint(branch):new Color(.26f,.3f,.37f));
- for(int i=0;i<20;i++){var p=points[i];float size=i<12?20:i<18?34:52;Color c=atlas.Owned[branch,i]?Tint(branch):atlas.Ready(branch,i)?gold:new Color(.32f,.35f,.42f);Fill(new Rect(p.x-size/2,p.y-size/2,size,size),c);Fill(new Rect(p.x-size/2+2,p.y-size/2+2,size-4,size-4),new Color(.09f,.12f,.18f));if(GUI.Button(new Rect(p.x-size/2,p.y-size/2,size,size),i<12?"+":i<18?"*":"# ",small))node=i;Text(new Rect(p.x-49,p.y+size/2,98,18),i==node?"SELECTED":atlas.Owned[branch,i]?"Owned":GrandAtlas.Cost(i)+" pt",small,c);}
+ for(int i=0;i<20;i++){var p=points[i];float size=i<12?26:i<18?42:64;Color c=atlas.Owned[branch,i]?Tint(branch):atlas.Ready(branch,i)?gold:new Color(.32f,.35f,.42f);Orb(p,size,c,atlas.Owned[branch,i]);Text(new Rect(p.x-size/2,p.y-size/2,size,size),i<12?"+":i<18?"*":"<>",small,c);if(GUI.Button(new Rect(p.x-size/2,p.y-size/2,size,size),GUIContent.none,GUIStyle.none))node=i;Text(new Rect(p.x-49,p.y+size/2,98,18),i==node?"SELECTED":atlas.Owned[branch,i]?"Owned":GrandAtlas.Cost(i)+" pt",small,c);}
  }
  GUI.EndGroup();
  Fill(new Rect(755,108,230,530),new Color(.15f,.13f,.10f));

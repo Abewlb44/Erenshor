@@ -7,9 +7,9 @@ namespace AscendantRealms
 {
     internal sealed partial class FusionGameplay
     {
-        private static int SpellHealingValue(int amount, float mastery, int rank, Stats caster, bool periodic) =>
+        private static int SpellHealingValue(int amount, float mastery, int rank, Stats caster, bool periodic, Spell spell = null) =>
             WorldrootGameplay.ScaleSpellHealing(amount, MasteryBonus(mastery, healing: true, periodic: periodic),
-                caster, FusionLedger.HealingPercent(rank));
+                caster, SpellLineProgression.HealingPercent(spell, rank));
 
         private static (int Amount, float Seconds) WardValues(int amount, float seconds) =>
             (StrengthenBuff(amount), ExtendBuff(seconds));
@@ -40,7 +40,7 @@ namespace AscendantRealms
             bool direct = NativeDirectHealing(spell) > 0;
             if (direct)
             {
-                string directHeal = $"Healing {SpellHealingValue(NativeHealBeforeAtlas(spell, caster), mastery, rank, caster, false)}";
+                string directHeal = $"Healing {SpellHealingValue(NativeHealBeforeAtlas(spell, caster), mastery, rank, caster, false, spell)}";
                 yield return directHeal;
             }
             var ticks = NativeHealingTicks(spell).Distinct().ToArray();
@@ -48,7 +48,7 @@ namespace AscendantRealms
             {
                 int bonus = caster == null ? 0 : Mathf.RoundToInt((caster.WisScaleMod / 100f) * caster.GetCurrentWis() * 10f);
                 if (caster != null && WorldrootGameplay.IsDruid(caster)) bonus += caster.GetCurrentWis();
-                yield return $"Healing {SpellHealingValue(tick + bonus + NativeRankHealingPerTick(spell, rank), mastery, rank, caster, true)} per tick";
+                yield return $"Healing {SpellHealingValue(tick + bonus + NativeRankHealingPerTick(spell, rank), mastery, rank, caster, true, spell)} per tick";
             }
             if (direct || ticks.Length > 0)
             {

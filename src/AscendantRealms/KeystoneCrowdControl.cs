@@ -396,8 +396,12 @@ namespace AscendantRealms
         private static void ApplyPoisonResistanceDebuffs(Stats __instance, ref int __result)
         {
             if (__instance.Myself == null || active == null || __result <= 0) return;
-            int reduction = active.HasPoisonMarker(__instance.Myself, EnemyDebuff.BrambleResistance) ? BrambleResistanceLoss
-                : active.HasPoisonMarker(__instance.Myself, EnemyDebuff.TangleResistance) ? TangleResistanceLoss : 0;
+            var target = __instance.Myself;
+            int reduction = Math.Max(
+                active.HasPoisonMarker(target, EnemyDebuff.BrambleResistance) ? BrambleResistanceLoss : 0,
+                active.HasPoisonMarker(target, EnemyDebuff.TangleResistance) ? TangleResistanceLoss : 0);
+            if (active.HasPoisonMarker(target, EnemyDebuff.ToxicityResistance)) reduction = Math.Max(reduction, ToxicityResistanceLoss);
+            if (active.HasPoisonMarker(target, EnemyDebuff.MeltingBonesResistance)) reduction = Math.Max(reduction, MeltingBonesResistanceLoss);
             __result = Math.Max(0, __result - reduction);
         }
 

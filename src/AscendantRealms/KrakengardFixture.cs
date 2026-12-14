@@ -90,6 +90,17 @@ namespace AscendantRealms
                     throw new InvalidOperationException("Could not activate Tier " + tier);
             }
             void Log(string message) => File.AppendAllText(path, message + Environment.NewLine);
+            if (Environment.GetEnvironmentVariable("AR_SPELL_LINES_TEST") == "1")
+            {
+                SetTier(0);
+                var targets = enemies.Where(npc => npc.NPCName == "A Brittle Skeleton")
+                    .Select(npc => npc.GetComponent<Character>()).Where(enemy => enemy && enemy.Alive && enemy.isActiveAndEnabled)
+                    .OrderBy(enemy => Vector3.Distance(enemy.transform.position, player.transform.position)).Take(1).ToArray();
+                if (targets.Length == 0) throw new InvalidOperationException("Could not find a live Bonepits skeleton.");
+                foreach (var step in FusionGameplay.VerifySpellLines(player, targets, path, Log)) yield return step;
+                Log("COMPLETE");
+                yield break;
+            }
             if (Environment.GetEnvironmentVariable("AR_KEYSTONE_RESONANCE_TEST") == "1")
             {
                 SetTier(0);

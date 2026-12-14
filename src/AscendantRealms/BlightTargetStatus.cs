@@ -12,7 +12,7 @@ namespace AscendantRealms
         private readonly Dictionary<Character, (StatusEffect Effect, float Ends)> blightDebuffs
             = new Dictionary<Character, (StatusEffect, float)>();
 
-        private enum EnemyDebuff { Chill, Freeze, Ignition, Venom, Bleed, SerpentVenom, Root, Stun, ArmorCrack, Scorch, Slow, Airborne, BramblePoison, FlameCrown, ThunderMark, DreamPrison, DreamPrisonSlow, PaladinMoonlit, PaladinSunlit, PaladinSunder, SpreadingPoison, DreamBond, ConvergenceBind, StarlightPin, BrambleResistance, TangleResistance }
+        private enum EnemyDebuff { Chill, Freeze, Ignition, Venom, Bleed, SerpentVenom, Root, Stun, ArmorCrack, Scorch, Slow, Airborne, BramblePoison, FlameCrown, ThunderMark, DreamPrison, DreamPrisonSlow, PaladinMoonlit, PaladinSunlit, PaladinSunder, SpreadingPoison, DreamBond, ConvergenceBind, StarlightPin, BrambleResistance, TangleResistance, ToxicityResistance, MeltingBonesResistance }
         private readonly Dictionary<(Character Target, EnemyDebuff Kind), (StatusEffect Effect, float Ends)> enemyDebuffs
             = new Dictionary<(Character, EnemyDebuff), (StatusEffect, float)>();
         private readonly Dictionary<EnemyDebuff, Spell> enemyDebuffSpells = new Dictionary<EnemyDebuff, Spell>();
@@ -79,6 +79,8 @@ namespace AscendantRealms
                     EnemyDebuff.BramblePoison => ("Bramble Poison", 3, 19),
                     EnemyDebuff.BrambleResistance => ("Poison Resistance Reduced", 3, 19),
                     EnemyDebuff.TangleResistance => ("Tangle · Poison Resistance Reduced", 3, 19),
+                    EnemyDebuff.ToxicityResistance => ("Toxicity · Poison Resistance Reduced", 3, 19),
+                    EnemyDebuff.MeltingBonesResistance => ("Melting Bones · Poison Resistance Reduced", 3, 19),
                     EnemyDebuff.SpreadingPoison => ("Spreading Poison", 3, 18),
                     EnemyDebuff.FlameCrown => ("Flame Crown", 5, 19),
                     EnemyDebuff.ThunderMark => ("Thunder Mark", 1, 19),
@@ -104,6 +106,8 @@ namespace AscendantRealms
                     EnemyDebuff.Ignition => "Burning for elemental damage over time.",
                     EnemyDebuff.BrambleResistance => $"Poison resistance reduced by up to {BrambleResistanceLoss} points.",
                     EnemyDebuff.TangleResistance => $"Poison resistance reduced by up to {TangleResistanceLoss} points.",
+                    EnemyDebuff.ToxicityResistance => $"Poison resistance reduced by up to {ToxicityResistanceLoss} points.",
+                    EnemyDebuff.MeltingBonesResistance => $"Poison resistance reduced by up to {MeltingBonesResistanceLoss} points.",
                     EnemyDebuff.ThunderMark => $"Takes {ThunderVulnerability}% more lightning spell damage.",
                     EnemyDebuff.DreamPrison => "The next spell cast or active combat skill is interrupted and triggers Void damage.",
                     EnemyDebuff.DreamPrisonSlow => $"Attacks {DreamPrisonSlow}% less often. New spell casts take {DreamPrisonSlow}% longer.",

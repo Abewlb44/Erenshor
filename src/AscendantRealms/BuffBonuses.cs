@@ -24,9 +24,13 @@ namespace AscendantRealms
         internal static int StrengthenBuff(int amount, Stats caster) => amount <= 0 ? amount
             : amount + Mathf.RoundToInt(amount * BuffPotency(caster) / 100f);
 
-        private static int StrengthenRankedBuff(Spell spell, int amount, Stats caster, int? rank = null) =>
-            amount <= 0 ? amount : amount + Mathf.RoundToInt(amount
-                * (BuffPotency(caster) + 2f * (rank ?? FusionGameplay.CastingRank(spell, caster))) / 100f);
+        private static int StrengthenRankedBuff(Spell spell, int amount, Stats caster, int? rank = null)
+        {
+            if (amount <= 0) return amount;
+            int fusionRank = rank ?? FusionGameplay.CastingRank(spell, caster);
+            return amount + Mathf.RoundToInt(amount * (BuffPotency(caster)
+                + 2 * fusionRank + SpellLineProgression.BuffPotency(spell, fusionRank)) / 100f);
+        }
 
         internal static float ExtendBuff(float seconds, Stats caster) => seconds * (1f + BuffDuration(caster) / 100f);
 

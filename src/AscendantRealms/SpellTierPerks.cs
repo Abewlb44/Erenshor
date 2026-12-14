@@ -132,8 +132,8 @@ namespace AscendantRealms
             if (style == TierStyle.Renewal && !effect.Periodic) return;
             if (effect.Periodic && offense && style != TierStyle.Affliction && style != TierStyle.Siphon) return;
 
-            int power = TierPower(rank, linked: true);
-            int payload = Math.Min(6 + player.Level, Pct(effect.Amount, power));
+            int power = TierPower(rank, linked: true) + SpellLineProgression.PerkPower(effect.Spell, rank);
+            int payload = Math.Min(6 + player.Level + 4 * SpellLineProgression.PerkStrength(effect.Spell), Pct(effect.Amount, power));
             bool triggered = TriggerTierEffect(player, effect, style, grade, power, payload, rank);
             bool milestone = ApplyRankMilestones(player, effect, style, rank, payload);
             if (!triggered && !milestone) return;
@@ -220,7 +220,8 @@ namespace AscendantRealms
                     return true;
                 case TierStyle.Control:
                     if (!Engaged(target, caster)) return false;
-                    ApplyShortSlow(target, grade == 3 ? 15 : grade == 2 ? 10 : 6, grade == 3 ? 5f : 3f);
+                    ApplyShortSlow(target, (grade == 3 ? 15 : grade == 2 ? 10 : 6)
+                        + 2 * SpellLineProgression.PerkStrength(effect.Spell), grade == 3 ? 5f : 3f);
                     if (grade == 3) MarkTierExposure(target, 4);
                     return true;
                 default:
@@ -237,8 +238,9 @@ namespace AscendantRealms
             switch (style)
             {
                 case TierStyle.Strike:
-                    ArmorCrack(target, capstone ? 5 : 3, 5f);
-                    if (capstone) MarkTierExposure(target, 5);
+                    int succession = SpellLineProgression.PerkStrength(effect.Spell);
+                    ArmorCrack(target, (capstone ? 5 : 3) + succession, 5f);
+                    if (capstone) MarkTierExposure(target, 5 + succession);
                     return true;
                 case TierStyle.Chain:
                     var arc = TierEnemies(caster, target.transform.position, target, 1).FirstOrDefault();
@@ -322,7 +324,7 @@ namespace AscendantRealms
                         : Heal(caster, Math.Min(Pct(player.CurrentMaxHP, 1), Pct(payload, 25)));
                 case TierStyle.Focus:
                     focusCharge = (effect.Spell, Time.time + (capstone ? 15f : rank >= 8 ? 13f : 12f),
-                        capstone ? 20 : rank >= 8 ? 17 : 14);
+                        FocusRefund(effect.Spell, rank));
                     if (capstone && PrimesQuickcast(effect.Spell)) quickcast = (effect.Spell, Time.time + 8f);
                     return true;
                 case TierStyle.Control:
@@ -611,10 +613,10 @@ namespace AscendantRealms
             tickLeechRemainder = 0;
         }
 
-        private static string SpellTierEffect(TierStyle style, AfflictionKind affliction, int rank, bool atlasBoost)
+        private static string SpellTierEffect(TierStyle style, AfflictionKind affliction, int rank, bool atlasBoost, Spell spell)
         {
             int grade = TierGrade(rank);
-            int power = TierPower(rank, linked: atlasBoost);
+            int power = TierPower(rank, linked: atlasBoost) + SpellLineProgression.PerkPower(spell, rank);
             string effect;
             switch (style)
             {
@@ -653,8 +655,9 @@ namespace AscendantRealms
                     effect = $"Your next different spell that damages or heals refunds up to {power - 4}% of its base mana cost within 10s.";
                     break;
                 case TierStyle.Control:
-                    effect = grade == 3 ? "Slow by 15% for 5s and expose the enemy to 4% more damage on the next hit."
-                        : $"Slow eligible enemies by {(grade == 2 ? 10 : 6)}% for 3s.";
+                    int extra = 2 * SpellLineProgression.PerkStrength(spell);
+                    effect = grade == 3 ? $"Slow by {15 + extra}% for 5s and expose the enemy to 4% more damage on the next hit."
+                        : $"Slow eligible enemies by {(grade == 2 ? 10 : 6) + extra}% for 3s.";
                     break;
                 default: throw new ArgumentOutOfRangeException(nameof(style));
             }
@@ -680,6 +683,9 @@ namespace AscendantRealms
                     : $"A damaging tick leaves a faint echo for up to {power}% of its damage.";
             }
         }
+
+        private static int FocusRefund(Spell spell, int rank) =>
+            (rank >= 10 ? 20 : rank >= 8 ? 17 : 14) + SpellLineProgression.PerkStrength(spell);
 
         private static string DescribeCinderTier(int grade) =>
             (grade == 1 ? "One ember flares after 1.25s." : "Two embers flare after 1.25s and 2.5s, splitting the bonus damage.")
@@ -732,11 +738,19 @@ namespace AscendantRealms
                     : grade == 3 ? six : grade == 5 && style == TierStyle.Area && spell != null
                         && HasTierName(spell.SpellName, "bramble", "thorn", "root", "vine")
                         ? "The aftershock can root up to two eligible enemies for 1.15s." : grade == 5 ? ten
-                    : grade == 4 && style == TierStyle.Focus ? "Prime a 17% base mana refund within 13s."
+                    : grade == 4 && style == TierStyle.Focus ? $"Prime a {FocusRefund(spell, milestone)}% base mana refund within 13s."
                     : grade == 4 && style == TierStyle.Frost ? "Cold snaps crack the armor of already rooted or stunned enemies."
-                    : SpellTierEffect(style, affliction, milestone, atlasBoost);
+                    : SpellTierEffect(style, affliction, milestone, atlasBoost, spell);
+                int succession = SpellLineProgression.PerkStrength(spell);
+                if (style == TierStyle.Focus && succession > 0 && (grade == 3 || grade == 5))
+                    effect = $"Prime a {FocusRefund(spell, milestone)}% base mana refund for your next successful different spell within {(grade == 5 ? 15 : 12)}s."
+                        + (grade == 5 && PrimesQuickcast(spell) ? " Your next different native damage or healing spell with a base cast of 2s or less is instant within 8s." : "");
                 if (grade >= 3 && UsesTierDamageBudget(style, affliction))
-                    effect += $" Base proc damage budget rises to {TierPower(milestone, atlasBoost)}% of the triggering hit.";
+                    effect += $" Base proc damage budget rises to {TierPower(milestone, atlasBoost) + SpellLineProgression.PerkPower(spell, milestone)}% of the triggering hit.";
+                if (succession > 0 && style == TierStyle.Strike && (grade == 3 || grade == 5))
+                    effect = grade == 5
+                        ? $"Crack armor by {5 + succession}% for 5s and expose the enemy to {5 + succession}% more damage on the next hit."
+                        : $"Crack armor by {3 + succession}% for 5s.";
                 effect += SelectedDotMilestoneText(spell, milestone);
                 return $"+{milestone} {(!nodeOwned || rank < milestone ? "(locked) " : "")}{effect}";
             }).ToArray());
@@ -794,21 +808,22 @@ namespace AscendantRealms
             }
             if (WorldrootGameplay.HasRankedStatBuff(spell) || WorldrootGameplay.HasRankedStatBuff(spell.StatusEffectToApply))
                 sections.Add(new AtlasTextSection("Stat buff rank bonus", rank == 0
-                    ? "Eligible stats gain 2% potency per fusion rank." : $"Eligible stats gain +{2 * rank}% potency from fusion."));
+                    ? $"Eligible stats gain up to +{20 + SpellLineProgression.BuffPotency(spell, 10)}% potency at +10."
+                    : $"Eligible stats gain +{2 * rank + SpellLineProgression.BuffPotency(spell, rank)}% potency from fusion."));
             if (style == TierStyle.Shatter && grade > 0)
                 sections.Add(new AtlasTextSection("Scatter damage", $"{ScatterRate(rank) / 10f:0.#}% of the initial hit, split across the fragments."));
             if (IsHealingSpell(spell))
                 sections.Insert(0, new AtlasTextSection("Healing rank bonus", rank == 0
-                    ? "Healing increases at every rank, up to +32% at +10. Applies to healing over time."
-                    : $"+{FusionLedger.HealingPercent(rank)}% healing, including healing over time."));
+                    ? $"Healing increases at every rank, up to +{SpellLineProgression.HealingPercent(spell, 10)}% at +10. Applies to healing over time."
+                    : $"+{SpellLineProgression.HealingPercent(spell, rank)}% healing, including healing over time."));
             if (spell.Id == MinorRegenerationSpellId)
                 sections.Insert(1, new AtlasTextSection("Regeneration per rank", rank == 0
                     ? "Adds 1 base HP to every healing tick per rank before healing bonuses."
                     : $"+{NativeRankHealingPerTick(spell, rank)} base HP per healing tick before healing bonuses."));
             if (IsDamageSpell(spell))
                 sections.Insert(0, new AtlasTextSection("Damage rank bonus", rank == 0
-                    ? "Damage increases by 7.5% per rank, up to +75% at +10."
-                    : $"+{DamagePercent(rank):0.#}% damage, including any damage over time."));
+                    ? $"Damage increases by +{SpellLineProgression.DamagePercent(spell, 1):0.#}% per rank, up to +{SpellLineProgression.DamagePercent(spell, 10):0.#}% at +10."
+                    : $"+{SpellLineProgression.DamagePercent(spell, rank):0.#}% damage, including any damage over time."));
             if (IsUtilitySpell(spell))
             {
                 var timing = rank == 0 ? "Each rank adds 1% shorter cast and recovery times before diminishing returns."

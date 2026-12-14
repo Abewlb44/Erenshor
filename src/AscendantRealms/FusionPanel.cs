@@ -97,9 +97,9 @@ namespace AscendantRealms
                     if (FusionGameplay.IsNativeSummon(spell))
                         GUI.Label(new Rect(263, y + 3, 156, 28), $"+{FusionLedger.NativeSummonGrowth(rank, FusionGameplay.HasSpellTierNode(spell)).Health}% pet HP");
                     else if (FusionGameplay.IsHealingSpell(spell))
-                        GUI.Label(new Rect(263, y + 3, 156, 28), $"+{FusionLedger.HealingPercent(rank)}% healing");
+                        GUI.Label(new Rect(263, y + 3, 156, 28), $"+{SpellLineProgression.HealingPercent(spell, rank)}% healing");
                     else if (FusionGameplay.IsDamageSpell(spell))
-                        GUI.Label(new Rect(263, y + 3, 105, 28), $"+{FusionGameplay.DamagePercent(rank)}% dmg");
+                        GUI.Label(new Rect(263, y + 3, 105, 28), $"+{SpellLineProgression.DamagePercent(spell, rank):0.#}% dmg");
                     else
                         GUI.Label(new Rect(263, y + 3, 105, 28), $"−{rank}% timing");
                 }

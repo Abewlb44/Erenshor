@@ -488,9 +488,9 @@ namespace AscendantRealms
             var effect = recipient.StatusEffects[effectIndex];
             if (amount > 0 && effect.Effect != null && !effect.Effect.WornEffect && effect.Owner != null)
             {
-                var (rank, extra) = FusionGameplay.RankedHealingTick(effect, effect.Owner.MyStats);
+                var (healingPercent, extra) = FusionGameplay.RankedHealingTick(effect, effect.Owner.MyStats);
                 int scaled = ScaleSpellHealing(amount, FusionGameplay.PeriodicMasteryBonus(effect, effect.Owner.MyStats) + extra,
-                    effect.Owner.MyStats, FusionLedger.HealingPercent(rank));
+                    effect.Owner.MyStats, healingPercent);
                 if (!effect.Effect.Lifetap)
                     scaled = Mathf.RoundToInt(scaled * HealingCriticals.Roll(effect.Owner, nativeHealingAscension: false));
                 int healed = Math.Min(scaled, recipient.CurrentMaxHP - recipient.CurrentHP);

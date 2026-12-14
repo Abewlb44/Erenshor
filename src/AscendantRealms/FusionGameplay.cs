@@ -347,16 +347,16 @@ namespace AscendantRealms
             var save = active?.GetLedger(caster);
             if (save == null) return 0;
             int rank = save.Rank(SpellKey(spell));
-            return FusionLedger.HealingPercent(rank);
+            return SpellLineProgression.HealingPercent(spell, rank);
         }
 
-        internal static (int Rank, int FlatHealing) RankedHealingTick(StatusEffect status, Stats caster)
+        internal static (int HealingPercent, int FlatHealing) RankedHealingTick(StatusEffect status, Stats caster)
         {
             var save = active?.GetLedger(caster);
             if (save == null) return default;
             var spell = active.OriginOf(status, save);
             int rank = save.Rank(SpellKey(spell));
-            return (rank, NativeRankHealingPerTick(spell, rank));
+            return (SpellLineProgression.HealingPercent(spell, rank), NativeRankHealingPerTick(spell, rank));
         }
 
         internal static bool IsHealingSpell(Spell spell) => spell != null && !spell.WornEffect && !IsNativeSummon(spell)
@@ -376,10 +376,10 @@ namespace AscendantRealms
         internal static int CastingRank(Spell spell, Stats caster) => spell == null || spell.WornEffect
             ? 0 : active?.GetLedger(caster)?.Rank(SpellKey(spell)) ?? 0;
 
-        internal static float RankedDamage(float amount, int rank)
+        internal static float RankedDamage(float amount, int rank, Spell nativeSpell = null)
         {
             if (rank == 0 || amount <= 0) return amount;
-            float increased = amount * (1f + DamagePercent(rank) / 100f);
+            float increased = amount * (1f + SpellLineProgression.DamagePercent(nativeSpell, rank) / 100f);
             if (rank < 5) return increased;
             int nativeDamage = Mathf.RoundToInt(amount);
             return nativeDamage > 0 && Mathf.RoundToInt(increased) == nativeDamage ? nativeDamage + 1 : increased;
@@ -420,7 +420,7 @@ namespace AscendantRealms
                 }
             }
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(caster, spell, periodic, damageType, effect, bleeding);
-            return RankedDamage((amount + flat) * (1f + general / 100f) * (1f + specific / 100f), rank) * damageMultiplier;
+            return RankedDamage((amount + flat) * (1f + general / 100f) * (1f + specific / 100f), rank, spell) * damageMultiplier;
         }
 
         private static void AfterHotbarHover(Spell ___AssignedSpell, Hotkeys.HKType ___thisHK, string ___HKName)
@@ -523,8 +523,9 @@ namespace AscendantRealms
             if (compact) return values;
             float spellBonus = EquipmentEnchantments.SpellDamage(caster, spell.Id);
             string enchant = spellBonus > 0 ? $" · +{spellBonus:0.##}% equipped affixes" : "";
-            return values.Length > 0 ? $"{values} (+{DamagePercent(rank)}% fusion{enchant}, before other modifiers)"
-                : $"Spell damage +{DamagePercent(rank)}% fusion{enchant}";
+            float fusionBonus = SpellLineProgression.DamagePercent(spell, rank);
+            return values.Length > 0 ? $"{values} (+{fusionBonus:0.#}% fusion{enchant})"
+                : $"Spell damage +{fusionBonus:0.#}% fusion{enchant}";
         }
 
         internal static int ManaDiscount(Spell spell, int rank)

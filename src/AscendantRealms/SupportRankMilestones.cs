@@ -131,20 +131,21 @@ namespace AscendantRealms
             var target = effect.Target.Myself;
             if (style == TierStyle.Companion) target = ActiveCompanion(caster);
             if (!Friendly(target, caster) || !Near(target, caster, 22f)) return false;
+            int succession = SpellLineProgression.PerkStrength(effect.Spell);
             switch (style)
             {
                 case TierStyle.Mend:
                     if (IsMysticMend(effect.Spell))
-                        GrantRankResists(target, rank >= 8 ? 12 : 8, 0, 0, rank >= 6 ? 13f : 10f);
+                        GrantRankResists(target, (rank >= 8 ? 12 : 8) + succession, 0, 0, rank >= 6 ? 13f : 10f);
                     else
-                        FortifyRank(target, rank >= 8 ? 12 : 8, rank >= 6 ? 13f : 10f);
+                        FortifyRank(target, (rank >= 8 ? 12 : 8) + succession, rank >= 6 ? 13f : 10f);
                     if (rank >= 4 && BelowHalfBeforeHeal(effect))
                         GrantTierWard(target, rank >= 10 ? 5 : 3, 10f);
                     return true;
                 case TierStyle.Group:
                     var guard = InjuredTierAllies(caster, target, 1).FirstOrDefault() ?? target;
-                    GrantTierWard(guard, rank >= 6 ? 3 : 2, rank >= 4 ? 12f : 10f);
-                    if (rank >= 8) GrantRankResists(guard, 0, 8, 0, 12f);
+                    GrantTierWard(guard, rank >= 6 ? 3 : 2, (rank >= 4 ? 12f : 10f) + succession);
+                    if (rank >= 8) GrantRankResists(guard, 0, 8 + succession, 0, 12f);
                     if (rank >= 10 && guard != target) GrantTierWard(target, 2, 12f);
                     return true;
                 case TierStyle.Renewal:
@@ -157,7 +158,7 @@ namespace AscendantRealms
                             return;
                         }
                         if (TierHeal(target, payload, rank >= 8 ? 3 : 2) && rank >= 8)
-                            FortifyRank(target, 8, 10f);
+                            FortifyRank(target, 8 + succession, 10f);
                     });
                     return true;
                 case TierStyle.Companion:
@@ -166,7 +167,8 @@ namespace AscendantRealms
                     return true;
                 default:
                     FortifyRank(target, 0, rank >= 4 ? 12f : 10f,
-                        rank >= 8 ? DefensiveRankArmor(6, 18) : DefensiveRankArmor(3, 14), armorMasteryKey: MasteryKey(effect.Spell));
+                        (rank >= 8 ? DefensiveRankArmor(6, 18) : DefensiveRankArmor(3, 14)) + succession * 2,
+                        armorMasteryKey: MasteryKey(effect.Spell));
                     bool thorns = rank >= 10 && IsRetaliatoryDefence(effect.Spell);
                     if (rank >= 6 && MasteryKey(effect.Spell) != BloodPactKey)
                         GrantTierWard(target, rank >= 10 && !thorns ? 4 : 2, 10f);
@@ -177,24 +179,25 @@ namespace AscendantRealms
 
         private static string[] SupportMilestoneText(TierStyle style, Spell spell)
         {
+            int succession = SpellLineProgression.PerkStrength(spell);
             switch (style)
             {
                 case TierStyle.Mend:
                     bool mystic = IsMysticMend(spell);
-                    return new[] { mystic ? "A useful heal grants +8 magic resistance for 10s." : "A useful heal grants its target +8% armor for 10s.",
+                    return new[] { mystic ? $"A useful heal grants +{8 + succession} magic resistance for 10s." : $"A useful heal grants its target +{8 + succession}% armor for 10s.",
                         "If the target started at half health or lower, also ward for 3% of maximum health for 10s.",
-                        "The protection lasts 13s.", mystic ? "The bonus rises to +12 magic resistance." : "The armor bonus rises to 12%.",
+                        "The protection lasts 13s.", mystic ? $"The bonus rises to +{12 + succession} magic resistance." : $"The armor bonus rises to {12 + succession}%.",
                         "The emergency ward rises to 5%." };
-                case TierStyle.Group: return new[] { "Ward a nearby injured ally for 2% of maximum health for 10s. With no other injured ally, ward the healed target.",
-                    "The ward lasts 12s.", "The ward absorbs 3% of maximum health.",
-                    "The warded ally gains +8 elemental resistance for 12s.", "When the ward goes to another ally, also ward the healed target for 2%." };
+                case TierStyle.Group: return new[] { $"Ward a nearby injured ally for 2% of maximum health for {10 + succession}s. With no other injured ally, ward the healed target.",
+                    $"The ward lasts {12 + succession}s.", "The ward absorbs 3% of maximum health.",
+                    $"The warded ally gains +{8 + succession} elemental resistance for 12s.", "When the ward goes to another ally, also ward the healed target for 2%." };
                 case TierStyle.Renewal: return new[] { "A useful tick plants a seed that delivers one small follow-up heal after 3s.",
                     "The seed matures after 2s.", "If the target is full when the seed matures, restore 1% of its maximum mana instead.",
-                    "When the seed heals, it also grants +8% armor for 10s.", "The seed restores 2% maximum mana when the target is full." };
+                    $"When the seed heals, it also grants +{8 + succession}% armor for 10s.", "The seed restores 2% maximum mana when the target is full." };
                 case TierStyle.Companion: return new[] { "Grant your companion +6% armor for 10s.", "The armor bonus lasts 12s.",
                     "The armor bonus rises to 10%.", "The companion's next attack within 10s gains 5% damage.", "That attack gains 8% damage." };
-                default: return new[] { $"Grant the recipient +{ArmorBuffPreview(DefensiveRankArmor(3, 14), spell)} AC for 10s.", "The AC bonus lasts 12s.",
-                    "Also ward the recipient for 2% of maximum health for 10s.", $"The bonus rises to +{ArmorBuffPreview(DefensiveRankArmor(6, 18), spell)} AC.",
+                default: return new[] { $"Grant the recipient +{ArmorBuffPreview(DefensiveRankArmor(3, 14) + succession * 2, spell)} AC for 10s.", "The AC bonus lasts 12s.",
+                    "Also ward the recipient for 2% of maximum health for 10s.", $"The bonus rises to +{ArmorBuffPreview(DefensiveRankArmor(6, 18) + succession * 2, spell)} AC.",
                     spell != null && IsRetaliatoryDefence(spell)
                         ? "The next close-range physical hit within 12s retaliates with Poison Thorns. Poison resistance and your damage-over-time bonuses affect the hit."
                         : "The ward rises to 4%." };

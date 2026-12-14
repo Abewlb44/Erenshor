@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><TargetFramework>net48</TargetFramework><AssemblyName>ErenshorCoop80Runtime</AssemblyName><Version>0.7.66</Version><LangVersion>latest</LangVersion><GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Erenshor</GameDir></PropertyGroup>
+<PropertyGroup>
+<FrameworkPathOverride>$(GameDir)\Erenshor_Data\Managed</FrameworkPathOverride>
+<AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+</PropertyGroup>
+<ItemGroup>
+<Reference Include="UnityEngine.ScreenCaptureModule"><HintPath>$(FrameworkPathOverride)\UnityEngine.ScreenCaptureModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(FrameworkPathOverride)\UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.AudioModule"><HintPath>$(FrameworkPathOverride)\UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.PhysicsModule"><HintPath>$(FrameworkPathOverride)\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.AIModule"><HintPath>$(FrameworkPathOverride)\UnityEngine.AIModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.AnimationModule"><HintPath>$(FrameworkPathOverride)\UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="netstandard"><HintPath>$(FrameworkPathOverride)\netstandard.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\Erenshor_Data\Managed\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="0Harmony"><HintPath>$(HarmonyPath)</HintPath><Private>false</Private></Reference>
+<Reference Include="Lunaris"><HintPath>$(GameDir)\Lunaris.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.CoreModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.UI"><HintPath>$(FrameworkPathOverride)\UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="Unity.TextMeshPro"><HintPath>$(GameDir)\Erenshor_Data\Managed\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="UnityEngine.UIModule"><HintPath>$(FrameworkPathOverride)\UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="Steamworks"><HintPath>$(FrameworkPathOverride)\com.rlabrecque.steamworks.net.dll</HintPath><Private>false</Private></Reference></ItemGroup>
+</Project>

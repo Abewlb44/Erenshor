@@ -10,6 +10,15 @@ $ErrorActionPreference = 'Stop'
 $repository = 'Abewlb44/Erenshor'
 $branch = 'main'
 
+function Get-Sha256([string] $File) {
+    $stream = [IO.File]::OpenRead($File)
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+        finally { $sha.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
 function Find-Dependency([string] $Requested, [string[]] $Candidates) {
     if ($Requested) { return (Resolve-Path -LiteralPath $Requested).Path }
     foreach ($candidate in $Candidates) {
@@ -21,6 +30,46 @@ function Assert-GameClosed([string] $Executable) {
     foreach ($process in @(Get-Process Erenshor -ErrorAction SilentlyContinue)) {
         if (!$process.Path -or $process.Path -eq $Executable) {
             throw 'Close this copy of Erenshor normally, then run the updater again.'
+        }
+    }
+}
+
+function Install-UpdateFiles($Files, [string] $BackupDirectory) {
+    $staged = [Collections.Generic.List[object]]::new()
+    try {
+        foreach ($entry in $Files.GetEnumerator()) {
+            $target = $entry.Key
+            $source = $entry.Value
+            $pending = $target + '.' + [Guid]::NewGuid().ToString('N') + '.pending'
+            $backup = Join-Path $BackupDirectory ([IO.Path]::GetFileName($target))
+            $item = [pscustomobject]@{ Target = $target; Pending = $pending; Backup = $backup; Installed = $false }
+            $staged.Add($item)
+            Copy-Item -LiteralPath $source -Destination $pending
+            if ((Get-Sha256 $pending) -ne (Get-Sha256 $source)) { throw "Copy verification failed for $target." }
+        }
+        New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+        foreach ($item in $staged) {
+            if (Test-Path -LiteralPath $item.Target -PathType Leaf) {
+                [IO.File]::Replace($item.Pending, $item.Target, $item.Backup)
+            } else {
+                [IO.File]::Move($item.Pending, $item.Target)
+            }
+            $item.Installed = $true
+        }
+    } catch {
+        for ($i = $staged.Count - 1; $i -ge 0; $i--) {
+            $item = $staged[$i]
+            if (!$item.Installed) { continue }
+            if (Test-Path -LiteralPath $item.Backup -PathType Leaf) {
+                [IO.File]::Copy($item.Backup, $item.Target, $true)
+            } else {
+                Remove-Item -LiteralPath $item.Target
+            }
+        }
+        throw
+    } finally {
+        foreach ($item in $staged) {
+            if (Test-Path -LiteralPath $item.Pending -PathType Leaf) { Remove-Item -LiteralPath $item.Pending }
         }
     }
 }
@@ -52,8 +101,11 @@ $heroic = Find-Dependency $HeroicEnginePath @(
     (Join-Path $buildDependencies 'HeroicEngine.dll'), (Join-Path $plugins 'ErenshorHeroicdifficulty.dll')
 )
 $destination = Join-Path $plugins 'AscendantRealms.dll'
+$coop = @(Get-ChildItem -LiteralPath $plugins -Recurse -File -Filter 'ErenshorCoop80Runtime.dll')
+if ($coop.Count -gt 1) { throw 'Keep one installed copy of ErenshorCoop80Runtime.dll before updating.' }
+$coopDestination = if ($coop.Count -eq 1) { $coop[0].FullName }
 $stateFile = Join-Path $game '.ascendant-realms-install.json'
-$gameHash = (Get-FileHash -LiteralPath $gameAssembly -Algorithm SHA256).Hash
+$gameHash = Get-Sha256 $gameAssembly
 $state = $null
 $lock = [IO.File]::Open((Join-Path $plugins '.ascendant-realms-update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
@@ -72,9 +124,10 @@ try {
     $commit = (Invoke-RestMethod -Uri "$api/commits/$branch" -Headers $headers -TimeoutSec 30).sha
     if ($commit -cnotmatch '^[0-9a-f]{40}$') { throw 'GitHub did not return a valid commit ID.' }
 
-    if (!$Force -and $state.commit -eq $commit -and $state.gameSha256 -eq $gameHash -and
+    if (!$Force -and ($state.commit -eq $commit -or $state.updateBaseCommit -eq $commit) -and $state.gameSha256 -eq $gameHash -and
         (Test-Path -LiteralPath $destination -PathType Leaf) -and
-        $state.dllSha256 -eq (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash) {
+        $state.dllSha256 -eq (Get-Sha256 $destination) -and
+        (!$coopDestination -or $state.coopSha256 -eq (Get-Sha256 $coopDestination))) {
         Write-Host "Ascendant Realms $($state.version) is already current for this game copy."
         return
     }
@@ -112,40 +165,56 @@ try {
         $built = Join-Path $output 'AscendantRealms.dll'
         $assembly = [Reflection.AssemblyName]::GetAssemblyName($built)
         if ($assembly.Name -ne 'AscendantRealms') { throw 'The build did not produce the expected Ascendant Realms assembly.' }
-        $builtHash = (Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash
+        if (Test-Path -LiteralPath $destination -PathType Leaf) {
+            $installed = [Reflection.AssemblyName]::GetAssemblyName($destination)
+            if ($installed.Name -eq $assembly.Name -and $installed.Version -gt $assembly.Version) {
+                Write-Host "Keeping Ascendant Realms $($installed.Version). GitHub currently builds $($assembly.Version)."
+                return
+            }
+        }
+        $coopBuilt = $null
+        if ($coopDestination) {
+            $coopProject = Join-Path $sourceRoot[0].FullName 'src\ErenshorCoop80Runtime\ErenshorCoop80Runtime.csproj'
+            if (!(Test-Path -LiteralPath $coopProject -PathType Leaf)) {
+                throw 'GitHub does not have the co-op updater source yet. The installed files are unchanged.'
+            }
+            $coopOutput = Join-Path $scratch 'build-coop'
+            & dotnet build $coopProject -c Release --nologo -o $coopOutput "-p:GameDir=$game" "-p:HarmonyPath=$harmony" "-p:RestoreConfigFile=$nugetConfig"
+            if ($LASTEXITCODE -ne 0) { throw 'The co-op runtime did not build. The installed files are unchanged.' }
+            $coopBuilt = Join-Path $coopOutput 'ErenshorCoop80Runtime.dll'
+            if ([Reflection.AssemblyName]::GetAssemblyName($coopBuilt).Name -ne 'ErenshorCoop80Runtime') {
+                throw 'The build did not produce the expected co-op runtime.'
+            }
+        }
+        $builtHash = Get-Sha256 $built
         Assert-GameClosed $executable
-        if ((Get-FileHash -LiteralPath $gameAssembly -Algorithm SHA256).Hash -ne $gameHash) {
+        if ((Get-Sha256 $gameAssembly) -ne $gameHash) {
             throw 'Erenshor changed while the updater was building. Run the updater again.'
         }
 
-        $pending = Join-Path $plugins ('AscendantRealms-' + [Guid]::NewGuid().ToString('N') + '.pending')
-        try {
-            Copy-Item -LiteralPath $built -Destination $pending
-            if ((Get-FileHash -LiteralPath $pending -Algorithm SHA256).Hash -ne $builtHash) { throw 'The copied build failed verification.' }
-            if (Test-Path -LiteralPath $destination -PathType Leaf) {
-                $backups = Join-Path $game 'AscendantRealmsBackups'
-                New-Item -ItemType Directory -Path $backups -Force | Out-Null
-                $backup = Join-Path $backups ('AscendantRealms-' + (Get-Date -Format 'yyyyMMdd-HHmmssfff') + '.dll')
-                [IO.File]::Replace($pending, $destination, $backup)
-                Write-Host "Previous DLL backed up to $backup."
-            } else {
-                [IO.File]::Move($pending, $destination)
-            }
-        } finally {
-            if (Test-Path -LiteralPath $pending -PathType Leaf) { Remove-Item -LiteralPath $pending }
-        }
+        $nextState = Join-Path $scratch 'install.json'
         [ordered]@{
             commit = $commit
             version = $assembly.Version.ToString()
             gameSha256 = $gameHash
             dllSha256 = $builtHash
+            coopSha256 = if ($coopBuilt) { Get-Sha256 $coopBuilt }
             embeddedHeroic = [bool]$heroic
-        } | ConvertTo-Json | Set-Content -LiteralPath $stateFile -Encoding UTF8
-        Write-Host "Installed Ascendant Realms $($assembly.Version)."
+        } | ConvertTo-Json | Set-Content -LiteralPath $nextState -Encoding UTF8
+        $files = [ordered]@{ $destination = $built }
+        if ($coopBuilt) { $files[$coopDestination] = $coopBuilt }
+        foreach ($name in @('Play-With-Updates.bat', 'Update-Ascendant-Realms.bat', 'Update-AscendantRealms.ps1')) {
+            $files[(Join-Path $game $name)] = Join-Path $sourceRoot[0].FullName "installer/$name"
+        }
+        $files[$stateFile] = $nextState
+        $backupDirectory = Join-Path $game ('AscendantRealmsBackups\update-' + [Guid]::NewGuid().ToString('N'))
+        Install-UpdateFiles $files $backupDirectory
+        Write-Host "Installed Ascendant Realms $($assembly.Version) from $($commit.Substring(0, 12))."
     } finally {
         $resolvedScratch = (Resolve-Path -LiteralPath $scratch).Path
         if ($resolvedScratch -eq $scratch -and $resolvedScratch.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {
-            Remove-Item -LiteralPath $resolvedScratch -Recurse -Force
+            try { Remove-Item -LiteralPath $resolvedScratch -Recurse -Force }
+            catch { Write-Warning "Could not remove temporary build files at $resolvedScratch." }
         }
     }
 } finally {

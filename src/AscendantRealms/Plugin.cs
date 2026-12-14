@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
 using HarmonyLib;
-[LunarisPlugin("AscendantRealms","0.7.65","Abewlb44","Grand Atlas, fusion and Heroic progression")]
+[LunarisPlugin("AscendantRealms","0.7.66","Abewlb44","Grand Atlas, fusion and Heroic progression")]
 public partial class AscendantRealmsPlugin:LunarisPlugin {
  GrandAtlas atlas; bool open; int branch=-1,node=0,rankPreview; float zoom=1; Vector2 pan,benefitsScroll; string status="";
  GUIStyle title,heading,detail,centered;
@@ -40,6 +40,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      pointerRaycaster = gameObject.AddComponent<AtlasPointerRaycaster>();
      pointerRaycaster.CoversPointer = CoversPointer;
      activeAtlas = this;
+     try { CoopDifficulty.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op difficulty. " + exception); }
      try
      {
          atlasInput.Patch(AccessTools.DeclaredMethod(typeof(GameManager), "Update"),
@@ -69,6 +71,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      UpdateCombatMeterWindow();
      UpdateWellTravel();
      DungeonClear.Tick();
+     CoopDifficulty.Tick();
      InventoryBags.UpdateScroll(CoversPointer(Input.mousePosition));
      if (open && Input.GetKeyDown(KeyCode.Escape)) CloseWithEscape();
      else if (Input.GetKeyDown(KeyCode.F8))

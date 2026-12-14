@@ -1,0 +1,368 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace AscendantRealms
+{
+    internal sealed partial class FusionGameplay
+    {
+        private readonly Vector3[] hudCorners = new Vector3[4];
+        private LiveStatUpdate druidVitals;
+        private LiveStatUpdate wardHudOwner;
+        private Image wardHudTrack;
+        private Image wardHudFill;
+        private readonly Dictionary<RectTransform, Vector3> wardHudOffsets = new Dictionary<RectTransform, Vector3>();
+        private GUIStyle druidTimer;
+        private GUIStyle druidTooltip;
+
+        private const float WardHudHeight = 6f;
+        private const float WardHudGap = 1f;
+
+        private void BindDruidVitals()
+        {
+            var tick = AccessTools.DeclaredMethod(typeof(LiveStatUpdate), "FixedUpdate", Type.EmptyTypes);
+            if (tick != null) harmony.Patch(tick, postfix: PatchMethod(nameof(FindDruidVitals)));
+        }
+
+        private static void FindDruidVitals(LiveStatUpdate __instance)
+        {
+            if (active != null && __instance.PlayerStats != null && __instance.PlayerStats == GameData.PlayerStats)
+                active.druidVitals = __instance;
+        }
+
+        private void UpdateWardHud(Stats player)
+        {
+            long points = FusionTestSession.IsActive(player) ? VisibleWardHitPoints(player.Myself) : 0;
+            if (!ReferenceEquals(wardHudOwner, null) && !ReferenceEquals(wardHudOwner, druidVitals)) ClearWardHud();
+            if (points == 0 || druidVitals == null || !druidVitals.isActiveAndEnabled || druidVitals.PlayerStats != player
+                || druidVitals.Healthbar == null)
+            {
+                RestoreWardHudRows();
+                if (wardHudTrack != null) wardHudTrack.gameObject.SetActive(false);
+                return;
+            }
+
+            var health = druidVitals.Healthbar.rectTransform;
+            if (wardHudTrack == null)
+            {
+                wardHudOwner = druidVitals;
+                wardHudTrack = WardHudImage("Atlas Overshield", health.parent, new Color(.07f, .09f, .12f));
+                wardHudFill = WardHudImage("Shield remaining", wardHudTrack.transform, new Color(.72f, .80f, .90f));
+                wardHudTrack.rectTransform.sizeDelta = new Vector2(175f, WardHudHeight);
+                wardHudFill.rectTransform.anchoredPosition = new Vector2(1f, 1f);
+            }
+            wardHudTrack.gameObject.SetActive(true);
+            health.GetWorldCorners(hudCorners);
+            var bottomLeft = health.parent.InverseTransformPoint(hudCorners[0]);
+            wardHudTrack.rectTransform.localPosition = bottomLeft - Vector3.up * (WardHudGap + WardHudHeight);
+            float fraction = Mathf.Clamp01(points / (float)Mathf.Max(1, player.CurrentMaxHP));
+            wardHudFill.rectTransform.sizeDelta = new Vector2(Mathf.Max(1f, 173f * fraction), WardHudHeight - 2f);
+
+            if (wardHudOffsets.Count > 0) return;
+            var rows = new HashSet<RectTransform>();
+            var manaRow = druidVitals.Manabar != null ? druidVitals.Manabar.transform.parent as RectTransform : null;
+            float roomBelowHealth = 0f;
+            if (manaRow != null)
+            {
+                rows.Add(manaRow);
+                manaRow.GetWorldCorners(hudCorners);
+                float manaTop = health.InverseTransformPoint(hudCorners[1]).y;
+                druidVitals.Manabar.rectTransform.GetWorldCorners(hudCorners);
+                manaTop = Mathf.Max(manaTop, health.InverseTransformPoint(hudCorners[1]).y);
+                roomBelowHealth = health.rect.yMin - manaTop;
+            }
+            if (druidVitals.XPBar != null) rows.Add(druidVitals.XPBar.transform.parent as RectTransform);
+            if (druidVitals.Staminabar != null) rows.Add(druidVitals.Staminabar.transform.parent as RectTransform);
+            if (druidVitals.Stamina != null) rows.Add(druidVitals.Stamina.rectTransform);
+            if (player.StatusIcons != null)
+                foreach (var icon in player.StatusIcons)
+                    if (icon != null && icon.Icon != null)
+                        rows.Add(icon.transform as RectTransform ?? icon.Icon.rectTransform);
+            rows.RemoveWhere(row => row == null || health.IsChildOf(row));
+            float displacement = Mathf.Max(0f, WardHudHeight + 2f * WardHudGap - roomBelowHealth);
+            if (displacement == 0f) return;
+            var shift = health.TransformVector(Vector3.down * displacement);
+            foreach (var row in rows.Where(row => !rows.Any(other => other != row && row.IsChildOf(other))))
+            {
+                var localShift = row.parent.InverseTransformVector(shift);
+                row.localPosition += localShift;
+                wardHudOffsets.Add(row, localShift);
+            }
+        }
+
+        private static Image WardHudImage(string name, Transform parent, Color color)
+        {
+            var image = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            image.transform.SetParent(parent, false);
+            image.raycastTarget = false;
+            image.color = color;
+            var rect = image.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
+            return image;
+        }
+
+        private void RestoreWardHudRows()
+        {
+            foreach (var entry in wardHudOffsets)
+                if (entry.Key != null) entry.Key.localPosition -= entry.Value;
+            wardHudOffsets.Clear();
+        }
+
+        private void ClearWardHud()
+        {
+            RestoreWardHudRows();
+            if (wardHudTrack != null)
+            {
+                wardHudTrack.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(wardHudTrack.gameObject);
+            }
+            wardHudTrack = wardHudFill = null;
+            wardHudOwner = null;
+        }
+
+        internal void DrawDruidVitals()
+        {
+            var player = GameData.PlayerStats;
+            if (Event.current.type != EventType.Repaint || druidVitals == null || !druidVitals.isActiveAndEnabled
+                || druidVitals.Healthbar == null || druidVitals.XPBar == null || druidVitals.PlayerStats != player
+                || player == null || player.Myself == null || !player.Myself.Alive || GameData.InCharSelect) return;
+            bool fortressed = FortressGuardFor(player.Myself, player.Myself) > 0;
+            int stonebreakBonus = StonebreakPhysicalBonus(player);
+            bool covered = mountainCover.Ally == player.Myself && mountainCover.Ends > Time.time;
+            bool eclipsed = InEclipse(player.Myself);
+            bool sentinelReady = SentinelCoverReady(player.Myself);
+            var pet = SelectedCompanion(player.Myself, GameData.PlayerControl?.CurrentTarget);
+            bool alphaActive = HasAlpha(pet);
+            bool bondHealing = pet != null && pet == bondRecovery.Pet && bondRecovery.End > Time.time;
+            bool hasArmor = rankArmor.TryGetValue(player, out var armor) && armor.End > Time.time && armor.DefenseKey != null;
+            bool wardVisible = wardHudTrack != null && wardHudTrack.isActiveAndEnabled;
+            if (boons.Count == 0 && barriers.Count == 0 && !wardVisible && !fortressed && !covered && !eclipsed && !sentinelReady
+                && !alphaActive && !bondHealing && !hasArmor && stonebreakBonus == 0) return;
+
+            var health = druidVitals.Healthbar.rectTransform;
+            var canvas = druidVitals.Healthbar.canvas;
+            if (canvas == null) return;
+            var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            Rect hp = HudRect(health, camera, fullHealthWidth: true);
+            float scale = hp.width / 175f;
+            if (scale <= 0f || hp.height <= 0f) return;
+            string tooltip = null;
+            Vector2 mouse = Event.current.mousePosition;
+            bool hasShield = barriers.TryGetValue(player.Myself, out var shield) && shield.Amount > 0 && shield.Expires > Time.time;
+            if (wardVisible && HudRect(wardHudTrack.rectTransform, camera).Contains(mouse))
+            {
+                tooltip = $"Overshield · {VisibleWardHitPoints(player.Myself)} HP";
+                if (hasShield)
+                {
+                    string label = shield.ShellRank >= 0 ? "\nAncient Shell" : player.SpellShield > 0 ? "\nAtlas ward" : "";
+                    tooltip += $"{label} · {Mathf.CeilToInt(shield.Expires - Time.time)}s"
+                        + (shield.ShellRank >= 0 ? "\nShatters when depleted or expired." : "");
+                }
+            }
+
+            float y = HudRect(druidVitals.XPBar.rectTransform, camera).yMax + 3f * scale;
+            float size = 23f * scale;
+            var openSlots = new List<Rect>();
+            bool nativeRowFound = false;
+            if (player.StatusIcons != null)
+            {
+                foreach (var icon in player.StatusIcons)
+                {
+                    if (icon == null || icon.Icon == null) continue;
+                    var iconRect = HudRect(icon.Icon.rectTransform, camera);
+                    if (iconRect.xMax >= hp.xMin && iconRect.x <= hp.xMax + 30f * scale
+                        && Mathf.Abs(iconRect.y - y) < 18f * scale && iconRect.width > 4f * scale)
+                    {
+                        if (!nativeRowFound)
+                        {
+                            y = iconRect.y;
+                            size = iconRect.width;
+                            nativeRowFound = true;
+                        }
+                        if (icon.Duration <= 0 || !icon.Icon.isActiveAndEnabled || icon.Icon.sprite == null)
+                            openSlots.Add(iconRect);
+                    }
+                }
+                openSlots = openSlots.Distinct().OrderBy(rect => rect.x).ToList();
+            }
+
+            float x = hp.x;
+            float overflowY = nativeRowFound ? y + size + 4f * scale : y;
+            int drawn = 0;
+            void DrawStatus(int branch, int node, float end, float duration, string description)
+            {
+                var rect = drawn < openSlots.Count ? openSlots[drawn] : new Rect(x, overflowY, size, size);
+                var sprite = KeystoneSpell(branch, node).SpellIcon;
+                AtlasBoardSkin.Fill(rect, new Color(.10f, .12f, .15f, .94f));
+                if (sprite != null)
+                {
+                    Rect tex = sprite.rect;
+                    GUI.DrawTextureWithTexCoords(rect, sprite.texture, new Rect(tex.x / sprite.texture.width,
+                        tex.y / sprite.texture.height, tex.width / sprite.texture.width, tex.height / sprite.texture.height));
+                }
+                float remaining = end - Time.time;
+                float progress = StatusProgress(remaining, duration);
+                AtlasBoardSkin.Fill(new Rect(rect.x, rect.yMax - 3f * scale, rect.width, 3f * scale), new Color(.04f, .06f, .07f, .9f));
+                AtlasBoardSkin.Fill(new Rect(rect.x, rect.yMax - 2f * scale, rect.width * progress, 2f * scale), new Color(.85f, .86f, .67f));
+                if (druidTimer == null)
+                    druidTimer = new GUIStyle(GUI.skin.label)
+                        { alignment = TextAnchor.LowerRight, fontStyle = FontStyle.Bold, richText = true };
+                druidTimer.fontSize = Mathf.Max(8, Mathf.RoundToInt(11f * scale));
+                var timer = new Rect(rect.x, rect.y, rect.width - 2f * scale, rect.height - 2f * scale);
+                GUI.Label(new Rect(timer.x + 1, timer.y + 1, timer.width, timer.height), $"<color=black>{Mathf.CeilToInt(remaining)}</color>",
+                    druidTimer);
+                GUI.Label(timer, Mathf.CeilToInt(remaining).ToString(), druidTimer);
+                if (rect.Contains(mouse)) tooltip = $"{description} · {Mathf.CeilToInt(remaining)}s";
+                drawn++;
+                if (drawn <= openSlots.Count) return;
+                x += size + 4f * scale;
+                if ((drawn - openSlots.Count) % 6 == 0) { x = hp.x; overflowY += size + 4f * scale; }
+            }
+            void DrawWardOrArmor(string key, float end, float duration, string description)
+            {
+                if (key == null) return;
+                var match = AllKeystones().FirstOrDefault(candidate => AbilityKey(candidate.Branch, candidate.Node) == key);
+                if (match.Node < 18 || (fortressed && IsLivingFortress(match.Branch, match.Node))
+                    || (covered && IsMountainHeart(match.Branch, match.Node)) || (eclipsed && IsTotalEclipse(match.Branch, match.Node))
+                    || (IsVeil(match.Branch, match.Node) && HasBoon(player.Myself, Boon.Veil))) return;
+                DrawStatus(match.Branch, match.Node, end, duration,
+                    $"{GrandAtlas.Name(match.Branch, match.Node)} · {description}"
+                    + (key == BloodPactKey ? " · Remaining ward HP fuels a burst on expiry" : ""));
+            }
+            if (hasShield)
+            {
+                bool sameArmor = hasArmor && armor.DefenseKey == shield.DefenseKey;
+                if (shield.ShellRank >= 0)
+                {
+                    string armorText = sameArmor ? $"\n+{armor.Flat} AC · {Mathf.CeilToInt(armor.End - Time.time)}s" : "";
+                    DrawStatus(6, 19, shield.Expires, shield.Duration,
+                        $"Ancient Shell · {shield.Amount} HP overshield{armorText}\nShatters when depleted or expired.");
+                }
+                else
+                {
+                    bool armorLastsLonger = sameArmor && armor.End > shield.Expires;
+                    DrawWardOrArmor(shield.DefenseKey, armorLastsLonger ? armor.End : shield.Expires,
+                        armorLastsLonger ? armor.Duration : shield.Duration,
+                        $"{shield.Amount} HP overshield" + (sameArmor ? $" · +{armor.Flat} AC" : ""));
+                }
+            }
+            if (hasArmor && (!hasShield || armor.DefenseKey != shield.DefenseKey))
+                DrawWardOrArmor(armor.DefenseKey, armor.End, armor.Duration, $"+{armor.Flat} AC");
+            foreach (var effect in boons)
+            {
+                if (effect.Value.End <= Time.time || (effect.Key.Target != player.Myself
+                    && (effect.Key.Target != pet || effect.Key.Kind is not (Boon.Primal or Boon.SpiritReturn or Boon.Veil)))) continue;
+                var icon = BoonIcon(effect.Key.Kind);
+                var description = BoonText(effect.Key.Kind, effect.Value.Potency);
+                DrawStatus(icon.Branch, icon.Node, effect.Value.End, effect.Value.Length, description);
+            }
+            if (alphaActive)
+                DrawStatus(2, 18, alphaStrike.End, AlphaDuration,
+                    $"Alpha Strike · +{AlphaDamageBonus(alphaStrike.Rank)}% companion damage and +{AlphaSpeed(alphaStrike.Rank)}% speed");
+            bool bondWard = pet != null && pet == packBond.Pet;
+            if (bondWard || bondHealing)
+            {
+                var bond = barriers.TryGetValue(pet, out var current) && bondWard && current.Expires > Time.time ? current : default;
+                if (bond.Amount > 0 || bondHealing)
+                {
+                    float end = Mathf.Max(bond.Expires, bondHealing ? bondRecovery.End : 0f);
+                    string description = "Pack Bond";
+                    if (bond.Amount > 0) description += $"\n{bond.Amount} companion overshield";
+                    if (bondHealing)
+                    {
+                        description += $"\nRestores {BondHealing(bondRecovery.Rank)}% maximum health over 8s";
+                        if (BondRegen(bondRecovery.Rank) > 0)
+                            description += $"\n+{BondRegen(bondRecovery.Rank)}% companion health and mana regeneration";
+                    }
+                    if (bond.Amount > 0 && packBond.Extension > 0)
+                        description += $"\nYour next useful direct heal adds {packBond.Extension}s to the shield.";
+                    float recoveryDuration = BondRegen(bondRecovery.Rank) > 0 ? ExtendBuff(BondRegenDuration) : BondRecoveryDuration;
+                    DrawStatus(2, 19, end, bond.Expires >= end ? bond.Duration : recoveryDuration, description);
+                }
+            }
+            if (fortressed)
+                DrawStatus(6, 18, livingFortress.Ends, livingFortress.Duration,
+                    $"Living Fortress\n+{livingFortress.Guard} guard · +{livingFortress.Dodge} dodge · +{livingFortress.Resist} all resistances");
+            if (covered)
+                DrawStatus(14, 18, mountainCover.Ends, mountainCover.Duration,
+                    MountainImmune(player.Myself) ? "Mountain Heart\nImmune to damage."
+                        : $"Mountain Heart\nBlocks {MountainBlock(mountainCover.Rank)}% on the next {mountainCover.Charges} direct physical hits.");
+            if (stonebreakBonus > 0)
+                DrawStatus(14, 19, stonebreakMomentum.End, ExtendBuff(StonebreakMomentumDuration),
+                    $"Stonebreak Geyser\n+{stonebreakBonus}% physical damage.");
+            if (sentinelReady)
+                DrawStatus(18, 18, sentinelCover.End, SentinelWardDuration,
+                    $"Briar Challenge\nYour sentinel can spend part of its ward on one heavy hit from {sentinelCover.Enemy.MyStats.MyName}.");
+            if (eclipsed)
+                DrawStatus(10, 18, eclipse.End, eclipse.Duration,
+                    "Total Eclipse\nReady to intercept one heavy hit inside the field.");
+            if (tooltip == null) return;
+            if (druidTooltip == null)
+                druidTooltip = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleLeft, wordWrap = true, padding = new RectOffset(8, 8, 4, 4) };
+            const float tooltipWidth = 272f;
+            var content = new GUIContent(tooltip);
+            GUI.Box(new Rect(Mathf.Clamp(mouse.x + 13, 0, Screen.width - tooltipWidth), mouse.y + 13,
+                tooltipWidth, druidTooltip.CalcHeight(content, tooltipWidth)), content, druidTooltip);
+        }
+
+        private static float StatusProgress(float remaining, float duration) =>
+            duration > 0f ? Mathf.Clamp01(remaining / duration) : 0f;
+
+        private Rect HudRect(RectTransform transform, Camera camera, bool fullHealthWidth = false)
+        {
+            transform.GetWorldCorners(hudCorners);
+            Vector2 bottom = RectTransformUtility.WorldToScreenPoint(camera, hudCorners[0]);
+            Vector2 top = RectTransformUtility.WorldToScreenPoint(camera, hudCorners[1]);
+            var far = fullHealthWidth
+                ? RectTransformUtility.WorldToScreenPoint(camera, hudCorners[0] + transform.TransformVector(Vector3.right * 175f))
+                : RectTransformUtility.WorldToScreenPoint(camera, hudCorners[3]);
+            return Rect.MinMaxRect(bottom.x, Screen.height - top.y, far.x, Screen.height - bottom.y);
+        }
+
+        private static (int Branch, int Node) BoonIcon(Boon kind)
+        {
+            switch (kind)
+            {
+                case Boon.Veil: return (7, 18);
+                case Boon.SpiritReturn: return (7, 19);
+                case Boon.Starlight: return (8, 19);
+                case Boon.Barkskin: return (6, 19);
+                case Boon.Primal: return (9, 18);
+                case Boon.Blood: return (13, 19);
+                case Boon.RebirthRecovery: return (RebirthBranch, RebirthNode);
+                case Boon.TwinTether: return (17, 18);
+                case Boon.Sun: return (5, 19);
+                case Boon.Lucid: return (15, 19);
+                case Boon.Cosmic:
+                case Boon.CosmicPartner: return (19, 19);
+                default: return (4, 18);
+            }
+        }
+
+        private string BoonText(Boon kind, int potency)
+        {
+            switch (kind)
+            {
+                case Boon.Starlight: return $"Starlight Arrow\nYour next damaging native Arcane spell refunds up to {StarlightRefundCap(starlightRefundRank)} mana.";
+                case Boon.Veil: return $"Beyond the Veil\n+{veilSpeed}% movement speed, +{veilGuard} guard, and +{veilDodge} dodge."
+                    + (potency > 0 ? $"\n+{potency} Armor Class." : "")
+                    + (veilPhaseReady ? "\nOne heavy hit can be phased out. Spirit Return strengthens this protection." : "\nHeavy-hit protection spent.");
+                case Boon.SpiritReturn: return $"Spirit Return\n+{potency} magic and elemental resistance.";
+                case Boon.Barkskin: return $"Barkskin\n+{StrengthenBuff(10)} points of damage reduction. Diminishing returns above {AtlasPassives.SoftLimit(AtlasStat.Guard).Start:0}%.";
+                case Boon.Primal: return PrimalAvatarHint();
+                case Boon.TwinTether: return TwinVenomHint();
+                case Boon.Blood: return BloodPactHint();
+                case Boon.RebirthRecovery: return "Rebirth · Critical rescue healing";
+                case Boon.Sun: return "Flame Crown · One flare on your next eligible fire spell";
+                case Boon.Lucid: return $"Lucid Mind · +{LucidDamageBonus}% damage"
+                    + (lucidMind.EchoReady ? "\nOffensive cast haste and one Arcane Echo on a landed spell hit." : "");
+                case Boon.Cosmic: return "Cosmic Balance · Restores mana every two seconds";
+                case Boon.CosmicPartner: return "Cosmic Balance · Receive overflow mana while within 8m of your partner";
+                default: return "Lunar Cycle · Your next mana-spending damage or healing spell refunds mana";
+            }
+        }
+    }
+}

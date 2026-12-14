@@ -1,0 +1,8 @@
+*.bat text eol=crlf
+*.cs text eol=lf
+*.csproj text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.Config text eol=lf
+*.png binary
+*.ttf binary

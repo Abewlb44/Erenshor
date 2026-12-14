@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace AscendantRealms
+{
+    internal static partial class EquipmentEnchantments
+    {
+        internal const string RunedGemId = "ar_enchanting_runed_gem";
+        internal const string PrismaticGemId = "ar_enchanting_prismatic_gem";
+        private static readonly Dictionary<string, Item> Gems = new Dictionary<string, Item>(StringComparer.Ordinal);
+        private static readonly (string Id, string Name, float Hue, int MinTier, int MinLevel, float Chance)[] AdvancedEssences =
+        {
+            ("ar_enchanting_tempered_essence", "Tempered Essence", .10f, 1, 20, .09f),
+            ("ar_enchanting_imbued_essence", "Imbued Essence", .31f, 3, 23, .055f),
+            ("ar_enchanting_exalted_essence", "Exalted Essence", .48f, 5, 26, .03f),
+            ("ar_enchanting_sovereign_essence", "Sovereign Essence", .69f, 7, 29, .014f),
+            ("ar_enchanting_ascendant_essence", "Ascendant Essence", .94f, 9, 31, .006f)
+        };
+
+        internal static string UpgradeGem(int tier) => tier == 3 ? RunedGemId : tier == 5 ? PrismaticGemId
+            : tier >= 6 && tier <= MaxTier ? AdvancedEssences[tier - 6].Id : null;
+
+        private static int AdvancedIndex(string id) => Array.FindIndex(AdvancedEssences, essence => essence.Id == id);
+
+        internal static bool IsMaterial(string id) => id == EssenceId || id == RunedGemId || id == PrismaticGemId
+            || AdvancedIndex(id) >= 0;
+
+        internal static string GemName(string id) => id == RunedGemId ? "Runed Gem" : id == PrismaticGemId ? "Prismatic Gem"
+            : AdvancedEssences[AdvancedIndex(id)].Name;
+
+        internal static Item Material(string id)
+        {
+            if (id == EssenceId) return Essence();
+            if (!IsMaterial(id)) return null;
+            if (Gems.TryGetValue(id, out var item) && item != null) return item;
+            int advanced = AdvancedIndex(id);
+            int tier = advanced >= 0 ? advanced + 6 : id == PrismaticGemId ? 5 : 3;
+            float hue = advanced >= 0 ? AdvancedEssences[advanced].Hue : tier == 5 ? .79f : .58f;
+            item = ScriptableObject.CreateInstance<Item>();
+            item.hideFlags = HideFlags.HideAndDontSave;
+            item.name = item.ItemName = GemName(id);
+            item.Id = id;
+            item.ItemIcon = LoadGemIcon(item.ItemName, hue);
+            item.Classes = new List<Class>();
+            item.Stackable = true;
+            item.PlayerCannotSell = true;
+            item.Lore = $"Used to unlock Tier {Roman(tier)} enchantments."
+                + (advanced >= 0 ? $" Drops from level {AdvancedEssences[advanced].MinLevel}+ enemies on Heroic Tier {AdvancedEssences[advanced].MinTier} or higher." : "");
+            Gems[id] = item;
+            return item;
+        }
+
+        private static Sprite LoadGemIcon(string name, float hue)
+        {
+            // Reuse the essence crystal silhouette in separate rarity colors.
+            using (var stream = typeof(EquipmentEnchantments).Assembly.GetManifestResourceStream("AscendantRealms.EnchantingEssence.png"))
+            using (var bytes = new MemoryStream())
+            {
+                if (stream == null) throw new InvalidOperationException("The enchanting crystal icon is missing.");
+                stream.CopyTo(bytes);
+                var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+                {
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                if (!ImageConversion.LoadImage(texture, bytes.ToArray()))
+                {
+                    UnityEngine.Object.Destroy(texture);
+                    throw new InvalidOperationException("The enchanting crystal icon could not be decoded.");
+                }
+                var pixels = texture.GetPixels32();
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    if (pixels[i].a == 0) continue;
+                    Color.RGBToHSV(pixels[i], out _, out float saturation, out float value);
+                    var tint = Color.HSVToRGB(hue, saturation * .95f, value);
+                    tint.a = pixels[i].a / 255f;
+                    pixels[i] = tint;
+                }
+                texture.SetPixels32(pixels);
+                texture.Apply(false, true);
+                var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(.5f, .5f),
+                    64f, 0, SpriteMeshType.FullRect);
+                sprite.name = name;
+                sprite.hideFlags = HideFlags.HideAndDontSave;
+                return sprite;
+            }
+        }
+
+        internal static string GemDrop(int enemyLevel, bool group, bool named, bool raid, float roll)
+        {
+            float epic = enemyLevel < 25 ? 0f : raid ? .35f : named ? .10f : group ? .04f : .012f;
+            if (roll < epic) return PrismaticGemId;
+            float rare = enemyLevel < 8 ? 0f : raid ? .50f : named ? .30f : group ? .15f : .06f;
+            return roll < epic + rare ? RunedGemId : null;
+        }
+
+        internal static string AdvancedEssenceDrop(int difficulty, int enemyLevel, bool group, bool named, bool raid, float roll)
+        {
+            float multiplier = raid ? 2f : named ? 1.5f : group ? 1.25f : 1f;
+            for (int i = AdvancedEssences.Length - 1; i >= 0; i--)
+            {
+                var essence = AdvancedEssences[i];
+                if (difficulty < essence.MinTier || enemyLevel < essence.MinLevel) continue;
+                roll -= essence.Chance * multiplier;
+                if (roll < 0f) return essence.Id;
+            }
+            return null;
+        }
+
+        private static void DisposeGems()
+        {
+            foreach (var item in Gems.Values)
+            {
+                if (item == null) continue;
+                if (item.ItemIcon != null)
+                {
+                    UnityEngine.Object.Destroy(item.ItemIcon.texture);
+                    UnityEngine.Object.Destroy(item.ItemIcon);
+                }
+                UnityEngine.Object.Destroy(item);
+            }
+            Gems.Clear();
+        }
+    }
+}

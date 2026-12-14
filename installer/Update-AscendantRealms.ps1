@@ -149,7 +149,8 @@ try {
         $source = Join-Path $scratch 'source'
         Write-Host "Building GitHub commit $($commit.Substring(0, 12)) against $game."
         Invoke-WebRequest -UseBasicParsing -Uri "$api/zipball/$commit" -Headers $headers -TimeoutSec 180 -OutFile $archive
-        Expand-Archive -LiteralPath $archive -DestinationPath $source
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $source)
         $sourceRoot = @(Get-ChildItem -LiteralPath $source -Directory)
         if ($sourceRoot.Count -ne 1) { throw 'The GitHub source archive did not contain one project root.' }
         $project = Join-Path $sourceRoot[0].FullName 'src\AscendantRealms\AscendantRealms.csproj'
@@ -193,12 +194,14 @@ try {
         }
 
         $nextState = Join-Path $scratch 'install.json'
+        $coopHash = $null
+        if ($coopBuilt) { $coopHash = Get-Sha256 $coopBuilt }
         [ordered]@{
             commit = $commit
             version = $assembly.Version.ToString()
             gameSha256 = $gameHash
             dllSha256 = $builtHash
-            coopSha256 = if ($coopBuilt) { Get-Sha256 $coopBuilt }
+            coopSha256 = $coopHash
             embeddedHeroic = [bool]$heroic
         } | ConvertTo-Json | Set-Content -LiteralPath $nextState -Encoding UTF8
         $files = [ordered]@{ $destination = $built }

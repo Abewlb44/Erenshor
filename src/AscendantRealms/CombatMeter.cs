@@ -148,7 +148,7 @@ namespace AscendantRealms
         {
             if (!MeterOwned(source) || !IsCombatNpc(target) || Friendly(target, source) || amount <= 0) return;
             if (key == null && label != null)
-                foreach (var art in PaladinPrototypeArts)
+                foreach (var art in PaladinAvailableArts)
                     if (PaladinArtName(art) == label) { key = PaladinKey(art); break; }
             RecordMeter(key, label ?? "Weapon attacks", amount, false, element: element);
         }

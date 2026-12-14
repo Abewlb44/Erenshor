@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><TargetFramework>net48</TargetFramework><AssemblyName>AscendantRealms</AssemblyName><Version>0.7.64</Version><LangVersion>latest</LangVersion><GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Erenshor</GameDir></PropertyGroup>
+<PropertyGroup><TargetFramework>net48</TargetFramework><AssemblyName>AscendantRealms</AssemblyName><Version>0.7.65</Version><LangVersion>latest</LangVersion><GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Erenshor</GameDir></PropertyGroup>
 <PropertyGroup>
 <FrameworkPathOverride>$(GameDir)\Erenshor_Data\Managed</FrameworkPathOverride>
 <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
@@ -10,6 +10,7 @@
 <EmbeddedResource Include="AtlasRankPreviews.txt" LogicalName="AscendantRealms.AtlasRankPreviews.txt" />
 <EmbeddedResource Include="KeystoneIcons.png" LogicalName="AscendantRealms.KeystoneIcons.png" />
 <EmbeddedResource Include="PaladinIcons.png" LogicalName="AscendantRealms.PaladinIcons.png" />
+<EmbeddedResource Include="PaladinExpansionIcons.png" LogicalName="AscendantRealms.PaladinExpansionIcons.png" />
 <EmbeddedResource Include="AtlasTalentIcons.png" LogicalName="AscendantRealms.AtlasTalentIcons.png" />
 <EmbeddedResource Include="AtlasConstellationIcons.png" LogicalName="AscendantRealms.AtlasConstellationIcons.png" />
 <EmbeddedResource Include="Nunito-UI.ttf" LogicalName="AscendantRealms.Nunito-UI.ttf" />

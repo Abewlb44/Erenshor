@@ -29,15 +29,16 @@ public partial class AscendantRealmsPlugin
     {
         int tint = PaladinConstellations.ColorIndex(constellation);
         bool signature = PaladinConstellations.TryArt(constellation, out var art);
-        bool starter = signature && index == PaladinConstellations.StarterNode;
+        bool starter = signature && PaladinConstellations.HasStarter(art) && index == PaladinConstellations.StarterNode;
         nodeArt.Draw(point, size, tint, starter ? 1 : tier, owned, ready, selected);
         if (tier == 0 && !starter) return;
 
         Sprite icon;
         if (signature && index == PaladinConstellations.ArtNode) icon = fusion.PaladinSpell(art).SpellIcon;
-        else if (signature && (starter || index < 0)) icon = fusion.PaladinIcon((int)art);
+        else if (signature && (starter || index < 0))
+            icon = PaladinConstellations.HasStarter(art) ? fusion.PaladinIcon((int)art) : fusion.PaladinSpell(art).SpellIcon;
         else if (tier == 2) icon = fusion.PaladinIcon(8);
-        else icon = null;
+        else icon = signature ? fusion.PaladinTalentIcon(art, index) : null;
         if (icon != null) FusionPanel.DrawIcon(icon, NodeBounds(point, size * .50f), frame: false);
         else AtlasNodeArt.DrawCentered(point, size * .47f, Emblem(tint), Tint(constellation));
     }
@@ -46,7 +47,7 @@ public partial class AscendantRealmsPlugin
     {
         PanelHeading(atlas.BranchName(branch), width);
         bool signature = PaladinConstellations.TryArt(branch, out var art);
-        bool starter = signature && node == PaladinConstellations.StarterNode;
+        bool starter = signature && PaladinConstellations.HasStarter(art) && node == PaladinConstellations.StarterNode;
         bool castable = signature && node == PaladinConstellations.ArtNode;
         bool owned = atlas.Owned[branch, node];
         int tier = starter ? 1 : AtlasNodeArt.Tier(node);
@@ -69,6 +70,9 @@ public partial class AscendantRealmsPlugin
             sections.AddRange(FusionGameplay.KeystoneMasteryPanels(fusion.PaladinSpell(art), GameData.PlayerStats));
             string description = fusion.PaladinDescription(art, rankPreview, GameData.PlayerStats);
             sections.Add(new AtlasTextSection("Spell effects", AtlasTextSection.LinesOf(description)));
+            if (!PaladinConstellations.HasStarter(art))
+                sections.Add(new AtlasTextSection("Tier perks", FusionGameplay.PaladinExpansionMilestones(art)
+                    .Select((perk, i) => $"+{2 + 2 * i} {perk}").ToArray()));
             contentTop += 30;
         }
         else if (starter) sections.Add(new AtlasTextSection("Starter perk", FusionGameplay.PaladinStarDescription(art)));

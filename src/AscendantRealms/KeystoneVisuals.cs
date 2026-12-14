@@ -57,6 +57,25 @@ namespace AscendantRealms
         internal static void Ring(Vector3 center, float radius, Color color)
             => Wave(center, radius, color, .10f, .75f);
 
+        internal static void PaladinGroundSeal(Vector3 center, float radius, Color color, float duration)
+        {
+            var ring = new Vector3[49];
+            for (int i = 0; i < ring.Length; i++)
+            {
+                float angle = 2f * Mathf.PI * i / (ring.Length - 1);
+                ring[i] = new Vector3(Mathf.Cos(angle), .12f, Mathf.Sin(angle)) * radius;
+            }
+            Trace(center, ring, color, .12f, duration);
+            var rays = new Vector3[17];
+            for (int i = 0; i < rays.Length; i++)
+            {
+                float angle = Mathf.PI * i / 8f;
+                float length = radius * (i % 2 == 0 ? .77f : .27f);
+                rays[i] = new Vector3(Mathf.Cos(angle) * length, .22f, Mathf.Sin(angle) * length);
+            }
+            Trace(center, rays, color, .09f, duration);
+        }
+
         internal static void ArcaneFragment(Vector3 origin, Vector3 end, int index)
         {
             var color = Color.Lerp(new Color(.45f, .71f, 1f), new Color(.90f, .66f, 1f), index * .35f);

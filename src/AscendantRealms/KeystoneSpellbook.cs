@@ -258,7 +258,7 @@ namespace AscendantRealms
             var known = native == null ? new List<Spell>() : new List<Spell>(native);
             if (PaladinPrototypeActive)
             {
-                foreach (var art in PaladinPrototypeArts.Where(game.OwnPaladinArt))
+                foreach (var art in PaladinAvailableArts.Where(game.OwnPaladinArt))
                 {
                     var paladinSpell = game.PaladinSpell(art);
                     game.UpdatePaladinCard(paladinSpell, art, player);
@@ -284,8 +284,7 @@ namespace AscendantRealms
                 yield return spell;
             if (PaladinPrototypeActive)
             {
-                yield return game.PaladinSpell(PaladinArt.Verdict);
-                yield return game.PaladinSpell(PaladinArt.Syzygy);
+                foreach (var art in PaladinAvailableArts.Where(IsPaladinAttack)) yield return game.PaladinSpell(art);
                 yield break;
             }
             foreach (var (branch, node) in AllKeystones())

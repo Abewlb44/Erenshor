@@ -31,23 +31,24 @@ namespace AscendantRealms
             new Branch("Solunarian Covenant", "Dawnseal", "Keep the Candle", AtlasStat.Healing, AtlasStat.Wisdom, AtlasStat.BuffDuration, AtlasStat.Health),
             new Branch("Eclipse Watch", "Eclipse Focus", "Silver Sanctuary", AtlasStat.SpellCriticalChance, AtlasStat.Intelligence, AtlasStat.CastSpeed, AtlasStat.VoidResistance),
             new Branch("Merciful Hand", "Measured Mercy", "Restoring Vow", AtlasStat.Healing, AtlasStat.Wisdom, AtlasStat.Regeneration, AtlasStat.PoisonResistance),
-            new Branch("Sun Herald", "Crowned in Light", "Solar Reserve", AtlasStat.MagicDamage, AtlasStat.Charisma, AtlasStat.ManaRegeneration, AtlasStat.ElementalResistance),
+            new Branch("Sun Herald", "Consecration", "Solar Reserve", AtlasStat.FireDamage, AtlasStat.Charisma, AtlasStat.ManaRegeneration, AtlasStat.ElementalResistance),
             new Branch("Wardkeeper", "Enduring Ward", "Circle of Stone", AtlasStat.BuffDuration, AtlasStat.Endurance, AtlasStat.BuffPotency, AtlasStat.Armor),
             new Branch("Inquisitor", "Unyielding Sentence", "Piercing Light", AtlasStat.MeleeDamage, AtlasStat.Strength, AtlasStat.MagicDamage, AtlasStat.VoidResistance),
             new Branch("Dawnkeeper", "Dawn’s Blessing", "Light for the Wounded", AtlasStat.Healing, AtlasStat.Charisma, AtlasStat.AuraPotency, AtlasStat.ElementalResistance),
             new Branch("Sanctuary", "Grace Under Pressure", "Shared Sanctuary", AtlasStat.Health, AtlasStat.Wisdom, AtlasStat.BuffPotency, AtlasStat.MagicResistance),
             new Branch("Astral Litany", "Order of the Stars", "Mind of the Firmament", AtlasStat.Mana, AtlasStat.Intelligence, AtlasStat.SpellDamage, AtlasStat.BuffDuration),
             new Branch("Sunforged", "Hammer of Daybreak", "Radiant Arsenal", AtlasStat.MeleeDamage, AtlasStat.Strength, AtlasStat.FireDamage, AtlasStat.ElementalResistance),
-            new Branch("Oathsworn", "Oath of the Dawn", "Unbroken Promise", AtlasStat.Armor, AtlasStat.Dexterity, AtlasStat.MeleeDamage, AtlasStat.Health),
+            new Branch("Oathsworn", "Seal of the Dawn", "Unbroken Promise", AtlasStat.Armor, AtlasStat.Dexterity, AtlasStat.MeleeDamage, AtlasStat.Health),
             new Branch("Chalice Keeper", "Hallowed Chalice", "Everlasting Light", AtlasStat.ManaRegeneration, AtlasStat.Wisdom, AtlasStat.Healing, AtlasStat.Mana),
             new Branch("Twin Lights", "Syzygy", "Balanced Orbit", AtlasStat.MagicDamage, AtlasStat.Intelligence, AtlasStat.ManaEfficiency, AtlasStat.Mana)
         };
-        private static readonly int[] ArtBranches = { 0, 1, 19, 7 };
+        private static readonly int[] ArtBranches = { 0, 1, 19, 7, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 };
         private static readonly Reward[,][] NodeRewards = BuildRewards();
 
         internal const int StarterNode = 0;
         internal const int ArtNode = 18;
         internal static int ArtBranch(Art art) => ArtBranches[(int)art];
+        internal static bool HasStarter(Art art) => art <= Art.Dawnseal;
         internal static bool TryArt(int branch, out Art art)
         {
             int index = Array.IndexOf(ArtBranches, branch);
@@ -70,7 +71,7 @@ namespace AscendantRealms
         internal static string NodeName(int branch, int node)
         {
             var definition = Branches[branch];
-            if (node == StarterNode && TryArt(branch, out var art)) return FusionGameplay.PaladinStarName(art);
+            if (node == StarterNode && TryArt(branch, out var art) && HasStarter(art)) return FusionGameplay.PaladinStarName(art);
             if (node == 18) return definition.Left;
             if (node == 19) return definition.Right;
             string stat = AtlasPassives.Name(Rewards(branch, node)[0].Stat);
@@ -98,7 +99,7 @@ namespace AscendantRealms
                             : new[] { MakeReward(spec.Defense, 8), MakeReward(spec.Support, 8), MakeReward(spec.Attribute, 5) };
                     continue;
                 }
-                if (node == StarterNode && TryArt(branch, out _))
+                if (node == StarterNode && TryArt(branch, out var art) && HasStarter(art))
                 {
                     result[branch, node] = Array.Empty<Reward>();
                     continue;

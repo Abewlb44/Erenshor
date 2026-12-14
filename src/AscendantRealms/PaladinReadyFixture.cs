@@ -22,7 +22,8 @@ namespace AscendantRealms
             bool mana = Environment.GetEnvironmentVariable("AR_PALADIN_LIVE_MANA") == "1";
             bool map = Environment.GetEnvironmentVariable("AR_PALADIN_MAP") == "1";
             bool mapHotbar = Environment.GetEnvironmentVariable("AR_PALADIN_MAP_HOTBAR") == "1";
-            if (Environment.GetEnvironmentVariable("AR_PALADIN_TRIAL") == "1" || starterStars || balance || mana || mapHotbar) PatchMissingSimNotice();
+            bool expansion = Environment.GetEnvironmentVariable("AR_PALADIN_EXPANSION") == "1";
+            if (Environment.GetEnvironmentVariable("AR_PALADIN_TRIAL") == "1" || starterStars || balance || mana || mapHotbar || expansion) PatchMissingSimNotice();
             float priorVolume = AudioListener.volume;
             AudioListener.volume = 0f;
             File.WriteAllText(PaladinReadyOutput, "ErenTest Paladin setup" + Environment.NewLine);
@@ -36,7 +37,7 @@ namespace AscendantRealms
                     {
                         File.AppendAllText(PaladinReadyOutput, "FAIL " + exception + Environment.NewLine);
                         AudioListener.volume = priorVolume;
-                        if (starterStars || balance || mana || map || mapHotbar) Application.Quit(1);
+                        if (starterStars || balance || mana || map || mapHotbar || expansion) Application.Quit(1);
                         yield break;
                     }
                     if (!next) break;
@@ -45,7 +46,7 @@ namespace AscendantRealms
             }
             AudioListener.volume = priorVolume;
             File.AppendAllText(PaladinReadyOutput, "READY" + Environment.NewLine);
-            if (starterStars || balance || mana || map || mapHotbar) Application.Quit(0);
+            if (starterStars || balance || mana || map || mapHotbar || expansion) Application.Quit(0);
         }
 
         private IEnumerator<object> PaladinReadySteps()
@@ -73,7 +74,8 @@ namespace AscendantRealms
             typeof(CharSelectManager).GetMethod("SelectSlot", methods).Invoke(select, new object[] { slot });
             bool mapHotbar = Environment.GetEnvironmentVariable("AR_PALADIN_MAP_HOTBAR") == "1";
             bool starterStars = Environment.GetEnvironmentVariable("AR_PALADIN_STARTER_STARS") == "1";
-            if (Environment.GetEnvironmentVariable("AR_PALADIN_LIVE_MANA") == "1" || mapHotbar || starterStars)
+            bool expansion = Environment.GetEnvironmentVariable("AR_PALADIN_EXPANSION") == "1";
+            if (Environment.GetEnvironmentVariable("AR_PALADIN_LIVE_MANA") == "1" || mapHotbar || starterStars || expansion)
             {
                 var testSlot = GameData.SaveSlots[slot];
                 testSlot.CurScene = testSlot.SceneName = "Azynthi";
@@ -90,6 +92,11 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             if (player == null || player.MyName != "testpaladin" || player.Level != 35 || !IsPaladin(player) || !PaladinPrototypeActive)
                 throw new InvalidOperationException("The loaded character did not match testpaladin, level 35 Paladin.");
+            if (expansion)
+            {
+                foreach (var step in VerifyPaladinExpansion(player)) yield return step;
+                yield break;
+            }
             if (mapHotbar)
             {
                 foreach (var step in VerifyPaladinMapAndHotbar(player)) yield return step;

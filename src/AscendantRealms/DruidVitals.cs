@@ -139,8 +139,9 @@ namespace AscendantRealms
             bool bondHealing = pet != null && pet == bondRecovery.Pet && bondRecovery.End > Time.time;
             bool hasArmor = rankArmor.TryGetValue(player, out var armor) && armor.End > Time.time && armor.DefenseKey != null;
             bool wardVisible = wardHudTrack != null && wardHudTrack.isActiveAndEnabled;
+            bool sealActive = PaladinSealActive(player.Myself);
             if (boons.Count == 0 && barriers.Count == 0 && !wardVisible && !fortressed && !covered && !eclipsed && !sentinelReady
-                && !alphaActive && !bondHealing && !hasArmor && stonebreakBonus == 0) return;
+                && !alphaActive && !bondHealing && !hasArmor && stonebreakBonus == 0 && !sealActive) return;
 
             var health = druidVitals.Healthbar.rectTransform;
             var canvas = druidVitals.Healthbar.canvas;
@@ -192,10 +193,11 @@ namespace AscendantRealms
             float x = hp.x;
             float overflowY = nativeRowFound ? y + size + 4f * scale : y;
             int drawn = 0;
-            void DrawStatus(int branch, int node, float end, float duration, string description)
+            void DrawStatus(int branch, int node, float end, float duration, string description) =>
+                DrawStatusSprite(KeystoneSpell(branch, node).SpellIcon, end, duration, description);
+            void DrawStatusSprite(Sprite sprite, float end, float duration, string description)
             {
                 var rect = drawn < openSlots.Count ? openSlots[drawn] : new Rect(x, overflowY, size, size);
-                var sprite = KeystoneSpell(branch, node).SpellIcon;
                 AtlasBoardSkin.Fill(rect, new Color(.10f, .12f, .15f, .94f));
                 if (sprite != null)
                 {
@@ -224,6 +226,11 @@ namespace AscendantRealms
             void DrawWardOrArmor(string key, float end, float duration, string description)
             {
                 if (key == null) return;
+                if (DecodePaladin(key, "paladin_", out var art))
+                {
+                    DrawStatusSprite(PaladinSpell(art).SpellIcon, end, duration, $"{PaladinArtName(art)} · {description}");
+                    return;
+                }
                 var match = AllKeystones().FirstOrDefault(candidate => AbilityKey(candidate.Branch, candidate.Node) == key);
                 if (match.Node < 18 || (fortressed && IsLivingFortress(match.Branch, match.Node))
                     || (covered && IsMountainHeart(match.Branch, match.Node)) || (eclipsed && IsTotalEclipse(match.Branch, match.Node))
@@ -251,6 +258,9 @@ namespace AscendantRealms
             }
             if (hasArmor && (!hasShield || armor.DefenseKey != shield.DefenseKey))
                 DrawWardOrArmor(armor.DefenseKey, armor.End, armor.Duration, $"+{armor.Flat} AC");
+            if (sealActive)
+                DrawStatusSprite(PaladinSpell(paladinSeal.Art).SpellIcon, paladinSeal.Expires, PaladinSealDuration(paladinSeal.Rank),
+                    $"{PaladinArtName(paladinSeal.Art)} · {paladinSeal.Charges} charges remaining");
             foreach (var effect in boons)
             {
                 if (effect.Value.End <= Time.time || (effect.Key.Target != player.Myself

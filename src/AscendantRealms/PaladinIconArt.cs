@@ -7,29 +7,62 @@ namespace AscendantRealms
     {
         private readonly Sprite[] paladinIcons = new Sprite[9];
         private Texture2D paladinIconSheet;
+        private readonly Sprite[] paladinExpansionIcons = new Sprite[16];
+        private Texture2D paladinExpansionSheet;
+
+        private Sprite PaladinExpansionIcon(PaladinArt art)
+        {
+            int index = (int)art - (int)PaladinArt.IronVigil;
+            if (paladinExpansionIcons[index] != null) return paladinExpansionIcons[index];
+            if (paladinExpansionSheet == null)
+                paladinExpansionSheet = LoadPaladinIconSheet("AscendantRealms.PaladinExpansionIcons.png");
+            if (paladinExpansionSheet == null) return null;
+            int column = index % 4, row = index / 4;
+            float width = paladinExpansionSheet.width / 4f, height = paladinExpansionSheet.height / 4f;
+            const float gutter = 3f;
+            var tile = new Rect(column * width + gutter, (3 - row) * height + gutter, width - gutter * 2f, height - gutter * 2f);
+            var icon = Sprite.Create(paladinExpansionSheet, tile, new Vector2(.5f, .5f), 100f, 0, SpriteMeshType.FullRect);
+            icon.name = PaladinArtName(art);
+            icon.hideFlags = HideFlags.HideAndDontSave;
+            return paladinExpansionIcons[index] = icon;
+        }
+
+        internal Sprite PaladinTalentIcon(PaladinArt art, int node)
+        {
+            int branch = PaladinConstellations.ArtBranch(art);
+            if (node == 28 || node == 30) return PaladinSpell(art).SpellIcon;
+            var school = GrandAtlas.MotherOf(branch) switch
+            {
+                0 => node % 2 == 0 ? PaladinArt.IronVigil : PaladinArt.FaithAegis,
+                1 => node % 2 == 0 ? PaladinArt.Daybreak : PaladinArt.SealOfDawn,
+                7 => node % 2 == 0 ? PaladinArt.MeasuredMercy : PaladinArt.DawnsBlessing,
+                _ => node % 2 == 0 ? PaladinArt.MoonlitReach : PaladinArt.AstralOrder
+            };
+            return PaladinExpansionIcon(school);
+        }
+
+        private static Texture2D LoadPaladinIconSheet(string file)
+        {
+            using var input = typeof(FusionGameplay).Assembly.GetManifestResourceStream(file);
+            if (input == null) return null;
+            using var bytes = new MemoryStream();
+            input.CopyTo(bytes);
+            var sheet = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            if (ImageConversion.LoadImage(sheet, bytes.ToArray(), true)) return sheet;
+            Object.Destroy(sheet);
+            return null;
+        }
 
         internal Sprite PaladinIcon(int index)
         {
             if (paladinIcons[index] != null) return paladinIcons[index];
-            if (paladinIconSheet == null)
-            {
-                using var input = typeof(FusionGameplay).Assembly.GetManifestResourceStream("AscendantRealms.PaladinIcons.png");
-                if (input == null) return null;
-                using var bytes = new MemoryStream();
-                input.CopyTo(bytes);
-                var sheet = new Texture2D(2, 2, TextureFormat.RGBA32, false)
-                {
-                    wrapMode = TextureWrapMode.Clamp,
-                    filterMode = FilterMode.Bilinear,
-                    hideFlags = HideFlags.HideAndDontSave
-                };
-                if (!ImageConversion.LoadImage(sheet, bytes.ToArray(), true))
-                {
-                    Object.Destroy(sheet);
-                    return null;
-                }
-                paladinIconSheet = sheet;
-            }
+            if (paladinIconSheet == null) paladinIconSheet = LoadPaladinIconSheet("AscendantRealms.PaladinIcons.png");
+            if (paladinIconSheet == null) return null;
 
             var column = index % 3;
             var row = index / 3;
@@ -49,7 +82,10 @@ namespace AscendantRealms
         {
             foreach (var icon in paladinIcons)
                 if (icon != null) Object.Destroy(icon);
+            foreach (var icon in paladinExpansionIcons)
+                if (icon != null) Object.Destroy(icon);
             if (paladinIconSheet != null) Object.Destroy(paladinIconSheet);
+            if (paladinExpansionSheet != null) Object.Destroy(paladinExpansionSheet);
         }
     }
 }

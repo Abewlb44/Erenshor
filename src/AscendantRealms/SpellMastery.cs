@@ -407,7 +407,7 @@ namespace AscendantRealms
             Spell spell, bool keystone, int branch, int node)
         {
             if (DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art))
-                return (IsPaladinAttack(art), false, art == PaladinArt.Dawnseal, false);
+                return (IsPaladinAttack(art) && !PaladinTicks(art), PaladinTicks(art), PaladinHeals(art), false);
             if (keystone)
             {
                 var storm = KeystoneStormStyle(branch, node);

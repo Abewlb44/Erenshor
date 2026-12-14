@@ -81,7 +81,7 @@ namespace AscendantRealms
             if (atlas.IsPaladin)
             {
                 var perks = new List<string>();
-                foreach (var art in FusionGameplay.PaladinPrototypeArts)
+                foreach (var art in FusionGameplay.PaladinAvailableArts)
                 {
                     if (fusion.OwnPaladinStar(art)) perks.Add(FusionGameplay.PaladinStarName(art));
                     if (fusion.OwnPaladinArt(art))

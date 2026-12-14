@@ -7,6 +7,7 @@ namespace AscendantRealms
         internal static AtlasStat? Native(Spell spell, GameData.DamageType type, Spell effect = null, bool bleeding = false)
         {
             if (spell == null || spell.WornEffect) return null;
+            if (FusionGameplay.IsPaladinFire(spell)) return AtlasStat.FireDamage;
             Spell payload = effect == null ? spell : effect;
             if (bleeding || IsBloodSpell(spell.SpellName) || IsBloodSpell(payload.SpellName)) return AtlasStat.BloodDamage;
             switch (type)

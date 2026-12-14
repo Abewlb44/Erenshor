@@ -57,6 +57,8 @@ namespace AscendantRealms
 
         private void ObservePaladinStarterHeal(ResolveFrame frame, Character recipient, int restored)
         {
+            if (restored > 0 && frame.IsPlayerCast && frame.UsesMana)
+                SpendPaladinSeal(frame.Caster, recipient, healing: true);
             if (restored <= 0 || !frame.IsPlayerCast || !frame.UsesMana || frame.Spell.SpellName != "Minor Healing"
                 || recipient == null || !Friendly(recipient, frame.Caster) || !OwnPaladinStar(PaladinArt.Dawnseal)
                 || paladinGraceReady.TryGetValue(recipient, out float ready) && ready > Time.time) return;

@@ -1,6 +1,16 @@
 # Ascendant Realms
 
-Ascendant Realms 0.7.62 is a Lunaris mod for Erenshor. It adds the Grand Atlas, Druid and Paladin keystones, spell mastery and rebirth, equipment and scroll fusion, enchanting, inventory bags, Heroic progression, dungeon loot and clearance chests, a combat meter, and Well Travel.
+Ascendant Realms is a Lunaris mod for Erenshor. It adds the Grand Atlas, Druid and Paladin keystones, spell mastery and rebirth, equipment and scroll fusion, enchanting, inventory bags, Heroic progression, dungeon loot and clearance chests, a combat meter, and Well Travel.
+
+## Windows updater
+
+Run [Update Ascendant Realms](installer/Update-Ascendant-Realms.bat) with Erenshor closed. When the updater runs, it checks GitHub's main branch, downloads the exact new commit, and builds the DLL against the selected local Erenshor installation. It replaces the installed DLL after a successful build and keeps the previous DLL in `AscendantRealmsBackups`.
+
+The updater needs Lunaris, the .NET SDK, and a local `0Harmony.dll`. Put the Harmony DLL in `AscendantRealmsBuild` beside `Erenshor.exe`, or pass `-HarmonyPath`. To retain an embedded Heroic engine, put your existing `HeroicEngine.dll` in the same folder or pass `-HeroicEnginePath`. Copy the installer files beside `Erenshor.exe`, or run the updater from the repository with an explicit game directory.
+
+`Update-Ascendant-Realms.bat -GameDirectory "D:\Games\Erenshor"`
+
+Use [Play With Updates](installer/Play-With-Updates.bat) from the game folder to check before each launch. A successful build verifies the game API at compile time. In-game behavior still depends on the selected Erenshor build.
 
 ## Build and install
 

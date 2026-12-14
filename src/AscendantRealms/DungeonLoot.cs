@@ -136,6 +136,9 @@ namespace AscendantRealms
         private static bool GeneratedId(string id) => id != null
             && Array.Exists(Tables, table => id.StartsWith(table.Prefix, StringComparison.Ordinal));
 
+        internal static bool IsDungeonGear(Item item) => item != null
+            && Decode(EquipmentEnchantments.OriginalId(item), out _, out _, out _, out _, out _);
+
         internal static bool IsProc(Spell spell) => spell?.Id != null && GeneratedId(spell.Id)
             && spell.Id.EndsWith("_proc", StringComparison.Ordinal);
 

@@ -13,23 +13,24 @@ namespace AscendantRealms
         internal const int TrashPercent = 80;
         private readonly Dictionary<int, bool> roster = new Dictionary<int, bool>();
         private readonly HashSet<int> defeated = new HashSet<int>();
+        private readonly HashSet<string> requiredBosses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> defeatedBosses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<(int Spawn, int Life, int Creature)> bossDefeats = new HashSet<(int, int, int)>();
         private readonly HashSet<(int Spawn, int Life, int Creature)> coinDefeats = new HashSet<(int, int, int)>();
         private long droppedGold;
         private long claimedGold;
-        private int bosses;
         private int trash;
-        internal int BossKills { get; private set; }
+        internal int BossKills => defeatedBosses.Count;
         internal int TrashKills { get; private set; }
         internal int RepeatBossKills { get; private set; }
         internal int ClearanceKills => TrashKills + RepeatBossKills;
         internal int BossRerolls => bossDefeats.Count;
-        internal int Bosses => bosses;
+        internal int Bosses => requiredBosses.Count;
         internal int Size => roster.Count;
-        internal bool HasKills => defeated.Count != 0;
+        internal bool HasKills => defeated.Count != 0 || defeatedBosses.Count != 0;
         internal int TrashNeeded => (trash * TrashPercent + 99) / 100;
-        internal bool Complete => roster.Count > 0 && BossKills == bosses && ClearanceKills >= TrashNeeded;
-        internal int Percent => (BossKills + Math.Min(ClearanceKills, TrashNeeded)) * 100 / Math.Max(1, bosses + TrashNeeded);
+        internal bool Complete => roster.Count > 0 && BossKills == Bosses && ClearanceKills >= TrashNeeded;
+        internal int Percent => (BossKills + Math.Min(ClearanceKills, TrashNeeded)) * 100 / Math.Max(1, Bosses + TrashNeeded);
         internal long GoldRemaining => droppedGold / 2 - claimedGold;
 
         internal void RecordGold(int key, int life, int creature, int gold)
@@ -44,27 +45,26 @@ namespace AscendantRealms
             return amount;
         }
 
-        internal void Register(int key, bool boss)
+        internal void Register(int key, string bossName)
         {
+            bool boss = bossName != null;
+            if (boss) requiredBosses.Add(bossName);
             if (roster.ContainsKey(key)) return;
             roster.Add(key, boss);
-            if (boss) bosses++;
-            else trash++;
+            if (!boss) trash++;
         }
 
-        internal bool Kill(int key, int life, int creature, bool isBoss, out bool boss)
+        internal bool Kill(int key, int life, int creature, string bossName)
         {
-            boss = isBoss;
             if (!roster.TryGetValue(key, out bool requiredBoss)) return false;
-            if (requiredBoss && !isBoss) return false;
-            if (isBoss && !bossDefeats.Add((key, life, creature))) return false;
-            if (defeated.Add(key))
+            if (bossName != null)
             {
-                if (requiredBoss) BossKills++;
-                else TrashKills++;
+                if (!requiredBosses.Contains(bossName) || !bossDefeats.Add((key, life, creature))) return false;
+                if (!defeatedBosses.Add(bossName)) RepeatBossKills++;
+                return true;
             }
-            else if (isBoss) RepeatBossKills++;
-            else return false;
+            if (requiredBoss || !defeated.Add(key)) return false;
+            TrashKills++;
             return true;
         }
     }
@@ -148,13 +148,15 @@ namespace AscendantRealms
         private static int Key(NPC npc) => SpawnOf(npc) is SpawnPoint spawn && spawn
             ? spawn.GetInstanceID() : npc.GetInstanceID();
 
+        private static string BossName(NPC npc) => string.IsNullOrWhiteSpace(npc.NPCName) ? npc.name : npc.NPCName.Trim();
+
         private static void Snapshot(Scene scene)
         {
             var snapshot = new DungeonClearRun();
             foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
                 if (npc.gameObject.scene == scene && Combatant(npc)
                     && npc.GetComponent<Character>() is Character character && character.Alive && character.MyStats.CurrentHP > 0)
-                    snapshot.Register(Key(npc), Boss(npc, scene.name));
+                    snapshot.Register(Key(npc), Boss(npc, scene.name) ? BossName(npc) : null);
             if (snapshot.Size != 0) run = snapshot;
         }
 
@@ -177,10 +179,11 @@ namespace AscendantRealms
             int key = Key(defeated.MyNPC);
             int life = spawn == null ? 0 : SpawnLife(spawn);
             int creature = defeated.GetInstanceID();
-            run.Register(key, isBoss);
+            string bossName = isBoss ? BossName(defeated.MyNPC) : null;
+            run.Register(key, bossName);
             // Use the amount on the original corpse, including difficulty bonuses, before rerolling anything.
             run.RecordGold(key, life, creature, loot.MyGold);
-            if (run.Kill(key, life, creature, isBoss, out bool boss) && (boss || UnityEngine.Random.value < TrashRerollChance))
+            if (run.Kill(key, life, creature, bossName) && (isBoss || UnityEngine.Random.value < TrashRerollChance))
                 Reroll(loot, tier, Rewards);
             if (run.Complete && chest == null && (!exhausted || HasRewards))
             {

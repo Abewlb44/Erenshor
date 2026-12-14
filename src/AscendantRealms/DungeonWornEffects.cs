@@ -174,7 +174,6 @@ namespace AscendantRealms
             return true;
         }
 
-        internal static bool IsDungeonWorn(Spell spell) => Decode(spell?.Id, out _, out _);
 
         private static bool ResolveSaved(SpellDB __instance, string __0, ref Spell __result)
         {

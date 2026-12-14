@@ -55,16 +55,20 @@ namespace AscendantRealms
             GameObject ___ParentWindow, TMP_Text ___ItemName, TMP_Text ___Lore, Color ___ActiveStat, RectTransform ___RootCanvasRect)
         {
             if (!__state || ___ParentWindow == null || !___ParentWindow.activeSelf || ___ItemName == null || ___Lore == null) return;
-            bool nativeRank = ShowNativeEquipmentRank(__0, __2, ___ItemName);
+            ShowNativeEquipmentRank(__0, __2, ___ItemName);
             if (!EquipmentEnchantments.ReadAffixes(__0?.Id, out _, out var kind, out int tier, out var primary, out string spellId))
             {
-                bool hasWorn = DungeonWornEffects.IsDungeonWorn(__0?.WornEffect);
-                FitTitle(___ItemName, nativeRank || hasWorn);
-                if (hasWorn && ___ParentWindow.transform is RectTransform wornWindow)
+                FitTitle(___ItemName, true);
+                ___ItemName.ForceMeshUpdate();
+                bool fullTitleNeeded = ___ItemName.isTextTruncated;
+                bool dungeonGear = DungeonLoot.IsDungeonGear(__0);
+                if ((dungeonGear || fullTitleNeeded) && ___ParentWindow.transform is RectTransform detailWindow)
                 {
-                    var worn = itemDescriptions.GetValue(__instance,
-                        _ => new TooltipDescription(wornWindow, ___Lore, ___ItemName, ___Lore));
-                    worn.Show(__instance, ___RootCanvasRect, "Dungeon gear", __0.Lore);
+                    var details = itemDescriptions.GetValue(__instance,
+                        _ => new TooltipDescription(detailWindow, ___Lore, ___ItemName, ___Lore));
+                    string lore = dungeonGear ? DungeonTooltipLore(__0) : ___Lore.text;
+                    if (fullTitleNeeded) lore = ___ItemName.text + (string.IsNullOrEmpty(lore) ? "" : "\n\n" + lore);
+                    details.Show(__instance, ___RootCanvasRect, dungeonGear ? "Dungeon gear" : "Item details", lore);
                 }
                 return;
             }
@@ -79,13 +83,27 @@ namespace AscendantRealms
             ___ItemName.ForceMeshUpdate();
             bool clippedTitle = ___ItemName.isTextTruncated;
 
-            string nativeLore = ___Lore.text.Replace(EquipmentEnchantments.AffixLore(kind, tier, primary, spellId), "").Trim();
+            string nativeLore = DungeonTooltipLore(__0, ___Lore.text.Replace(EquipmentEnchantments.AffixLore(kind, tier, primary, spellId), "").Trim());
             int rank = EquipmentFusion.RankOf(__2);
             string rankLabel = clippedTitle && rank > 0 ? $"  Item +{rank}" : "";
             string affixes = AffixStatLines(__0, __2, kind, tier, primary, spellId, ___ActiveStat);
             if (clippedTitle) affixes += "\n\n" + itemTitle;
             description.Show(__instance, ___RootCanvasRect, $"Enchantments  Tier {EquipmentEnchantments.Roman(tier)}{rankLabel}",
                 affixes + (nativeLore.Length == 0 ? "" : "\n\n" + nativeLore));
+        }
+
+        private static string DungeonTooltipLore(Item item, string lore = null)
+        {
+            lore = lore ?? item.Lore ?? "";
+            if (!DungeonLoot.IsDungeonGear(item)) return lore;
+            var proc = item.IsWand ? item.WandEffect : item.IsBow ? item.BowEffect : item.WeaponProcOnHit;
+            float chance = item.IsWand ? item.WandProcChance : item.IsBow ? item.BowProcChance : item.WeaponProcChance;
+            if (proc == null || chance <= 0) return lore;
+            if (!lore.Contains("On hit ·"))
+                lore += FormattableString.Invariant($"\nOn hit · {proc.SpellName} · {chance:0.#}%");
+            if (DungeonLoot.IsProc(proc) && !string.IsNullOrEmpty(proc.SpellDesc))
+                lore += "\n" + proc.SpellDesc;
+            return lore;
         }
 
         private static string AffixStatLines(Item item, int quality, EquipmentEnchantments.Kind kind, int tier, EquipmentEnchantments.Primary primary,
@@ -153,8 +171,8 @@ namespace AscendantRealms
         {
             bool enchanted = EquipmentEnchantments.ReadAffixes(__0?.Id, out _, out var kind, out int tier,
                 out var primary, out string spellId);
-            bool nativeRank = ShowNativeEquipmentRank(__0, __1, ___ItemName);
-            FitTitle(___ItemName, enchanted || nativeRank);
+            ShowNativeEquipmentRank(__0, __1, ___ItemName);
+            FitTitle(___ItemName, true);
             if (!enchanted || !(__instance.transform is RectTransform window) || ___ItemName == null || ___DMGNum == null) return;
             ShowBracketedItemStats(__instance, CompareStatLabels, __0, __1, kind, tier, primary);
             var description = comparisonDescriptions.GetValue(__instance,
@@ -167,14 +185,13 @@ namespace AscendantRealms
                 AffixStatLines(__0, __1, kind, tier, primary, spellId, ___ActiveCol));
         }
 
-        private static bool ShowNativeEquipmentRank(Item item, int quality, TMP_Text title)
+        private static void ShowNativeEquipmentRank(Item item, int quality, TMP_Text title)
         {
             if (title == null || item == null || item.Stackable
                 || (quality != EquipmentFusion.BlessedQuality && quality != EquipmentFusion.AscendedQuality
-                    && !EquipmentFusion.IsAdvancedAscended(quality))) return false;
-            if (item.RequiredSlot == 0 || (int)item.RequiredSlot == 16) return false;
+                    && !EquipmentFusion.IsAdvancedAscended(quality))) return;
+            if (item.RequiredSlot == 0 || (int)item.RequiredSlot == 16) return;
             title.text = $"{item.ItemName} {EquipmentFusion.RankLabel(quality)}";
-            return true;
         }
 
         private static void ArrangeComparisonPanels(CompareEquipment ___Compare1Script, CompareEquipment ___Compare2Script,

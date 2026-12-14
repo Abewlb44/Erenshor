@@ -90,6 +90,14 @@ namespace AscendantRealms
                     throw new InvalidOperationException("Could not activate Tier " + tier);
             }
             void Log(string message) => File.AppendAllText(path, message + Environment.NewLine);
+            if (Environment.GetEnvironmentVariable("AR_DUNGEON_PRESENTATION_TEST") == "1")
+            {
+                foreach (var step in VerifyDungeonTooltips(player, path, Log)) yield return step;
+                SetTier(0);
+                foreach (var step in VerifyChest(player, byFamily, Log)) yield return step;
+                Log("COMPLETE");
+                yield break;
+            }
             if (Environment.GetEnvironmentVariable("AR_SPELL_LINES_TEST") == "1")
             {
                 SetTier(0);
@@ -505,22 +513,27 @@ namespace AscendantRealms
                 log("PASS " + text);
             }
             var model = new DungeonClearRun();
-            model.Register(1, true);
-            model.Register(2, true);
-            for (int key = 3; key <= 12; key++) model.Register(key, false);
-            for (int key = 3; key <= 9; key++) model.Kill(key, 1, key, false, out _);
+            model.Register(1, "First boss");
+            model.Register(2, "Second boss");
+            for (int key = 3; key <= 12; key++) model.Register(key, null);
+            for (int key = 3; key <= 9; key++) model.Kill(key, 1, key, null);
             Check(model.TrashNeeded == 8 && !model.Complete && model.Percent == 70, "Only credited kills move the progress bar");
-            model.Kill(1, 1, 101, true, out _);
+            model.Kill(1, 1, 101, "First boss");
             Check(model.ClearanceKills == 7 && model.BossKills == 1 && model.Percent == 80,
                 "The first boss kill counts toward the boss requirement");
-            Check(!model.Kill(1, 1, 101, true, out _) && model.Kill(1, 2, 102, true, out _)
+            Check(!model.Kill(1, 1, 101, "First boss") && model.Kill(1, 2, 102, "First boss")
                 && model.BossRerolls == 2 && model.ClearanceKills == 8 && model.TrashKills == 7 && !model.Complete && model.Percent == 90,
                 "A repeat boss kill replaces one regular kill, earns a reroll and cannot replace a missing boss");
-            model.Kill(1, 3, 104, true, out _);
-            Check(model.BossRerolls == 3 && model.Percent == 90 && !model.Complete,
-                "The general-clear requirement stops at its threshold while repeat bosses still earn rerolls");
-            model.Kill(2, 1, 103, true, out _);
+            model.Register(13, "FIRST BOSS");
+            model.Kill(13, 1, 104, "FIRST BOSS");
+            Check(model.BossRerolls == 3 && model.BossKills == 1 && model.Bosses == 2 && model.Percent == 90 && !model.Complete,
+                "A boss respawned at a different spawn point earns a reroll without adding another required boss");
+            model.Kill(2, 1, 103, "Second boss");
             Check(model.Complete && model.Percent == 100, "All required bosses and enough clearance kills reach 100%");
+            model.Register(14, "Second boss");
+            model.Kill(14, 1, 105, "Second boss");
+            Check(model.Complete && model.BossKills == 2 && model.Bosses == 2 && model.BossRerolls == 5,
+                "Another boss kill after completion leaves the boss count and percentage unchanged");
 
             var runField = AccessTools.Field(typeof(DungeonClear), "run");
             var chestField = AccessTools.Field(typeof(DungeonClear), "chest");

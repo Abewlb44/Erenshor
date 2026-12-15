@@ -426,11 +426,10 @@ namespace AscendantRealms
                 }
                 if (dealt > 0 && rank >= 4) RestoreMana(player, Mathf.Max(1, Pct(mana, 15)), info.Name);
             }
-            else
+            else if (dealt > 0)
             {
-                paladinSunders.Remove(target);
-                ClearEnemyDebuff(target, EnemyDebuff.PaladinSunder);
-                if (dealt > 0 && rank >= 6 && (!target.Alive || rank >= 8 && target.MyStats.Level >= player.Level + 2))
+                ConsumePaladinSunder(target);
+                if (rank >= 6 && (!target.Alive || rank >= 8 && target.MyStats.Level >= player.Level + 2))
                     RestoreMana(player, Mathf.Max(1, Pct(mana, 12)), info.Name);
             }
         }
@@ -457,9 +456,23 @@ namespace AscendantRealms
             ApplyPaladinMark(target, lunar, duration, name);
         }
 
+        private void ApplyPaladinSunder(Character target, float duration, string source)
+        {
+            if (paladinSunders.TryGetValue(target, out float expiry) && expiry >= Time.time + duration) return;
+            paladinSunders[target] = Time.time + duration;
+            MarkEnemyDebuff(target, EnemyDebuff.PaladinSunder, duration, source, announce: false);
+            ReportSpellResult(source, $"sunders {target.MyStats.MyName} for {duration:0}s.");
+        }
+
+        private void ConsumePaladinSunder(Character target)
+        {
+            paladinSunders.Remove(target);
+            ClearEnemyDebuff(target, EnemyDebuff.PaladinSunder);
+        }
+
         private void ApplyPaladinMark(Character target, bool lunar, float duration, string name)
         {
-            if (paladinMarks.TryGetValue(target, out var current) && current.Until > Time.time + duration) return;
+            if (paladinMarks.TryGetValue(target, out var current) && current.Lunar == lunar && current.Until > Time.time + duration) return;
             paladinMarks[target] = (Time.time + duration, lunar);
             ClearEnemyDebuff(target, lunar ? EnemyDebuff.PaladinSunlit : EnemyDebuff.PaladinMoonlit);
             MarkEnemyDebuff(target, lunar ? EnemyDebuff.PaladinMoonlit : EnemyDebuff.PaladinSunlit, duration, name, announce: false);
@@ -482,9 +495,7 @@ namespace AscendantRealms
             if (__0.SkillName == "Stunning Strike" && game.OwnPaladinArt(PaladinArt.Verdict))
             {
                 int duration = game.PaladinRank(PaladinArt.Verdict) >= 2 ? 10 : 8;
-                game.paladinSunders[__1] = Time.time + duration;
-                game.MarkEnemyDebuff(__1, EnemyDebuff.PaladinSunder, duration, __0.SkillName, announce: false);
-                ReportSpellResult(__0.SkillName, $"sunders {__1.MyStats.MyName} for {duration}s.");
+                game.ApplyPaladinSunder(__1, duration, __0.SkillName);
             }
             if (__0.SkillName == "Shield Bash" && game.rampartRiposte.Owner == GameData.PlayerStats.Myself
                 && game.rampartRiposte.End > Time.time && HasPaladinShield)
@@ -662,7 +673,7 @@ namespace AscendantRealms
                 case PaladinArt.Verdict:
                     effect = $"Two-handed melee weapon required. Deals {PaladinDamage(player, art, rank, false)} physical damage before armor."
                         + (rank >= 2 ? "\nStunning Strike sunder lasts 10 seconds." : "")
-                        + (rank >= 4 ? $"\nConsumes your Stunning Strike sunder for {PaladinDamage(player, art, rank, true)} damage before armor." : "")
+                        + (rank >= 4 ? $"\nA landed hit spends your Sunder from Stunning Strike or Judgment for {PaladinDamage(player, art, rank, true)} damage before armor." : "")
                         + (rank >= 6 ? "\nA sundered kill returns some mana." : "")
                         + (rank >= 8 ? "\nA landed hit against a sundered higher-level enemy can return that mana without a kill." : "");
                     break;

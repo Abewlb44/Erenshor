@@ -91,7 +91,7 @@ namespace AscendantRealms
                     EnemyDebuff.StarlightPin => ("Starlight Arrow · Pinned", 8, 19),
                     EnemyDebuff.PaladinMoonlit => ("Moonlit · Syzygy", 8, 19),
                     EnemyDebuff.PaladinSunlit => ("Sunlit · Syzygy", 5, 18),
-                    EnemyDebuff.PaladinSunder => ("Sundered · Soluna’s Verdict", 14, 19),
+                    EnemyDebuff.PaladinSunder => ("Sundered · Verdict or Consecration", 14, 19),
                     _ => ("Scorched", 5, 19)
                 };
                 var iconSource = (kind == EnemyDebuff.TangleResistance ? GameData.SpellDatabase?.GetSpellByID(TangleId) : null)

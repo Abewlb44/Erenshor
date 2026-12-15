@@ -60,16 +60,24 @@ namespace AscendantRealms
                 player.MyInv.UpdatePlayerInventory();
                 Check(HasPaladinShield, "Equipped a shield for the live Iron Vigil check.");
 
-                var foes = UnityEngine.Object.FindObjectsOfType<NPC>().Select(AsCharacter)
-                    .Where(enemy => enemy != null && enemy.IsAliveForFixture(caster) && enemy.MyStats.Level >= 33)
-                    .OrderBy(enemy => Vector3.Distance(start, enemy.transform.position)).ToArray();
+                Character[] foes;
+                float spawnDeadline = Time.realtimeSinceStartup + 20f;
+                do
+                {
+                    foes = UnityEngine.Object.FindObjectsOfType<NPC>().Select(AsCharacter)
+                        .Where(enemy => enemy != null && enemy.IsAliveForFixture(caster) && enemy.MyStats.Level >= 33)
+                        .OrderBy(enemy => Vector3.Distance(start, enemy.transform.position)).ToArray();
+                    if (foes.Length != 0) break;
+                    yield return new WaitForSecondsRealtime(.5f);
+                } while (Time.realtimeSinceStartup < spawnDeadline);
+                Log($"FIELD {caster.gameObject.scene.name}: {foes.Length} high-level targets spawned.");
                 Character foe = null;
                 foreach (var enemy in foes)
                 {
                     for (int angle = 0; angle < 360; angle += 45)
                     {
                         Vector3 close = enemy.transform.position + Quaternion.Euler(0, angle, 0) * Vector3.forward * 3f;
-                        if (!NavMesh.SamplePosition(close, out var stand, 1f, NavMesh.AllAreas)) continue;
+                        if (!NavMesh.SamplePosition(close, out var stand, 2f, NavMesh.AllAreas)) continue;
                         caster.transform.position = stand.position + Vector3.up * .15f;
                         Physics.SyncTransforms();
                         if (!Near(caster, enemy, 5f) || !Visible(enemy)) continue;
@@ -189,9 +197,22 @@ namespace AscendantRealms
                     Check(heroic.ChangeTier(player, 10), "Enabled Heroic Tier 10 on the isolated Paladin.");
                 var groundArt = PaladinArt.Consecration;
                 Check(UnlockPaladinArt(groundArt), "Allocated Consecration for a live two-target field test.");
+                Check(UnlockPaladinArt(PaladinArt.Judgment), "Allocated Judgment for the Sunder combo.");
                 foe.MyStats.CurrentHP = foe.MyStats.CurrentMaxHP = 100000;
                 second.MyStats.CurrentHP = second.MyStats.CurrentMaxHP = 100000;
                 player.CurrentMana = 10000;
+                ConsumePaladinSunder(foe);
+                ReleasePaladinArt(player, foe, PaladinArt.Judgment, 2, PaladinMana(PaladinArt.Judgment, 2, player));
+                Check(!HasSunder(foe), "Judgment +2 leaves Sunder locked.");
+                for (int attempt = 0; attempt < 8 && !HasSunder(foe); attempt++)
+                    ReleasePaladinArt(player, foe, PaladinArt.Judgment, 4, PaladinMana(PaladinArt.Judgment, 4, player));
+                Check(HasSunder(foe), "A landed Judgment +4 applied Sunder.");
+                ApplyPaladinSunder(second, 10f, "Stunning Strike");
+                ApplyPaladinMark(foe, true, 10f, "Moon Bolt");
+                ApplyPaladinMark(foe, false, 8f, "Sunburst");
+                Check(paladinMarks.TryGetValue(foe, out var solar) && !solar.Lunar,
+                    "Sunburst replaced a longer remaining lunar mark.");
+                foe.MyStats.CurrentHP = 100000;
                 ReleasePaladinArt(player, foe, groundArt, 10, PaladinMana(groundArt, 10, player), arena);
                 yield return new WaitForSecondsRealtime(1.7f);
                 Check(foe.MyStats.CurrentHP < 100000 && second.MyStats.CurrentHP < 100000,
@@ -210,6 +231,8 @@ namespace AscendantRealms
                 }
                 Check(hits.Contains(foe) && !hits.Contains(second),
                     "The field stayed on the ground and stopped ticking on the enemy that left it.");
+                Check(HasSunder(foe) != HasSunder(second),
+                    "The full Consecration cast consumed exactly one of two Sunder marks.");
                 second.transform.position = secondStart;
                 if (tracksAgent) agent.updatePosition = true;
                 if (heroic != null && HeroicRewards.ActiveTier != 0) heroic.ChangeTier(player, 0);

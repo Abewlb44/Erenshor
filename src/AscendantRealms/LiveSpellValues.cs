@@ -45,8 +45,7 @@ namespace AscendantRealms
             var ticks = NativeHealingTicks(spell).Distinct().ToArray();
             foreach (int tick in ticks)
             {
-                int bonus = caster == null ? 0 : Mathf.RoundToInt((caster.WisScaleMod / 100f) * caster.GetCurrentWis() * 10f);
-                if (caster != null && WorldrootGameplay.IsDruid(caster)) bonus += caster.GetCurrentWis();
+                int bonus = NativeHealingTickWisdom(caster);
                 yield return $"Healing {SpellHealingValue(tick + bonus + NativeRankHealingPerTick(spell, rank), mastery, rank, caster, true, spell)} per tick";
             }
             if (direct || ticks.Length > 0)
@@ -79,6 +78,14 @@ namespace AscendantRealms
                 float bonus = WorldrootGameplay.BuffDuration(caster);
                 if (!aura && bonus > 0f) yield return $"Buff duration +{bonus:0.#}%";
             }
+        }
+
+        private static int NativeHealingTickWisdom(Stats caster)
+        {
+            if (caster == null) return 0;
+            int wisdom = caster.GetCurrentWis();
+            return Mathf.RoundToInt((caster.WisScaleMod / 100f) * wisdom * 10f)
+                + (WorldrootGameplay.IsDruid(caster) ? wisdom : 0);
         }
 
         private static int NativeHealBeforeAtlas(Spell spell, Stats caster)

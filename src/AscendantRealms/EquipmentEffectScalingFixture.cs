@@ -247,6 +247,21 @@ namespace AscendantRealms
                 Check(wornKey != procKey && game.currentMastery.Progress(wornKey) != SpellMasteryBook.ProgressAt(0)
                     && game.currentMastery.Progress(procKey) != progress, "Worn and proc mastery did not earn independent XP.");
                 log("PASS An incoming enemy hit and a landed item proc awarded XP to independent mastery tracks.");
+
+                var native = GameData.ItemDB.ItemDB.First(item => item && item.WornEffect
+                    && item.WornEffect.AC > 0 && !DungeonLoot.IsDungeonGear(item));
+                var nativeWorn = native.WornEffect;
+                DungeonWornEffects.Register(nativeWorn);
+                var nativeKey = MasteryKey(nativeWorn);
+                Check(nativeKey != null && nativeKey != wornKey, "Native worn mastery reused a dungeon effect track.");
+                var normal = DungeonWornEffects.Effective(nativeWorn, 0, player);
+                game.currentMastery.AwardPrecise(nativeKey, int.MaxValue);
+                var trained = DungeonWornEffects.Effective(nativeWorn, 10, player);
+                Check(trained.AC > normal.AC && nativeWorn.AC == normal.AC, "A native worn effect did not gain armor without changing the original spell.");
+                string lore = DungeonTooltipLore(native, EquipmentFusion.StandardQuality(10));
+                Check(lore.Contains($"+{trained.AC} AC") && lore.Contains("Mastery 50/50"),
+                    "The native item preview did not show the current worn stats and mastery XP.");
+                log($"PASS Native worn effect {nativeWorn.SpellName} previewed +{trained.AC} AC at fusion +10 and mastery 50, up from +{normal.AC} AC.");
             }
             finally
             {

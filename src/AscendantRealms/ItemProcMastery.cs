@@ -62,9 +62,34 @@ namespace AscendantRealms
         internal static int CurrentItemProcHealing(Spell spell, Stats caster, int equipmentRank = -1)
         {
             int amount = DungeonLoot.IsProc(spell) ? spell.TargetHealing : NativeHealBeforeAtlas(spell, caster);
-            amount = ScaleItemSpellAmount(spell, caster, amount, equipmentRank);
+            amount = DungeonItemSpells.TryGet(spell, out var itemEffect)
+                ? DungeonItemSpells.Amount(spell, amount, itemEffect.Tier, caster, equipmentRank)
+                : ScaleItemSpellAmount(spell, caster, amount, equipmentRank);
             return SpellHealingValue(amount, active?.MasteryPower(MasteryKey(spell)) ?? 0f,
                 CastingRank(spell, caster), caster, false, spell);
+        }
+
+        private static string EquipmentUseValues(Spell spell, Stats caster, int equipmentRank)
+        {
+            if (DungeonItemSpells.TryGet(spell, out var itemEffect))
+            {
+                if (itemEffect.Kind == DungeonItemSpells.Effect.MinorHealing)
+                    return $"{CurrentItemProcHealing(spell, caster, equipmentRank):N0} healing before criticals";
+                if (itemEffect.Kind == DungeonItemSpells.Effect.MinorRegeneration)
+                {
+                    int tick = NativeHealingTicks(spell).FirstOrDefault();
+                    if (tick > 0)
+                    {
+                        int rank = CastingRank(spell, caster);
+                        int basis = tick + NativeHealingTickWisdom(caster) + NativeRankHealingPerTick(spell, rank);
+                        int amount = DungeonItemSpells.Amount(spell, basis, itemEffect.Tier, caster, equipmentRank);
+                        return $"{SpellHealingValue(amount, active?.MasteryPower(MasteryKey(spell)) ?? 0f, rank, caster, true, spell):N0} healing per tick before criticals";
+                    }
+                }
+                return DungeonItemSpells.Describe(spell, caster, equipmentRank);
+            }
+            string native = string.Join(" · ", NativeSpellValues(spell, CastingRank(spell, caster), caster));
+            return native.Length > 0 ? native : spell.SpellDesc;
         }
 
         private static IEnumerable<string> ItemProcValues(Spell proc, Stats caster, int equipmentRank = -1)
@@ -94,9 +119,18 @@ namespace AscendantRealms
                     }
                 }
             }
-            if (NativeDirectHealing(proc) > 0)
+            if (NativeDirectHealing(proc) > 0 || DungeonWeaponProcs.TryGet(proc, out var support)
+                && support.Kind == DungeonWeaponProcs.Effect.Mending)
             {
                 yield return $"{CurrentItemProcHealing(proc, caster, equipmentRank):N0} healing before criticals";
+            }
+            if (!DungeonLoot.IsProc(proc))
+            {
+                foreach (string value in NativeSpellValues(proc, rank, caster)
+                    .Where(value => !value.StartsWith("Damage:", StringComparison.Ordinal)
+                        && (!value.StartsWith("Healing ", StringComparison.Ordinal)
+                            || value.EndsWith(" per tick", StringComparison.Ordinal))))
+                    yield return value;
             }
             if (proc.Type == Spell.SpellType.StatusEffect || AttachedEffect(proc) != null)
             {
@@ -122,16 +156,25 @@ namespace AscendantRealms
         private static void ShowItemProcDetails(ItemInfoWindow __instance, Spell __0, Item ___CurrentlyDisplaying, TMP_Text ___SpellDetailsDesc)
         {
             var player = GameData.PlayerStats;
-            if (player == null || ___SpellDetailsDesc == null || __0 == null || __0.WornEffect
-                || !ItemProcSpells(___CurrentlyDisplaying).Contains(__0)) return;
-            var mastery = MasterySection(__0, player);
+            if (player == null || ___SpellDetailsDesc == null || __0 == null || ___CurrentlyDisplaying == null) return;
+            bool worn = ___CurrentlyDisplaying.WornEffect == __0;
+            bool use = ___CurrentlyDisplaying.ItemEffectOnClick == __0;
+            bool proc = ItemProcSpells(___CurrentlyDisplaying).Contains(__0);
+            if (!worn && !use && !proc) return;
             int quality = tooltipEquipmentQuality.TryGetValue(__instance, out var shown) ? shown.Value : 1;
-            var effects = ItemProcValues(__0, player, Math.Max(0, EquipmentFusion.RankOf(quality))).ToArray();
-            // Keep the native detail panel and its typography. Only replace its stat text for item procs.
-            if (effects.Length == 0) return;
-            ___SpellDetailsDesc.text = string.Join("\n", new[] { "<color=#FFD389>On-hit spell</color>" }
-                .Concat(effects).Concat(mastery == null ? Array.Empty<string>()
-                    : new[] { "", $"<color=#FFD389>{__0.SpellName} mastery</color>" }.Concat(mastery.Lines.Take(1))));
+            int rank = Math.Max(0, EquipmentFusion.RankOf(quality));
+            if (worn)
+            {
+                DungeonWornEffects.Register(__0);
+                if (DungeonWornEffects.MasteryKey(__0) == null) return;
+            }
+            var effects = worn ? DungeonWornEffects.Values(DungeonWornEffects.Effective(__0, rank, player))
+                : use ? new[] { EquipmentUseValues(__0, player, rank) } : ItemProcValues(__0, player, rank);
+            var lines = effects.Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
+            if (lines.Length == 0) lines = new[] { __0.SpellDesc ?? "" };
+            string heading = worn ? "While equipped" : use ? "On-use spell" : "On-hit spell";
+            ___SpellDetailsDesc.text = string.Join("\n", new[] { $"<color=#FFD389>{heading}</color>" }.Concat(lines)
+                .Concat(new[] { "", EquipmentMasteryProgress(__0, player) }));
         }
 
 #if KRAKENGARD_FIXTURE

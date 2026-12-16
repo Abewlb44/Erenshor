@@ -87,6 +87,7 @@ namespace AscendantRealms
             HeroicRewards.Connect(provider, Guard);
             HeroicCombatCaps.Connect(provider, Guard);
             HeroicSlots.Connect(provider, Guard);
+            CoopTrial.Connect(provider, Guard);
         }
 
         private static bool PreventDuplicate(object __0, ref bool __result)
@@ -107,6 +108,7 @@ namespace AscendantRealms
             HeroicRewards.Disconnect();
             HeroicCombatCaps.Disconnect();
             HeroicSlots.Disconnect();
+            CoopTrial.Reset();
             if (host != null)
             {
                 UnityEngine.Object.Destroy(host);

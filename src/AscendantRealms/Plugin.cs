@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
 using HarmonyLib;
-[LunarisPlugin("AscendantRealms","0.7.73","Abewlb44","Grand Atlas, fusion and Heroic progression")]
+[LunarisPlugin("AscendantRealms","0.7.74","Abewlb44","Grand Atlas, fusion and Heroic progression")]
 public partial class AscendantRealmsPlugin:LunarisPlugin {
  GrandAtlas atlas; bool open; int branch=-1,node=0,rankPreview; float zoom=1; Vector2 pan,benefitsScroll; string status="";
  GUIStyle title,heading,detail,centered;
@@ -79,6 +79,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      DungeonAuction.Tick();
      HeroicSlots.Tick();
      CoopDifficulty.Tick();
+     CoopTrial.Tick();
      InventoryBags.UpdateScroll(CoversPointer(Input.mousePosition));
      if (open && Input.GetKeyDown(KeyCode.Escape)) CloseWithEscape();
      else if (Input.GetKeyDown(KeyCode.F8))

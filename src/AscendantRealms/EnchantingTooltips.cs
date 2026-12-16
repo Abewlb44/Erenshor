@@ -68,13 +68,14 @@ namespace AscendantRealms
                 ___ItemName.ForceMeshUpdate();
                 bool fullTitleNeeded = ___ItemName.isTextTruncated;
                 bool dungeonGear = DungeonLoot.IsDungeonGear(__0);
-                if ((dungeonGear || fullTitleNeeded) && ___ParentWindow.transform is RectTransform detailWindow)
+                bool equippedEffects = HasEquipmentEffects(__0);
+                if ((dungeonGear || equippedEffects || fullTitleNeeded) && ___ParentWindow.transform is RectTransform detailWindow)
                 {
                     var details = itemDescriptions.GetValue(__instance,
                         _ => new TooltipDescription(detailWindow, ___Lore, ___ItemName, ___Lore));
-                    string lore = dungeonGear ? DungeonTooltipLore(__0, __2) : ___Lore.text;
+                    string lore = dungeonGear || equippedEffects ? DungeonTooltipLore(__0, __2) : ___Lore.text;
                     if (fullTitleNeeded) lore = ___ItemName.text + (string.IsNullOrEmpty(lore) ? "" : "\n\n" + lore);
-                    details.Show(__instance, ___RootCanvasRect, dungeonGear ? "Dungeon gear" : "Item details", lore);
+                    details.Show(__instance, ___RootCanvasRect, dungeonGear ? "Dungeon gear" : equippedEffects ? "Equipment effects" : "Item details", lore);
                 }
                 return;
             }
@@ -98,30 +99,44 @@ namespace AscendantRealms
                 affixes + (nativeLore.Length == 0 ? "" : "\n\n" + nativeLore));
         }
 
+        private static bool HasEquipmentEffects(Item item) => item != null
+            && (item.WornEffect != null || item.ItemEffectOnClick != null || ItemProcSpells(item).Any());
+
         private static string DungeonTooltipLore(Item item, int quality, string lore = null)
         {
+            if (item == null) return lore ?? "";
             lore = lore ?? item.Lore ?? "";
-            if (!DungeonLoot.IsDungeonGear(item)) return lore;
             var player = GameData.PlayerStats;
             int rank = Math.Max(0, EquipmentFusion.RankOf(quality));
             lore = DungeonGearBonuses.DescribeForGear(lore, item, rank, player);
+            DungeonWornEffects.Register(item.WornEffect);
             if (DungeonWornEffects.MasteryKey(item.WornEffect) != null)
             {
                 string text = DungeonWornEffects.Effective(item.WornEffect, rank, player).SpellDesc;
-                lore = lore.Replace(item.WornEffect.SpellDesc, $"{text} · Mastery {ItemEffectMasteryLevel(item.WornEffect, player)}/50");
+                string heading = $"Worn · {item.WornEffect.SpellName}";
+                string baseText = $"{heading}\n{item.WornEffect.SpellDesc}";
+                if (lore.Contains(baseText)) lore = lore.Replace(baseText, "").TrimEnd();
+                lore += $"\n{heading}\n{text} · {EquipmentMasteryProgress(item.WornEffect, player)}";
             }
-            if (DungeonItemSpells.TryGet(item.ItemEffectOnClick, out _))
-                lore = lore.Replace(item.ItemEffectOnClick.SpellDesc, DungeonItemSpells.Describe(item.ItemEffectOnClick, player, rank)
-                    + $" · Mastery {ItemEffectMasteryLevel(item.ItemEffectOnClick, player)}/50");
-            var proc = item.IsWand ? item.WandEffect : item.IsBow ? item.BowEffect : item.WeaponProcOnHit;
-            float chance = item.IsWand ? item.WandProcChance : item.IsBow ? item.BowProcChance : item.WeaponProcChance;
-            if (proc == null || chance <= 0) return lore;
-            if (!lore.Contains("On hit ·"))
-                lore += FormattableString.Invariant($"\nOn hit · {proc.SpellName} · {chance:0.#}%");
-            if (DungeonLoot.IsProc(proc) && !string.IsNullOrEmpty(proc.SpellDesc))
-                lore += "\n" + string.Join(" · ", ItemProcValues(proc, player, rank))
-                    + $" · Mastery {ItemEffectMasteryLevel(proc, player)}/50";
-            return lore;
+            if (item.ItemEffectOnClick is Spell use && use != null)
+            {
+                string values = EquipmentUseValues(use, player, rank);
+                if (DungeonItemSpells.TryGet(use, out _) && !string.IsNullOrEmpty(use.SpellDesc))
+                    lore = lore.Replace("\n" + use.SpellDesc, "");
+                if (!lore.Contains("Use while equipped · " + use.SpellName)) lore += $"\nOn use · {use.SpellName}";
+                lore += $"\n{values} · {EquipmentMasteryProgress(use, player)}";
+            }
+            foreach (var proc in ItemProcSpells(item).Distinct())
+            {
+                float chance = proc == item.WandEffect ? item.WandProcChance : proc == item.BowEffect
+                    ? item.BowProcChance : item.WeaponProcChance;
+                string header = FormattableString.Invariant($"On hit · {proc.SpellName} · {chance:0.#}%");
+                lore = lore.Replace("\n" + header, "");
+                string values = string.Join(" · ", ItemProcValues(proc, player, rank));
+                if (values.Length == 0) values = proc.SpellDesc ?? "";
+                lore += $"\n{header}\n{values} · {EquipmentMasteryProgress(proc, player)}";
+            }
+            return lore.Trim();
         }
 
         private static string AffixStatLines(Item item, int quality, EquipmentEnchantments.Kind kind, int tier, EquipmentEnchantments.Primary primary,

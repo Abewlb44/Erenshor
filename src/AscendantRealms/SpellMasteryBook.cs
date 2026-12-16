@@ -162,7 +162,8 @@ namespace AscendantRealms
         private float BankedLinearPower(string key) => key != null && earned.TryGetValue(key, out var saved)
             ? saved.Linear / (float)BankPrecision : 0f;
 
-        internal float EquipmentEffectPower(string key) => Progress(key).Level + BankedLinearPower(key);
+        internal float EquipmentEffectPower(string key) =>
+            EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)) + BankedLinearPower(key);
 
         internal int RunPower(string key) => LevelPower(EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)), milestones);
         internal int UtilityRunPower(string key) => LevelPower(EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)), utilityMilestones);

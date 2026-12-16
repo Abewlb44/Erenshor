@@ -43,7 +43,7 @@ namespace AscendantRealms
         private static bool CanCritNativeBlast(Spell spell, Stats caster)
         {
             if (spell.Type != Spell.SpellType.Damage || caster == null) return false;
-            if (RebirthBonuses.CriticalChance(caster) > 0f) return true;
+            if (RebirthBonuses.SpellCriticalChance(caster) > 0f) return true;
             if (caster.GetCurrentInt() * caster.IntScaleMod <= 0) return false;
             var proficiency = GameData.SkillDatabase?.GetSkillByID(ArcaneProficiencySkillId);
             return proficiency != null && caster.Myself?.MySkills?.KnownSkills?.Contains(proficiency) == true;

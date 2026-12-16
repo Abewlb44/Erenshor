@@ -58,6 +58,14 @@ namespace AscendantRealms
         internal static int ItemEffectMasteryLevel(string key, Stats owner) =>
             key != null && active?.GetLedger(owner) != null ? active.MasteryLevel(key) : 0;
 
+        private static string EquipmentMasteryProgress(Spell spell, Stats owner)
+        {
+            string key = MasteryKey(spell);
+            var book = active?.GetLedger(owner) != null ? active.currentMastery : null;
+            var (level, experience, next) = book?.Progress(key) ?? SpellMasteryBook.ProgressAt(0);
+            return next == 0 ? $"Mastery {level}/50 · Max level" : $"Mastery {level}/50 · {experience:N0}/{next:N0} XP";
+        }
+
         internal static float ItemEffectMasteryPower(string key, Stats owner) =>
             key != null && active?.GetLedger(owner) != null ? active.currentMastery?.EquipmentEffectPower(key) ?? 0f : 0f;
 

@@ -21,7 +21,7 @@ namespace AscendantRealms
             var primary = inventory?.EquipmentSlots.FirstOrDefault(slot =>
                 slot != null && EquipmentSlotType(slot) == Item.SlotType.Primary);
             float weaponDamage = 0f;
-            if (primary?.MyItem is Item weapon && weapon != inventory.Empty && !weapon.IsWand && !weapon.Shield && weapon.WeaponDmg > 0)
+            if (HeroicSlots.EffectiveItem(primary) is Item weapon && weapon != inventory.Empty && !weapon.IsWand && !weapon.Shield && weapon.WeaponDmg > 0)
                 weaponDamage = Math.Max(0f, weapon.CalcDmg(weapon.WeaponDmg, primary.Quantity) + WeaponDamageModifier(caster)
                     + EquipmentEnchantments.Bonus(caster, EquipmentEnchantments.Kind.Striking));
 

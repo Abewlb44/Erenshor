@@ -56,10 +56,14 @@ namespace AscendantRealms
             typeof(CharSelectManager).GetMethod("SelectSlot", Methods).Invoke(select, new object[] { 3 });
             bool tomb = Environment.GetEnvironmentVariable("AR_ISLAND_TOMB") == "1";
             bool bonepits = Environment.GetEnvironmentVariable("AR_BONEPITS") == "1";
-            string scene = bonepits ? "Bonepits" : tomb ? "Tutorial" : "Krakengard";
+            bool worldClear = Environment.GetEnvironmentVariable("AR_WORLD_CLEAR") == "1";
+            bool travelFinder = Environment.GetEnvironmentVariable("AR_TRAVEL_FINDER") == "1";
+            string worldScene = Environment.GetEnvironmentVariable("AR_WORLD_CLEAR_SCENE") ?? "Silkengrass";
+            string scene = travelFinder ? "Silkengrass" : worldClear ? "Reliquary" : bonepits ? "Bonepits" : tomb ? "Tutorial" : "Krakengard";
             var slot = GameData.SaveSlots[3];
             slot.CurScene = slot.SceneName = scene;
-            slot.currentPos = tomb ? new Vector3(62.3f, -2.8f, -50.9f) : new Vector3(350f, 10.1f, 302f);
+            slot.currentPos = travelFinder ? TravelZones.Find(scene).Entrance : worldClear ? new Vector3(275f, 1.82f, 309f)
+                : tomb ? new Vector3(62.3f, -2.8f, -50.9f) : new Vector3(350f, 10.1f, 302f);
             GameData.SaveSlots[3] = slot;
             typeof(CharSelectManager).GetMethod("Play", Methods).Invoke(select, null);
             File.AppendAllText(path, $"Loading isolated Druid into {scene}" + Environment.NewLine);
@@ -76,6 +80,24 @@ namespace AscendantRealms
                 throw new InvalidOperationException(scene + " did not load on the isolated Druid.");
             File.AppendAllText(path, scene + " loaded" + Environment.NewLine);
             var player = GameData.PlayerStats;
+            if (travelFinder)
+            {
+                var test = Environment.GetEnvironmentVariable("AR_HEROIC_SLOTS") == "1"
+                    ? HeroicSlots.VerifySlots(player, line => File.AppendAllText(path, line + Environment.NewLine))
+                    : Environment.GetEnvironmentVariable("AR_RAID_CLEAR") == "1"
+                    ? CheckRaidClear(player, line => File.AppendAllText(path, line + Environment.NewLine))
+                    : Environment.GetEnvironmentVariable("AR_TOTAL_ECLIPSE") == "1"
+                    ? CheckTotalEclipse(player, line => File.AppendAllText(path, line + Environment.NewLine))
+                    : Environment.GetEnvironmentVariable("AR_TRAVEL_RAID_STATS") == "1"
+                    ? CheckRaidTierStats(player, line => File.AppendAllText(path, line + Environment.NewLine))
+                    : Environment.GetEnvironmentVariable("AR_TRAVEL_SOLO_RUN") == "1"
+                    ? CheckSoloFinderRuns(player, line => File.AppendAllText(path, line + Environment.NewLine))
+                    : AscendantRealmsPlugin.CheckTravelFinder(player, line =>
+                        File.AppendAllText(path, line + Environment.NewLine));
+                foreach (var step in test) yield return step;
+                File.AppendAllText(path, "COMPLETE" + Environment.NewLine);
+                yield break;
+            }
             var progression = HeroicProgression.Connect(out string status);
             if (progression == null || !progression.EnsureProfile(player))
                 throw new InvalidOperationException("Heroic progression unavailable " + status);
@@ -90,6 +112,100 @@ namespace AscendantRealms
                     throw new InvalidOperationException("Could not activate Tier " + tier);
             }
             void Log(string message) => File.AppendAllText(path, message + Environment.NewLine);
+            if (Environment.GetEnvironmentVariable("AR_GEAR_BALANCE") == "1")
+            {
+                if (Environment.GetEnvironmentVariable("AR_SOLO_TRIAL_SCENE") == "PlaneOfFernalla")
+                {
+                    int originalTier = progression.Difficulty;
+                    SetTier(10);
+                    var atlas = AccessTools.Field(typeof(AscendantRealmsPlugin), "activeAtlas").GetValue(null);
+                    var finder = (DungeonFinder)AccessTools.Field(typeof(AscendantRealmsPlugin), "dungeonFinder").GetValue(atlas);
+                    var raid = TravelZones.Find("PlaneOfFernalla");
+                    if (!finder.TryEnter(player, raid, out string error))
+                        throw new InvalidOperationException(error);
+                    foreach (var step in AscendantRealmsPlugin.WaitForTravelFixture(raid.Scene)) yield return step;
+                    player = GameData.PlayerStats;
+                    yield return new WaitForSecondsRealtime(2.6f);
+                    foreach (var step in VerifyGearBalance(player, progression, SetTier, Log)) yield return step;
+                    if (!finder.TryReturn(player, out error)) throw new InvalidOperationException(error);
+                    foreach (var step in AscendantRealmsPlugin.WaitForTravelFixture(scene)) yield return step;
+                    SetTier(originalTier);
+                    Log("COMPLETE");
+                    yield break;
+                }
+                foreach (var step in VerifyGearBalance(player, progression, SetTier, Log)) yield return step;
+                Log("COMPLETE");
+                yield break;
+            }
+            if (Environment.GetEnvironmentVariable("AR_PROC_MASTERY_CHECK") == "1")
+            {
+                SetTier(0);
+                foreach (var step in FusionGameplay.VerifyItemProcMastery(player, enemies, Log)) yield return step;
+                Log("COMPLETE");
+                yield break;
+            }
+            if (Environment.GetEnvironmentVariable("AR_EQUIPMENT_EFFECT_SCALING") == "1")
+            {
+                SetTier(0);
+                foreach (var step in FusionGameplay.VerifyEquipmentEffectScaling(player, enemies, Log)) yield return step;
+                Log("COMPLETE");
+                yield break;
+            }
+            if (Environment.GetEnvironmentVariable("AR_HEROIC_CRYSTAL_DROPS") == "1")
+            {
+                VerifyHeroicCrystalDrops(progression, enemies, SetTier, Log);
+                Log("COMPLETE");
+                yield break;
+            }
+            if (Environment.GetEnvironmentVariable("AR_DUNGEON_CLASS_GEAR_CHECK") == "1")
+            {
+                VerifyDungeonClassGear(player, byFamily, Log);
+                Log("COMPLETE");
+                yield break;
+            }
+            if (Environment.GetEnvironmentVariable("AR_TIERED_FUSION_CHECK") == "1")
+            {
+                SetTier(0);
+                VerifyTieredFusionGrowth(player, Log);
+                Log("COMPLETE");
+                yield break;
+            }
+            if (Environment.GetEnvironmentVariable("AR_TIERED_GEAR_CHECK") == "1")
+            {
+                foreach (var step in VerifyTieredGearSources(scene, byFamily, SetTier, Log)) yield return step;
+                if (!tomb && !bonepits)
+                {
+                    SetTier(0);
+                    VerifyTieredFusionGrowth(player, Log);
+                }
+                Log("COMPLETE");
+                yield break;
+            }
+            if (worldClear)
+            {
+                int clearTier = Environment.GetEnvironmentVariable("AR_WORLD_CLEAR_TIER10") == "1" ? 10 : 0;
+                SetTier(clearTier);
+                var landing = worldScene == "Silkengrass" ? new Vector3(287.73f, 32.73f, 472.67f)
+                    : worldScene == "Stowaway" ? new Vector3(831.25f, 16.46f, 472.7f) : new Vector3(0f, 4f, 0f);
+                Log($"Entering {worldScene} with Tier {clearTier} already active");
+                GameData.SceneChange.ChangeSceneSafe(worldScene, landing, true, 0f);
+                deadline = Time.realtimeSinceStartup + 55;
+                while ((GameData.Zoning || SceneManager.GetActiveScene().name != worldScene)
+                    && Time.realtimeSinceStartup < deadline) yield return null;
+                if (GameData.Zoning || SceneManager.GetActiveScene().name != worldScene)
+                    throw new InvalidOperationException($"Could not enter {worldScene}.");
+                scene = worldScene;
+                player = GameData.PlayerStats;
+                foreach (var step in VerifyWorldClear(player, scene, clearTier, SetTier, Log)) yield return step;
+                Log("COMPLETE");
+                yield break;
+            }
+            if (Environment.GetEnvironmentVariable("AR_DUNGEON_RESPAWN") == "1")
+            {
+                foreach (var step in VerifyDungeonRespawn(player, Log)) yield return step;
+                Log("COMPLETE");
+                yield break;
+            }
             if (Environment.GetEnvironmentVariable("AR_DUNGEON_PRESENTATION_TEST") == "1")
             {
                 foreach (var step in VerifyDungeonTooltips(player, path, Log)) yield return step;
@@ -137,7 +253,14 @@ namespace AscendantRealms
                             var originalQualities = loot.ActualDropsQual;
                             int originalGold = loot.MyGold;
                             var rewards = new List<(Item Item, int Quality)>();
-                            for (int roll = 0; roll < 30; roll++) DungeonClear.Reroll(loot, difficulty, rewards);
+                            bool bossSource = DungeonLoot.Boss(scene, enemy.NPCName);
+                            for (int roll = 0; roll < 30; roll++)
+                            {
+                                int before = rewards.Count;
+                                DungeonClear.Reroll(loot, difficulty, rewards);
+                                if (!bossSource && rewards.Skip(before).Count(reward => DungeonLoot.IsDungeonGear(reward.Item)) > 1)
+                                    throw new InvalidOperationException($"{enemy.NPCName} promoted more than one item on a chest reroll.");
+                            }
                             if (!ReferenceEquals(originalItems, loot.ActualDrops) || !ReferenceEquals(originalQualities, loot.ActualDropsQual)
                                 || loot.MyGold != originalGold)
                                 throw new InvalidOperationException($"Tier {difficulty} reroll changed the loot on {enemy.NPCName}'s corpse.");
@@ -152,7 +275,7 @@ namespace AscendantRealms
                                 if (EquipmentFusion.CanFuse(item))
                                 {
                                     gear++;
-                                    if (difficulty > 0 && !generated)
+                                    if (difficulty > 0 && bossSource && !generated)
                                         nativeGear.Add($"{enemy.NPCName} > {item.ItemName} ({item.Id}, item level {item.ItemLevel})");
                                 }
                                 if (!generated) continue;
@@ -393,7 +516,7 @@ namespace AscendantRealms
                         loot.ActualDrops.Add(original);
                         loot.ActualDropsQual.Add(1);
                         var normal = (Item1: loot.ActualDrops.ToArray(), Item2: loot.ActualDropsQual.ToArray());
-                        DungeonLoot.ReplaceRolledGear(loot, tier);
+                        DungeonLoot.PreviewRolledGearCatalog(loot, tier);
                         if (loot.ActualDrops.Count != normal.Item1.Length || loot.ActualDropsQual.Count != normal.Item2.Length)
                             throw new InvalidOperationException("Krakengard loot changed the roll count.");
                         for (int i = 0; i < loot.ActualDrops.Count; i++)
@@ -502,6 +625,262 @@ namespace AscendantRealms
                 Log($"PASS live credited kill Tier {tier} · {string.Join(", ", loot.ActualDrops.Select(item => item.ItemName))}");
             }
             Log("COMPLETE");
+        }
+
+        private static IEnumerable<object> VerifyDungeonRespawn(Stats player, Action<string> log)
+        {
+            var scene = SceneManager.GetActiveScene();
+            var actor = player.Myself;
+            var exit = UnityEngine.Object.FindObjectsOfType<Zoneline>()
+                .Where(line => line.gameObject.scene == scene && line.isActiveAndEnabled && DungeonClear.IsOutdoor(line.DestinationZone))
+                .OrderBy(line => (line.transform.position - actor.transform.position).sqrMagnitude).FirstOrDefault();
+            if (exit == null) throw new InvalidOperationException("The native Krakengard exterior entrance was not found.");
+            string outside = exit.DestinationZone;
+            Vector3 landing = exit.LandingPosition;
+            GameData.BindZone = "Stowaway";
+            GameData.BindLoc = new Vector3(831.25f, 16.46f, 472.7f);
+            Vector3 bind = GameData.BindLoc;
+            yield return new WaitForSecondsRealtime(1);
+            foreach (var step in DieAndRespawn(outside, landing)) yield return step;
+            if (GameData.BindZone != "Stowaway" || GameData.BindLoc != bind)
+                throw new InvalidOperationException("Dungeon death modified the player's saved bind.");
+            log($"PASS The native respawn button landed outside Krakengard in {outside}; the Stowaway bind stayed intact.");
+
+            foreach (var step in DieAndRespawn("Stowaway", bind)) yield return step;
+            log("PASS A subsequent outdoor death used the ordinary Stowaway bind.");
+
+            IEnumerable<object> DieAndRespawn(string expectedScene, Vector3 expectedLanding)
+            {
+                string from = SceneManager.GetActiveScene().name;
+                var character = GameData.PlayerStats.Myself;
+                character.Invulnerable = false;
+                GameData.PlayerStats.CurrentHP = 0;
+                float deadline = Time.realtimeSinceStartup + 8;
+                while (character.Alive && Time.realtimeSinceStartup < deadline) yield return null;
+                if (character.Alive) throw new InvalidOperationException($"The Druid did not die in {from}.");
+                var button = GameData.RespawnWindow.GetComponentInChildren<Respawn>(true);
+                if (button == null) throw new InvalidOperationException("The native respawn button was not found.");
+                button.RespawnPlayer();
+                deadline = Time.realtimeSinceStartup + 45;
+                while ((GameData.Zoning || SceneManager.GetActiveScene().name == from)
+                    && Time.realtimeSinceStartup < deadline) yield return null;
+                var revived = GameData.PlayerStats.Myself;
+                if (SceneManager.GetActiveScene().name != expectedScene || !revived.Alive || GameData.PlayerStats.CurrentHP <= 0
+                    || Vector3.Distance(revived.transform.position, expectedLanding) > 10f)
+                    throw new InvalidOperationException($"Respawn from {from} landed in {SceneManager.GetActiveScene().name} "
+                        + $"at {revived.transform.position}, expected {expectedScene} at {expectedLanding}.");
+            }
+        }
+
+        private static IEnumerable<object> VerifyWorldClear(Stats player, string scene, int tier, Action<int> setTier, Action<string> log)
+        {
+            void Check(bool success, string message)
+            {
+                if (!success) throw new InvalidOperationException(message);
+                log("PASS " + message);
+            }
+
+            var clear = typeof(DungeonClear);
+            var runField = AccessTools.Field(clear, "run");
+            var chestField = AccessTools.Field(clear, "chest");
+            var combatant = AccessTools.Method(clear, "Combatant");
+            var boss = AccessTools.Method(clear, "Boss");
+            var death = AccessTools.Method(typeof(Character), "DoDeath");
+            var resetArea = AccessTools.Method(clear, "ResetArea");
+            bool testReset = Environment.GetEnvironmentVariable("AR_CLEAR_RESET") == "1";
+            var caster = player.Myself;
+            caster.Invulnerable = true;
+            yield return new WaitForSecondsRealtime(4f);
+            var run = (DungeonClearRun)runField.GetValue(null);
+            Check(run != null && run.TrashNeeded > 0 && (bool)AccessTools.Field(clear, "outdoor").GetValue(null),
+                $"The outdoor {scene} roster is tracked");
+            if (testReset)
+            {
+                var previousNpc = UnityEngine.Object.FindObjectsOfType<NPC>().First(npc => npc.gameObject.scene.name == scene
+                    && (bool)combatant.Invoke(null, new object[] { npc }) && !(bool)boss.Invoke(null, new object[] { npc, scene })
+                    && npc.GetSpawnPoint() != null && run.Contains(npc.GetSpawnPoint().GetInstanceID()) && npc.GetChar().Alive);
+                var spawn = previousNpc.GetSpawnPoint();
+                var enemy = previousNpc.GetChar();
+                var rosterBuilder = AccessTools.Method(clear, "BuildRoster");
+                var beforeDeath = (DungeonClearRun)rosterBuilder.Invoke(null,
+                    new object[] { SceneManager.GetActiveScene(), null });
+                enemy.MyStats.CurrentHP = 0;
+                enemy.LastHitBy = caster;
+                death.Invoke(enemy, null);
+                Check(!enemy.Alive && run.TrashKills == 1, "The original run credits the first enemy death");
+                var rebuild = (DungeonClearRun)rosterBuilder.Invoke(null,
+                    new object[] { SceneManager.GetActiveScene(), null });
+                Check(rebuild.TrashNeeded == beforeDeath.TrashNeeded && rebuild.Contains(spawn.GetInstanceID()),
+                    "A dead enemy still belongs to the clearance roster, with the same required kill count");
+                GameData.InCombat = true;
+                Check(!(bool)resetArea.Invoke(null, null) && ReferenceEquals(run, runField.GetValue(null)),
+                    "Reset is blocked in combat and keeps the existing progress");
+                GameData.InCombat = false;
+                Check((bool)resetArea.Invoke(null, null), "The area accepts the reset outside combat");
+                run = (DungeonClearRun)runField.GetValue(null);
+                Check(run.Percent == 0 && run.BossKills == 0 && run.GoldRemaining == 0 && chestField.GetValue(null) == null,
+                    "Reset returns the run to 0% without carrying gold or a reward chest across");
+                yield return new WaitForSecondsRealtime(1.2f);
+                Check(spawn.SpawnedNPC != null && spawn.SpawnedNPC != previousNpc && spawn.SpawnedNPC.GetChar().Alive,
+                    "The dead enemy respawns through its native spawn point");
+                Check(previousNpc != null && !previousNpc.GetChar().Alive, "The original corpse stays available for ordinary loot");
+                run = (DungeonClearRun)runField.GetValue(null);
+            }
+            var targets = UnityEngine.Object.FindObjectsOfType<NPC>()
+                .Where(npc => npc.gameObject.scene.name == scene && (bool)combatant.Invoke(null, new object[] { npc }))
+                .OrderBy(npc => (bool)boss.Invoke(null, new object[] { npc, scene }))
+                .Select(npc => npc.GetComponent<Character>()).Where(enemy => enemy != null && enemy.Alive).ToArray();
+            log($"ROSTER {run.Bosses} bosses, {run.TrashNeeded} regular kills required");
+            Check(HeroicRewards.ActiveTier == tier && (int)AccessTools.Field(clear, "tier").GetValue(null) == tier,
+                $"The player and the clearance run are both at Tier {tier}");
+            Check(new[] { 21, 25, 75 }.All(roll => DungeonClear.ResolveRewardQuality(Item.SlotType.Primary, roll,
+                () => throw new InvalidOperationException("An ordinary loot roll asked for another random roll.")) == 1),
+                "The old raw rolls 21, 25 and 75 all resolve to base equipment");
+            var rewards = (List<(Item Item, int Quality)>)AccessTools.Field(clear, "Rewards").GetValue(null);
+            var lootSamples = targets.GroupBy(enemy => enemy.MyNPC.NPCName)
+                .Select(group => group.First().GetComponent<LootTable>()).ToArray();
+            if (tier == 10)
+            {
+                var previousRandom = UnityEngine.Random.state;
+                int[] RareCount(int sampleTier)
+                {
+                    setTier(sampleTier);
+                    var counts = new int[2];
+                    var rolled = new List<(Item Item, int Quality)>();
+                    foreach (var loot in lootSamples)
+                    {
+                        var rare = new HashSet<Item>((loot.RareDrop ?? new List<Item>())
+                            .Concat(loot.LegendaryDrop ?? new List<Item>()).Concat(loot.UltraRareDrop ?? new List<Item>()));
+                        for (int seed = 0; seed < 100; seed++)
+                        {
+                            UnityEngine.Random.InitState(seed);
+                            rolled.Clear();
+                            DungeonClear.Reroll(loot, sampleTier, rolled);
+                            if (rolled.Any(entry => EquipmentFusion.CanFuse(entry.Item)
+                                && EquipmentFusion.RankOf(entry.Quality) is < 0 or > 5))
+                                throw new InvalidOperationException($"Tier {sampleTier} produced an invalid chest equipment rank.");
+                            counts[0] += rolled.Count;
+                            counts[1] += rolled.Count(entry => rare.Contains(entry.Item));
+                        }
+                    }
+                    return counts;
+                }
+                try
+                {
+                    var normal = RareCount(0);
+                    var heroic = RareCount(10);
+                    Check(heroic[1] > normal[1], $"{lootSamples.Length * 100} paired rerolls per difficulty: "
+                        + $"Normal {normal[0]} items / {normal[1]} rare-table entries, Tier 10 {heroic[0]} items / {heroic[1]} rare-table entries");
+                }
+                finally
+                {
+                    setTier(tier);
+                    UnityEngine.Random.state = previousRandom;
+                }
+            }
+            long corpseGold = 0;
+            int sources = 0;
+            int sharedDrops = 0;
+            var sharedPool = new HashSet<Item>();
+            void IncludeShared(object owner, params string[] fields)
+            {
+                foreach (string field in fields)
+                {
+                    object value = AccessTools.Field(owner.GetType(), field).GetValue(owner);
+                    if (value is Item item) sharedPool.Add(item);
+                    if (value is IEnumerable<Item> pool) sharedPool.UnionWith(pool);
+                }
+            }
+            IncludeShared(GameData.GM, "CommonWorldItems", "Sivak", "WorldDropMolds", "Maps", "XPPot",
+                "InertDiamond", "PlanarShard", "Empty2", "CrystallizedBalance", "Planar");
+            IncludeShared(GameData.Misc, "EssenceOfAmarion", "Masks", "MoloraiMask");
+            UnityEngine.Random.InitState(758);
+            foreach (var enemy in targets)
+            {
+                bool isBoss = (bool)boss.Invoke(null, new object[] { enemy.MyNPC, scene });
+                if (run.Complete) break;
+                if (!isBoss && run.ClearanceKills >= run.TrashNeeded) continue;
+                var loot = enemy.GetComponent<LootTable>();
+                int before = rewards.Count;
+                enemy.MyStats.CurrentHP = 0;
+                enemy.LastHitBy = caster;
+                death.Invoke(enemy, null);
+                if (!enemy.Alive) corpseGold += Math.Max(0, loot.MyGold);
+                if (rewards.Count == before) continue;
+                sources++;
+                var nativePool = new[] { loot.GuaranteeOneDrop, loot.CommonDrop, loot.UncommonDrop,
+                    loot.RareDrop, loot.LegendaryDrop, loot.UltraRareDrop }.Where(pool => pool != null).SelectMany(pool => pool).ToHashSet();
+                foreach (var entry in rewards.Skip(before).Where(entry => !nativePool.Contains(entry.Item)))
+                {
+                    if (!sharedPool.Contains(entry.Item))
+                        throw new InvalidOperationException($"{entry.Item.ItemName} was outside the native and shared pools for {enemy.MyNPC.NPCName}.");
+                    sharedDrops++;
+                }
+            }
+            var chest = chestField.GetValue(null) as GameObject;
+            Check(run.Complete && run.Percent == 100 && chest && chest.GetComponent<ClearanceCoffer>() != null,
+                "Actual NPC deaths reach 100% and spawn a world chest");
+            Check(rewards.Count > 0 && rewards.All(entry => DungeonClear.EligibleReward(entry.Item)),
+                $"All {rewards.Count} chest items came from the correct native loot tables across {sources} kills "
+                + $"that yielded items, including {sharedDrops} native shared-world drops");
+            var gear = rewards.Where(entry => EquipmentFusion.CanFuse(entry.Item)).ToArray();
+            Check(gear.All(entry => EquipmentFusion.RankOf(entry.Quality) is >= 0 and <= 5),
+                $"All {gear.Length} equipment rewards have valid rank encodings from Base through +5");
+            var window = GameData.ItemInfoWindow;
+            var close = AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CloseItemWindow");
+            var title = (TMPro.TMP_Text)AccessTools.Field(typeof(ItemInfoWindow), "ItemName").GetValue(window);
+            void CheckTitle(Item item, int quality)
+            {
+                close.Invoke(window, null);
+                window.DisplayItem(item, new Vector2(Screen.width * .4f, Screen.height * .6f), quality, player.MyInv);
+                var match = System.Text.RegularExpressions.Regex.Match(title.text, @" \+(\d+)(?: Blessed| Ascended)?$");
+                int shown = match.Success ? int.Parse(match.Groups[1].Value) : 0;
+                if (!title.text.StartsWith(item.ItemName, StringComparison.Ordinal) || shown != EquipmentFusion.RankOf(quality))
+                    throw new InvalidOperationException($"Unexpected tooltip for {item.ItemName}: {title.text} (quality {quality}).");
+            }
+            foreach (var entry in gear) CheckTitle(entry.Item, entry.Quality);
+            close.Invoke(window, null);
+            log($"PASS All {gear.Length} native tooltips show their actual equipment rank");
+            Check(corpseGold > 0 && run.GoldRemaining == corpseGold / 2,
+                $"The chest grants {run.GoldRemaining} of {corpseGold} corpse gold");
+            caster.transform.position = chest.transform.position + Vector3.up;
+            Physics.SyncTransforms();
+            GameData.InCombat = false;
+            Check((bool)AccessTools.Method(clear, "Open").Invoke(null, null), "The Druid can open the outdoor chest");
+            int wallet = player.MyInv.Gold;
+            var takeGold = AccessTools.Method(clear, "TakeGold");
+            Check((bool)takeGold.Invoke(null, null)
+                && player.MyInv.Gold == wallet + corpseGold / 2 && run.GoldRemaining == 0,
+                $"The wallet credited exactly {player.MyInv.Gold - wallet} gold");
+            Check(!(bool)takeGold.Invoke(null, null) && player.MyInv.Gold == wallet + corpseGold / 2,
+                "A second claim cannot pay the same gold twice");
+            int start = rewards.Count;
+            var reward = gear.Length > 0 ? gear.OrderByDescending(entry => EquipmentFusion.RankOf(entry.Quality)).First() : rewards[0];
+            int index = rewards.IndexOf(reward);
+            var existing = player.MyInv.StoredSlots.Where(slot => slot.MyItem == reward.Item).ToHashSet();
+            Check((bool)AccessTools.Method(clear, "Take").Invoke(null, new object[] { index }) && rewards.Count == start - 1,
+                "A rerolled item transfers to the real inventory");
+            if (gear.Length > 0)
+            {
+                var added = player.MyInv.StoredSlots.FirstOrDefault(slot => slot.MyItem == reward.Item && !existing.Contains(slot));
+                Check(added != null && added.Quantity == reward.Quality, "The backpack preserves the chest item's equipment rank");
+                CheckTitle(added.MyItem, added.Quantity);
+                log($"PASS Looted backpack tooltip: {title.text}");
+                close.Invoke(window, null);
+            }
+            if (testReset)
+            {
+                Check((bool)resetArea.Invoke(null, null), "A completed area can restart with unclaimed chest loot");
+                var fresh = (DungeonClearRun)runField.GetValue(null);
+                Check(fresh.Percent == 0 && fresh.GoldRemaining == 0 && rewards.Count == 0,
+                    "Restarting a complete run discards unclaimed chest rewards and resets the meter");
+                yield return null;
+                Check(!chest, "The previous clearance chest is removed");
+                yield break;
+            }
+            DungeonClear.Reset();
+            yield return null;
+            Check(!chest && runField.GetValue(null) == null, "Run reset removes the outdoor chest and its progress");
         }
 
         private static IEnumerable<object> VerifyChest(Stats player, NPC[] enemies, Action<string> log,

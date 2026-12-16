@@ -24,8 +24,10 @@ namespace AscendantRealms
         }
         internal static int Attribute(Stats player) => Mathf.RoundToInt(10f * Progress(player));
         internal static float DamagePercent(Stats player) => 3f * Progress(player);
-        internal static float CriticalChance(Stats player) => Progress(player);
-        internal static float CriticalDamagePercent(Stats player) => 3f * Progress(player);
+        internal static float CriticalChance(Stats player) =>
+            Progress(player) + DungeonGearBonuses.Bonus(player, DungeonGearBonuses.Kind.CriticalChance);
+        internal static float CriticalDamagePercent(Stats player) =>
+            3f * Progress(player) + DungeonGearBonuses.Bonus(player, DungeonGearBonuses.Kind.CriticalDamage);
         internal static float SpellCriticalChance(Stats player) => CriticalChance(player) + WorldrootGameplay.SpellCriticalChance(player);
         internal static float WeaponCriticalDamageBonus(Stats player) =>
             EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Vicious);

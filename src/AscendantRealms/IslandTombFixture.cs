@@ -40,7 +40,7 @@ namespace AscendantRealms
                     {
                         table.ActualDrops = items.Concat(keys).ToList();
                         table.ActualDropsQual = Enumerable.Repeat(1, table.ActualDrops.Count).ToList();
-                        DungeonLoot.ReplaceRolledGear(table, tier);
+                        DungeonLoot.PreviewRolledGearCatalog(table, tier);
                         int expected = items.Length + keys.Length + (tier > 0 && npc.NPCName == "Ghost of Wyland Sercher" && items.Length == 0 ? 1 : 0);
                         if (table.ActualDrops.Count != expected || table.ActualDropsQual.Count != expected)
                             throw new InvalidOperationException($"{npc.NPCName} changed the expected drop count at Tier {tier}.");

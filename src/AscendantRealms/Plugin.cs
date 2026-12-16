@@ -6,12 +6,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
 using HarmonyLib;
-[LunarisPlugin("AscendantRealms","0.7.67","Abewlb44","Grand Atlas, fusion and Heroic progression")]
+[LunarisPlugin("AscendantRealms","0.7.73","Abewlb44","Grand Atlas, fusion and Heroic progression")]
 public partial class AscendantRealmsPlugin:LunarisPlugin {
  GrandAtlas atlas; bool open; int branch=-1,node=0,rankPreview; float zoom=1; Vector2 pan,benefitsScroll; string status="";
  GUIStyle title,heading,detail,centered;
  AtlasUiTheme theme;
- static readonly string[] Workspaces={ "Constellations", "Fusion", "Heroic", "Skill Rebirth" };
+ static readonly string[] Workspaces={ "Constellations", "Fusion", "Heroic", "Skill Rebirth", "Dungeon Finder" };
  readonly AtlasBoardSkin skin=new AtlasBoardSkin();
  readonly AtlasNodeArt nodeArt=new AtlasNodeArt();
  readonly AtlasTalentIcons talentIcons = new AtlasTalentIcons();
@@ -42,6 +42,10 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      activeAtlas = this;
      try { CoopDifficulty.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op difficulty. " + exception); }
+     try { DungeonRespawn.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not route dungeon respawns. " + exception); }
+     try { DungeonAuction.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not extend auction listings. " + exception); }
      try
      {
          atlasInput.Patch(AccessTools.DeclaredMethod(typeof(GameManager), "Update"),
@@ -70,7 +74,10 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (Input.GetKeyDown(KeyCode.F10) && FusionTestSession.IsActive(GameData.PlayerStats)) combatMeterOpen = !combatMeterOpen;
      UpdateCombatMeterWindow();
      UpdateWellTravel();
+     dungeonFinder.Update(GameData.PlayerStats);
      DungeonClear.Tick();
+     DungeonAuction.Tick();
+     HeroicSlots.Tick();
      CoopDifficulty.Tick();
      InventoryBags.UpdateScroll(CoversPointer(Input.mousePosition));
      if (open && Input.GetKeyDown(KeyCode.Escape)) CloseWithEscape();
@@ -94,7 +101,9 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      atlasView.showFusion = page >= 0;
      atlasView.showHeroic = false;
      atlasView.showSkillRebirth = false;
+     atlasView.showDungeonFinder = false;
      atlasView.showSpellCatalog = false;
+     atlasView.showPaladinSkills = false;
      if (page < 0) atlasView.ResetKeystoneRankPreview();
      if (page >= 0) atlasView.fusionPanel.SelectTab(page);
      atlasView.open = true;
@@ -203,7 +212,11 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      centered=theme.Label(14,Color.white,TextAnchor.MiddleCenter,FontStyle.Bold);
  }
 
- void OnApplicationQuit() => fusion?.FlushMastery();
+ void OnApplicationQuit()
+ {
+     fusion?.FlushMastery();
+     DungeonAuction.Flush();
+ }
  void OnDestroy()
  {
      DungeonClear.Reset();
@@ -226,6 +239,18 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
  void DrawNode(Vector2 point,float size,int constellation,int tier,bool owned,bool ready,bool selected,int nodeIndex=-1)
  {
      if(Event.current.type!=EventType.Repaint)return;
+     if (tier == 0 && nodeIndex >= 0)
+     {
+         var rewards = atlas.IsPaladin
+             ? PaladinConstellations.Rewards(constellation, nodeIndex)
+             : AtlasPassives.For(constellation, nodeIndex);
+         if (rewards.Length > 0 && talentIcons.DrawMinor(point, size * .92f, rewards[0].Stat, owned, ready, selected))
+         {
+             int markerColor = atlas.IsPaladin ? PaladinConstellations.ColorIndex(constellation) : constellation;
+             nodeArt.Draw(point, size, markerColor, tier, owned, ready, selected, drawFrame: false);
+             return;
+         }
+     }
      if (atlas.IsPaladin)
      {
          DrawPaladinNodeArt(point, size, constellation, tier, owned, ready, selected, nodeIndex);
@@ -307,17 +332,20 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
         string pointText = $"{availablePoints} available · {atlas.Earned}/{GrandAtlas.Cap} earned";
         if (atCap && atlas.Earned < GrandAtlas.Cap)
             pointText += $" · {(worldroot?.AtlasExperience ?? 0) % GrandAtlas.XpPerPoint:N0}/{GrandAtlas.XpPerPoint:N0} XP";
-        if (!showFusion && !showHeroic && !showSkillRebirth)
-            Text(new Rect(330, 17, 420, 29), pointText, centered, AtlasBoardSkin.Gold);
+        if (!showFusion && !showHeroic && !showSkillRebirth && !showDungeonFinder)
+            Text(new Rect(310, 17, 290, 29), pointText, centered, AtlasBoardSkin.Gold);
         bool wasInFusion = showFusion;
-        int workspace = theme.Tabs(new Rect(762, 16, 363, 29), showSkillRebirth ? 3 : showHeroic ? 2 : showFusion ? 1 : 0, Workspaces);
+        int workspace = theme.Tabs(new Rect(614, 16, 511, 29),
+            showDungeonFinder ? 4 : showSkillRebirth ? 3 : showHeroic ? 2 : showFusion ? 1 : 0, Workspaces);
         showFusion = workspace == 1;
         showHeroic = workspace == 2;
         showSkillRebirth = workspace == 3;
+        showDungeonFinder = workspace == 4;
         if (wasInFusion && !showFusion) ResetKeystoneRankPreview();
         if (GUI.Button(new Rect(1140, 16, 38, 29), new GUIContent("×", "Close (Esc)"))) open = false;
         if (showHeroic) { DrawHeroicProgression(); return; }
         if (showSkillRebirth) { DrawSkillRebirth(); return; }
+        if (showDungeonFinder) { DrawDungeonFinder(); return; }
         if (showFusion)
         {
             skin.Panel(new Rect(18, 68, 1164, 653));
@@ -500,9 +528,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
         var sections = new[] { bonuses };
         if (GrandAtlas.IsKeystone(node))
         {
-            int preview = theme.Tabs(new Rect(19, 122, 317, 24), rankPreview, AtlasRankPreview.RankLabels, gap:1);
-            if (preview != rankPreview) nodeScroll = Vector2.zero;
-            rankPreview = preview;
+            DrawKeystoneRankTabs();
             int level = FusionTestSession.IsActive(GameData.PlayerStats) ? GameData.PlayerStats.Level : GrandAtlas.MaxEarnedLevel;
             var player = GameData.PlayerStats;
             string headline = fusion != null && player != null ? fusion.CurrentKeystoneHeadline(branch, node, rankPreview, player)
@@ -512,9 +538,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
             var summary = new Rect(20, 149, 315, 22);
             summary.height = Mathf.Max(summary.height, Mathf.Ceil(detail.CalcHeight(new GUIContent(headline), summary.width)) + 2f);
             Text(summary, headline, detail, Tint(branch));
-            var mastery = fusion == null ? Array.Empty<AtlasTextSection>()
-                : FusionGameplay.KeystoneMasteryPanels(fusion.KeystoneSpell(branch, node), player);
-            sections = mastery.Concat(keystone).Concat(new[] { bonuses }).ToArray();
+            sections = KeystoneDescriptionSections(keystone, fusion?.KeystoneSpell(branch, node), player)
+                .Concat(new[] { bonuses }).ToArray();
             detailsY = summary.yMax + 3f;
         }
         float actionsY = height - 108;
@@ -682,6 +707,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
         benefitsScroll = Vector2.zero;
         nodeScroll = Vector2.zero;
         showSpellCatalog = false;
+        showPaladinSkills = false;
         ResetView();
     }
 
@@ -696,8 +722,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
     {
         rankPreview = 0;
         if (branch < 0 || !GrandAtlas.IsKeystone(node) || fusion == null) return;
-        if (!atlas.IsPaladin) rankPreview = fusion.AbilityRank(branch, node);
-        else if (node == PaladinConstellations.ArtNode && PaladinConstellations.TryArt(branch, out var art))
+        if (!(worldroot?.CurrentAtlas ?? atlas).IsPaladin) rankPreview = fusion.AbilityRank(branch, node);
+        else if (PaladinConstellations.TryArt(branch, node, out var art))
             rankPreview = fusion.PaladinRank(art);
     }
 

@@ -31,6 +31,13 @@ namespace AscendantRealms
         private static int humans = 1;
         private static bool authoritative = true;
         private static bool hadScaling;
+        internal static bool CanResetLocalZone => authoritative && humans == 1;
+
+        internal static bool CheckLocalZoneReset()
+        {
+            ReadRoster();
+            return CanResetLocalZone;
+        }
 
         internal static (int Health, int Defense, int Damage) Rates(EnemyKind kind) => kind switch
         {

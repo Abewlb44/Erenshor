@@ -1,0 +1,47 @@
+# Scene|Display name|Category|Mob min|Mob max|Entrance X|Y|Z|Heading|Sun
+Tutorial|Island Tomb|Dungeon|3|7|-217|7.5|98|180|0
+Bonepits|The Bonepits|Dungeon|4|9|211|75|207|0|0
+Vitheo|Vitheo's Watch|World|1|12|263|30.5|53|0|1
+Krakengard|Old Krakengard|Dungeon|9|15|387|0.2|122.8|90|1
+FernallaField|Fernalla's Revival Plains|World|3|32|1289|2.8|1436|-150|1
+Stowaway|Stowaway's Step|World|1|7|418|11.5|308|75|1
+SaltedStrand|Blacksalt Strand|World|5|21|295|51|736|-201|1
+Elderstone|The Elderstone Mines|Dungeon|13|21|171|3.5|512|-53|0
+Azure|Port Azure|World|1|4|417|20|40|-45|1
+Rottenfoot|Rottenfoot|World|14|34|38.45|25|421|0|0
+Braxonian|Braxonian Desert|World|4|30|34|16.6|523|-288|1
+Silkengrass|Silkengrass Meadowlands|World|4|32|208|5|109|122|1
+Underspine|Underspine Hollow|Dungeon|8|15|464|86.2|36|20|1
+Loomingwood|Loomingwood Forest|World|19|37|482|27|900.8|180|0
+Duskenlight|The Duskenlight Coast|World|4|24|1595|66|821|0|1
+Windwashed|Windwashed Pass|World|15|30|1143|91|253|-90|1
+Blight|The Blight|World|17|40|774|31|656|180|0
+Malaroth|Malaroth's Nesting Grounds|World|4|26|155|30|493|0|1
+Braxonia|Fallen Braxonia|Dungeon|29|38|560|73.4|567|0|0
+Soluna|Soluna's Landing|World|24|32|933|100|304|-90|1
+Ripper|Ripper's Keep|World|4|40|526|35.5|64.5|0|1
+Abyssal|Abyssal Lake|Dungeon|27|32|564|56|131.5|180|0
+VitheosEnd|Vitheo's Rest|Dungeon|21|39|168|25.5|526|180|0
+Azynthi|Azynthi’s Garden (Rift)|World|34|38|320|15|746|0|0
+AzynthiClear|Azynthi's Garden|World|4|43|320|15|746|0|1
+DuskenPortal|Duskenlight Portal|Dungeon|45|45|73|6.7|200|90|0
+Rockshade|Rockshade Hold|Dungeon|18|28|980|100|668|180|1
+ShiveringStep|Shivering Step|World|19|24|591|39.8|662|0|0
+ShiveringTomb|Shivering Island Tomb|Dungeon|22|22|190|-13|44.4|-90|0
+Undercity|Lost Cellar|Dungeon|11|20|59|150|59|0|0
+Jaws|Jaws of Sivakaya|Dungeon|34|40|1150|0.88|250|90|0
+FernallaPortal|Fernalla’s Portal|Dungeon|5|45|35|4.6|503|90|0
+PrielPlateau|Prielian Cascade|Dungeon|28|39|109|1.9|227|90|1
+RipperPortal|Ripper’s Portal|Dungeon|17|38|102|0|432|90|0
+SummerEvent|Bellwain Island|World|0|0|80|-3.8|9.58|0|1
+Willowwatch|Willowwatch Ridge|World|1|8|179|51.1|770|-180|1
+ShiveringTomb2|Shivering Island Tomb Depths|Dungeon|21|26|-217|7.5|98|180|0
+BloomingSepulcher|Blooming Sepulcher|Dungeon|19|39|123|375.5|856|180|0
+Reliquary|Reliquary Hall|World|5|16|275|0.3|368|180|0
+StowawayPortal|Secluded Sanctuary|Dungeon|39|41|-77|0.6|27|180|0
+PlaneOfFernalla|Plane of the Willow|Raid|40|43|41|22|25|0|0
+PlaneOfSoluna|Soluna's Celestial Plane|Raid|40|43|601|318|998|0|0
+PlaneOfBrax|Brax's Plane of Elements|Raid|42|43|73|0|480|0|0
+PlaneOfVitheo|Vitheo's Plane of Valor|Raid|41|42|282|14|405|0|0
+Glowmere|Glowmere Grotto|Dungeon|23|29|1302|80|823.4|-70|1
+Brake|Faerie's Brake|World|1|26|371|25|1111|180|0

@@ -41,7 +41,8 @@ namespace AscendantRealms
 
         // The native resolver has different stat formulas for blasts, attached effects, and area spells.
         // This is the ordinary cast at full strength, before critical strikes and target-side mitigation.
-        private static int NativeDamageBeforeAtlas(Spell spell, Stats caster, float critical = 1f)
+        private static int NativeDamageBeforeAtlas(Spell spell, Stats caster, float critical = 1f, bool includeSpellFocus = true,
+            bool itemProc = false, int heroicBonusRolls = 0)
         {
             int baseDamage = spell.TargetDamage;
             if (baseDamage <= 0) return 0;
@@ -54,12 +55,18 @@ namespace AscendantRealms
                 int stancedDamage = Mathf.RoundToInt(baseDamage + baseDamage * (stance - 1f));
                 int bonus = Mathf.RoundToInt(caster.Level / 8f * (intelligenceScale * (Mathf.RoundToInt(3f * intelligence) + stancedDamage)));
                 int amount = stancedDamage + bonus;
+                if (itemProc)
+                {
+                    amount = Mathf.RoundToInt(amount * HeroicCombatCaps.ArcaneMightMultiplier(caster.Myself));
+                    for (int roll = 0; roll < heroicBonusRolls; roll++)
+                        amount = Mathf.RoundToInt(amount * 1.5f);
+                }
                 if (spell.BardSong) amount = Mathf.RoundToInt(amount * .75f);
                 if (critical > 1f) amount = Mathf.RoundToInt(amount * critical);
                 amount = Mathf.Min(amount, DamageCeiling(baseDamage * 15, caster.Myself));
                 int ascension = caster.Myself?.MySkills?.GetAscensionRank("71342250") ?? 0;
                 amount += Mathf.RoundToInt(amount * (ascension * .05f));
-                return Mathf.RoundToInt(amount * SpellFocus(caster));
+                return includeSpellFocus ? Mathf.RoundToInt(amount * SpellFocus(caster)) : amount;
             }
 
             float statBonus = caster.Level / 4 * (intelligenceScale * intelligence);

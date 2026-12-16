@@ -82,16 +82,13 @@ namespace AscendantRealms
                     .Concat(spellEntries).Concat(artEntries));
                 game.currentMastery = new SpellMasteryBook(scratch + ".spellxp");
                 string rankPath = scratch + ".trial-fusion";
-                if (File.Exists(rankPath)) File.Delete(rankPath);
-                game.ledger = new FusionLedger(rankPath);
                 int fusionRank = tier == 10 ? 10 : tier - 1;
-                foreach (string key in known.Where(spell => spell != null).Select(SpellKey).Where(key => key != null)
-                    .Concat(artNodes.Select(node => AbilityKey(node.Item1, node.Item2))).Distinct())
-                {
-                    if (fusionRank == 0) continue;
-                    game.ledger.AddCopies(key, FusionLedger.CopyLimit(key));
-                    for (int rank = 0; rank < fusionRank; rank++) game.ledger.Upgrade(key);
-                }
+                var fusionEntries = known.Where(spell => spell != null).Select(SpellKey).Where(key => key != null)
+                    .Concat(artNodes.Select(node => AbilityKey(node.Item1, node.Item2))).Distinct()
+                    .Select(key => FormattableString.Invariant($"{key}\t{fusionRank}\t0"));
+                File.WriteAllLines(rankPath, new[] { "AscendantRealms fusion v1" }
+                    .Concat(fusionRank > 0 ? fusionEntries : Array.Empty<string>()));
+                game.ledger = new FusionLedger(rankPath);
                 game.ClearPendingKeystoneCast();
                 game.abilityCooldown.Clear();
                 game.nextAbility = 0;

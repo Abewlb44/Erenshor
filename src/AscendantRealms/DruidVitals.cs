@@ -140,8 +140,9 @@ namespace AscendantRealms
             bool hasArmor = rankArmor.TryGetValue(player, out var armor) && armor.End > Time.time && armor.DefenseKey != null;
             bool wardVisible = wardHudTrack != null && wardHudTrack.isActiveAndEnabled;
             bool sealActive = PaladinSealActive(player.Myself);
+            int convictionStacks = ConvictionStacks;
             if (boons.Count == 0 && barriers.Count == 0 && !wardVisible && !fortressed && !covered && !eclipsed && !sentinelReady
-                && !alphaActive && !bondHealing && !hasArmor && stonebreakBonus == 0 && !sealActive) return;
+                && !alphaActive && !bondHealing && !hasArmor && stonebreakBonus == 0 && !sealActive && convictionStacks == 0) return;
 
             var health = druidVitals.Healthbar.rectTransform;
             var canvas = druidVitals.Healthbar.canvas;
@@ -195,7 +196,7 @@ namespace AscendantRealms
             int drawn = 0;
             void DrawStatus(int branch, int node, float end, float duration, string description) =>
                 DrawStatusSprite(KeystoneSpell(branch, node).SpellIcon, end, duration, description);
-            void DrawStatusSprite(Sprite sprite, float end, float duration, string description)
+            void DrawStatusSprite(Sprite sprite, float end, float duration, string description, int stacks = 0)
             {
                 var rect = drawn < openSlots.Count ? openSlots[drawn] : new Rect(x, overflowY, size, size);
                 AtlasBoardSkin.Fill(rect, new Color(.10f, .12f, .15f, .94f));
@@ -214,9 +215,10 @@ namespace AscendantRealms
                         { alignment = TextAnchor.LowerRight, fontStyle = FontStyle.Bold, richText = true };
                 druidTimer.fontSize = Mathf.Max(8, Mathf.RoundToInt(11f * scale));
                 var timer = new Rect(rect.x, rect.y, rect.width - 2f * scale, rect.height - 2f * scale);
-                GUI.Label(new Rect(timer.x + 1, timer.y + 1, timer.width, timer.height), $"<color=black>{Mathf.CeilToInt(remaining)}</color>",
+                string counter = (stacks > 0 ? stacks : Mathf.CeilToInt(remaining)).ToString();
+                GUI.Label(new Rect(timer.x + 1, timer.y + 1, timer.width, timer.height), $"<color=black>{counter}</color>",
                     druidTimer);
-                GUI.Label(timer, Mathf.CeilToInt(remaining).ToString(), druidTimer);
+                GUI.Label(timer, counter, druidTimer);
                 if (rect.Contains(mouse)) tooltip = $"{description} · {Mathf.CeilToInt(remaining)}s";
                 drawn++;
                 if (drawn <= openSlots.Count) return;
@@ -261,6 +263,9 @@ namespace AscendantRealms
             if (sealActive)
                 DrawStatusSprite(PaladinSpell(paladinSeal.Art).SpellIcon, paladinSeal.Expires, PaladinSealDuration(paladinSeal.Rank),
                     $"{PaladinArtName(paladinSeal.Art)} · {paladinSeal.Charges} charges remaining");
+            if (convictionStacks > 0)
+                DrawStatusSprite(PaladinSpell(PaladinArt.BladeOfConviction).SpellIcon, conviction.Expires, ConvictionLifetime,
+                    $"Conviction {convictionStacks}/{MaxConviction}\nSpenders use up to 3 stacks per cast.", convictionStacks);
             foreach (var effect in boons)
             {
                 if (effect.Value.End <= Time.time || (effect.Key.Target != player.Myself
@@ -308,7 +313,7 @@ namespace AscendantRealms
                     $"Briar Challenge\nYour sentinel can spend part of its ward on one heavy hit from {sentinelCover.Enemy.MyStats.MyName}.");
             if (eclipsed)
                 DrawStatus(10, 18, eclipse.End, eclipse.Duration,
-                    "Total Eclipse\nReady to intercept one heavy hit inside the field.");
+                    $"Total Eclipse\nAbsorbs {EclipseAbsorbPercent}% of each hostile direct hit.\nDamage toward counter: {eclipse.IncomingDamage:N0}/{eclipse.Threshold:N0}.");
             if (tooltip == null) return;
             if (druidTooltip == null)
                 druidTooltip = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleLeft, wordWrap = true, padding = new RectOffset(8, 8, 4, 4) };

@@ -7,7 +7,7 @@ using UnityEngine;
 public partial class AscendantRealmsPlugin
 {
     private HeroicProgression heroic;
-    private static readonly string[] HeroicSections = { "Your AAs", "Companion AAs", "Trials" };
+    private static readonly string[] HeroicSections = { "Your AAs", "Companion AAs", "Trials", "Slot Attunement" };
     private static readonly string[] HeroicCategories = { "General", "Support", "Class", "Activated" };
     private string heroicConnection = "", heroicSearch = "", heroicFeedback = "", heroicDifficultyFeedback = "";
     private string heroicCompanion;
@@ -84,7 +84,7 @@ public partial class AscendantRealmsPlugin
 
     private void DrawHeroicWorkspace(Stats player)
     {
-        int section = heroic.Slots ? theme.Tabs(new Rect(22, 184, 435, 29), heroicSection, HeroicSections) : 0;
+        int section = heroic.Slots ? theme.Tabs(new Rect(22, 184, 570, 29), heroicSection, HeroicSections) : 0;
         if (section != heroicSection)
         {
             heroicSection = section;
@@ -94,6 +94,11 @@ public partial class AscendantRealmsPlugin
         if (section == 2)
         {
             DrawAtlasTrial(player);
+            return;
+        }
+        if (section == 3)
+        {
+            DrawHeroicSlots(player);
             return;
         }
         string companion = null;

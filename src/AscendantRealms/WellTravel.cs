@@ -27,6 +27,7 @@ namespace AscendantRealms
         private string path;
         private int sceneHandle = -1;
         private Transform[] sceneWells = Array.Empty<Transform>();
+        private bool scannedWells;
         private readonly List<Stop> visited = new List<Stop>();
         private float nextScan, nextTravel;
         internal Stop Nearby { get; private set; }
@@ -34,7 +35,8 @@ namespace AscendantRealms
         internal string Error { get; private set; }
 
         private static bool AtSameWell(Stop first, Stop second) => first.Scene == second.Scene
-            && (first.Well - second.Well).sqrMagnitude <= 1f;
+            && (first.Name == TravelWell.Name && second.Name == TravelWell.Name
+                || (first.Well - second.Well).sqrMagnitude <= 1f);
 
         internal void Update(Stats player, string characterPath)
         {
@@ -43,7 +45,8 @@ namespace AscendantRealms
                 Nearby = null;
                 return;
             }
-            if (path != characterPath)
+            bool newProfile = path != characterPath;
+            if (newProfile)
             {
                 path = characterPath;
                 visited.Clear();
@@ -57,17 +60,25 @@ namespace AscendantRealms
                 nextScan = 0f;
             }
             var scene = SceneManager.GetActiveScene();
-            if (scene.handle != sceneHandle)
+            if (scene.handle != sceneHandle || newProfile)
             {
                 sceneHandle = scene.handle;
-                sceneWells = GameObject.FindGameObjectsWithTag("Bind").Where(well => well.scene == scene)
-                    .Select(well => well.transform).ToArray();
+                scannedWells = false;
                 Nearby = null;
                 nextScan = 0f;
             }
             if (Time.unscaledTime < nextScan) return;
             nextScan = Time.unscaledTime + .3f;
             var position = player.Myself.transform.position;
+            if (!scannedWells)
+            {
+                sceneWells = GameObject.FindGameObjectsWithTag("Bind").Where(well => well.scene == scene)
+                    .Select(well => well.transform).ToArray();
+                var existing = visited.FirstOrDefault(stop => stop.Scene == scene.name && stop.Name == TravelWell.Name);
+                if (sceneWells.Length == 0 && TravelWell.Place(TravelZones.Find(scene.name), position, existing?.Well) is Transform well)
+                    sceneWells = new[] { well };
+                scannedWells = sceneWells.Length > 0 || TravelZones.Find(scene.name) == null;
+            }
             var near = sceneWells.Where(well => well != null && well.gameObject.activeInHierarchy
                 && (well.position - position).sqrMagnitude <= 25f)
                 .OrderBy(well => (well.position - position).sqrMagnitude).FirstOrDefault();
@@ -93,7 +104,7 @@ namespace AscendantRealms
                 Sun = GameData.usingSun
             };
             var existing = visited.FirstOrDefault(entry => AtSameWell(entry, stop));
-            if (existing != null) return existing;
+            if (existing != null) return stop.Name == TravelWell.Name ? stop : existing;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -178,7 +189,7 @@ namespace AscendantRealms
 
         internal IEnumerable<Stop> Destinations(Stop source) =>
             source == null ? Enumerable.Empty<Stop>() : visited.Where(stop => !AtSameWell(source, stop))
-                .OrderBy(stop => stop.Zone, StringComparer.CurrentCultureIgnoreCase).ThenBy(stop => stop.Name);
+                .OrderBy(stop => stop.Zone, StringComparer.CurrentCultureIgnoreCase).ThenBy(stop => stop.Scene, StringComparer.Ordinal);
 
         internal static int Fare(Stop source, Stop target) => source.Scene == target.Scene ? LocalFare : CrossZoneFare;
 
@@ -302,8 +313,8 @@ public partial class AscendantRealmsPlugin
             return;
         }
 
-        float width = Mathf.Min(440, Screen.width - 20);
-        float height = Mathf.Min(330, Screen.height - 20);
+        float width = Mathf.Min(520, Screen.width - 20);
+        float height = Mathf.Min(408, Screen.height - 20);
         travelWindow = new Rect((Screen.width - width) / 2, (Screen.height - height) / 2, width, height);
         skin.Panel(travelWindow);
         GUI.BeginGroup(travelWindow);
@@ -311,21 +322,30 @@ public partial class AscendantRealmsPlugin
         {
             Text(new Rect(15, 7, width - 65, 34), "Well Travel", heading, AtlasBoardSkin.Light);
             if (GUI.Button(new Rect(width - 43, 9, 29, 24), "×", theme.Tab)) { CloseWellTravel(); return; }
-            Text(new Rect(15, 47, width - 30, 23), $"Gold {GameData.PlayerInv?.Gold ?? 0}", detail, AtlasBoardSkin.Gold);
+            var zone = TravelZones.Find(travelSource.Scene);
+            Text(new Rect(15, 47, width - 30, 23),
+                $"{zone?.Name ?? travelSource.Zone} · {zone?.Levels ?? "Mob levels unknown"} · {GameData.PlayerInv?.Gold ?? 0:N0}g",
+                detail, AtlasBoardSkin.Gold);
             var stops = wellTravel.Destinations(travelSource).ToArray();
             if (stops.Length == 0) Text(new Rect(15, 75, width - 30, 45), "Visit another well to unlock it here.", detail, AtlasBoardSkin.Light);
+            const int rowHeight = 48;
             travelScroll = GUI.BeginScrollView(new Rect(13, 74, width - 26, height - 122), travelScroll,
-                new Rect(0, 0, width - 44, stops.Length * 34));
+                new Rect(0, 0, width - 44, stops.Length * rowHeight));
             try
             {
                 bool enabled = GUI.enabled;
                 for (int i = 0; i < stops.Length; i++)
                 {
                     var stop = stops[i];
-                    string label = stops.Count(other => other.Zone == stop.Zone) == 1 ? stop.Zone : $"{stop.Zone} · {stop.Name} {i + 1}";
-                    Text(new Rect(3, 5 + i * 34, width - 155, 25), label, detail, AtlasBoardSkin.Light);
+                    var area = TravelZones.Find(stop.Scene);
+                    string label = area?.Name ?? stop.Zone;
+                    if (stops.Count(other => other.Scene == stop.Scene) + (travelSource.Scene == stop.Scene ? 1 : 0) > 1)
+                        label += $" · Well {wellTravel.Visited.Where(other => other.Scene == stop.Scene).ToList().IndexOf(stop) + 1}";
+                    float row = i * rowHeight;
+                    Text(new Rect(3, row + 2, width - 155, 21), label, detail, AtlasBoardSkin.Light);
+                    Text(new Rect(3, row + 23, width - 155, 20), area?.Levels ?? "Mob levels unknown", detail, AtlasBoardSkin.Muted);
                     GUI.enabled = enabled && wellTravel.CanTravel(GameData.PlayerStats, travelSource, stop, out _);
-                    if (GUI.Button(new Rect(width - 137, i * 34, 86, 27), $"{WellTravel.Fare(travelSource, stop)}g", theme.Action))
+                    if (GUI.Button(new Rect(width - 137, row + 8, 86, 27), $"{WellTravel.Fare(travelSource, stop)}g", theme.Action))
                     {
                         if (wellTravel.TryTravel(GameData.PlayerStats, travelSource, stop, out travelMessage))
                         { CloseWellTravel(); break; }

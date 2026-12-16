@@ -47,13 +47,26 @@ namespace AscendantRealms
 
         internal const int StarterNode = 0;
         internal const int ArtNode = 18;
-        internal static int ArtBranch(Art art) => ArtBranches[(int)art];
+        internal static int ArtBranch(Art art) => FusionGameplay.IsPaladinCapstone(art)
+            ? (int)art - (int)Art.BulwarkUnbroken : ArtBranches[(int)art];
+        internal static int ArtNodeOf(Art art) => FusionGameplay.IsPaladinCapstone(art) ? 19 : ArtNode;
         internal static bool HasStarter(Art art) => art <= Art.Dawnseal;
         internal static bool TryArt(int branch, out Art art)
         {
             int index = Array.IndexOf(ArtBranches, branch);
             art = (Art)index;
             return index >= 0;
+        }
+        internal static bool TryArt(int branch, int node, out Art art)
+        {
+            if (node == 19 && (uint)branch < (uint)Branches.Length)
+            {
+                art = Art.BulwarkUnbroken + branch;
+                return true;
+            }
+            if (node == ArtNode) return TryArt(branch, out art);
+            art = default;
+            return false;
         }
 
         internal static string Name(int branch) => Branches[branch].Name;
@@ -91,12 +104,7 @@ namespace AscendantRealms
                 var spec = Branches[branch];
                 if (GrandAtlas.IsKeystone(node))
                 {
-                    if (node == ArtNode && TryArt(branch, out _))
-                        result[branch, node] = Array.Empty<Reward>();
-                    else
-                        result[branch, node] = node == 18
-                            ? new[] { MakeReward(spec.Power, 8), MakeReward(spec.Attribute, 10), MakeReward(spec.Support, 5) }
-                            : new[] { MakeReward(spec.Defense, 8), MakeReward(spec.Support, 8), MakeReward(spec.Attribute, 5) };
+                    result[branch, node] = Array.Empty<Reward>();
                     continue;
                 }
                 if (node == StarterNode && TryArt(branch, out var art) && HasStarter(art))
@@ -106,16 +114,35 @@ namespace AscendantRealms
                 }
 
                 int step = GrandAtlas.Step(node);
-                AtlasStat[] pool = { spec.Power, spec.Attribute, spec.Defense, spec.Support };
+                AtlasStat power = spec.Power == AtlasStat.SpellCriticalChance ? AtlasStat.MagicDamage : spec.Power;
+                AtlasStat[] pool = { power, spec.Attribute, spec.Defense, spec.Support };
                 int index = (node + step + branch) % pool.Length;
-                result[branch, node] = GrandAtlas.NodeTier(node) == 1
-                    ? new[] { MakeReward(pool[index], 5), MakeReward(pool[(index + 2) % pool.Length], 3) }
-                    : new[] { MakeReward(pool[index], 2) };
+                var resistance = spec.Defense >= AtlasStat.MagicResistance && spec.Defense <= AtlasStat.VoidResistance
+                    ? spec.Defense : AtlasStat.MagicResistance;
+                if (node == GrandAtlas.Bridge)
+                    result[branch, node] = new[] { new Reward(spec.Attribute, 5) };
+                else if (node == GrandAtlas.FirstLink)
+                    result[branch, node] = new[] { new Reward(resistance, 3) };
+                else if (spec.Power == AtlasStat.SpellCriticalChance && (node == 4 || node == 9))
+                    result[branch, node] = new[] { new Reward(AtlasStat.SpellCriticalChance, 2) };
+                else if (GrandAtlas.IsSecondary(node))
+                {
+                    var support = pool[(index + 1) % pool.Length];
+                    if (support == spec.Attribute) support = pool[(index + 2) % pool.Length];
+                    var primary = pool[index] == spec.Attribute ? power : pool[index];
+                    result[branch, node] = new[]
+                    {
+                        new Reward(primary, 10),
+                        node == GrandAtlas.HealthSecondary ? new Reward(resistance, 6)
+                            : support == AtlasStat.AuraPotency ? new Reward(support, 8) : new Reward(support, 10),
+                        new Reward(spec.Attribute, 10)
+                    };
+                }
+                else
+                    result[branch, node] = new[] { new Reward(pool[index], GrandAtlas.NodeTier(node) == 1 ? 10 : 5) };
             }
             return result;
         }
 
-        private static Reward MakeReward(AtlasStat stat, int amount) =>
-            new Reward(stat, stat == AtlasStat.SpellCriticalChance ? Math.Max(1, amount / 3) : amount);
     }
 }

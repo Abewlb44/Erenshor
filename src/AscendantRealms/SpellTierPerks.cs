@@ -116,6 +116,7 @@ namespace AscendantRealms
                 ObserveColdSpellHit(player, target, effect.Spell, rank >= 10 && nodeOwned);
             int grade = TierGrade(rank);
             if (grade == 0 || !nodeOwned) return;
+            if (IsPaladin(player) && ApplyPaladinNativeSpellTier(player, effect, route.Nature, rank)) return;
             if (IsTangle(effect.Spell))
             {
                 if (!effect.Periodic) ApplyTangleTier(player, target, rank);
@@ -777,8 +778,11 @@ namespace AscendantRealms
         {
             var route = SpellConstellations.For(spell);
             bool nodeOwned = HasSpellTierNode(spell);
+            bool paladin = IsPaladin(GameData.PlayerStats);
+            string branch = paladin ? PaladinConstellations.Name(route.Branch) : GrandAtlas.Specs[route.Branch];
+            string node = paladin ? PaladinConstellations.NodeName(route.Branch, route.Node) : GrandAtlas.Name(route.Branch, route.Node);
             var requirement = new AtlasTextSection("Atlas tier unlock",
-                $"{GrandAtlas.Specs[route.Branch]} · {GrandAtlas.Name(route.Branch, route.Node)} · {(nodeOwned ? "Allocated" : "Allocate to unlock tier perks")}");
+                $"{branch} · {node} · {(nodeOwned ? "Allocated" : "Allocate to unlock tier perks")}");
             if (IsTangle(spell)) return new[] { requirement, TangleMilestones(rank, nodeOwned) };
             if (IsNativeSummon(spell))
             {
@@ -794,7 +798,8 @@ namespace AscendantRealms
             int grade = TierGrade(rank);
             var sections = new List<AtlasTextSection>
             {
-                requirement, MilestoneSection(style, affliction, rank, nodeOwned, atlasBoost: true, spell: spell)
+                requirement, (paladin ? PaladinNativeSpellMilestones(route.Nature, rank, nodeOwned) : null)
+                    ?? MilestoneSection(style, affliction, rank, nodeOwned, atlasBoost: true, spell: spell)
             };
             if (spell.Lifetap)
                 sections.Add(new AtlasTextSection("Lifetap", "Health returned by the lifetap follows the damage it deals."));

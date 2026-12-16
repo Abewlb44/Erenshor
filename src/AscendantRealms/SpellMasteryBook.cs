@@ -162,6 +162,8 @@ namespace AscendantRealms
         private float BankedLinearPower(string key) => key != null && earned.TryGetValue(key, out var saved)
             ? saved.Linear / (float)BankPrecision : 0f;
 
+        internal float EquipmentEffectPower(string key) => Progress(key).Level + BankedLinearPower(key);
+
         internal int RunPower(string key) => LevelPower(EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)), milestones);
         internal int UtilityRunPower(string key) => LevelPower(EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)), utilityMilestones);
         internal int DefensiveRunShield(string key) => 5 * EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key));
@@ -452,7 +454,7 @@ namespace AscendantRealms
 
         internal static bool ValidId(string id) =>
             id != null && (id.StartsWith("spell_", StringComparison.Ordinal) || id.StartsWith("ability_", StringComparison.Ordinal)
-                || FusionGameplay.IsPaladinMasteryKey(id))
+                || FusionGameplay.IsPaladinMasteryKey(id) || FusionGameplay.IsPaladinSkillKey(id))
             && id.Length <= 128 && id.All(c => char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.');
     }
 }

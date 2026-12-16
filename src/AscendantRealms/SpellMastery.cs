@@ -76,9 +76,12 @@ namespace AscendantRealms
             Debug.LogError("[AscendantRealms] Spell XP storage error. " + exception);
         }
 
-        private static string MasteryKey(Spell spell) =>
-            spell != null && Decode(spell.Id, KeystonePrefix, out int branch, out int node)
-                ? AbilityKey(branch, node) : DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art) ? PaladinKey(art) : SpellKey(spell);
+        private static string MasteryKey(Spell spell)
+        {
+            return DungeonWornEffects.MasteryKey(spell) ?? DungeonLoot.ProcMasteryKey(spell)
+                ?? (spell != null && Decode(spell.Id, KeystonePrefix, out int branch, out int node)
+                ? AbilityKey(branch, node) : DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art) ? PaladinKey(art) : SpellKey(spell));
+        }
 
         private int MasteryLevel(string key) => currentMastery?.Progress(key).Level ?? 0;
 
@@ -204,6 +207,8 @@ namespace AscendantRealms
             if (experience == 0) return;
             if (game.currentMastery.AwardPrecise(key, experience))
             {
+                if (DungeonWornEffects.IsMasteryKey(key))
+                    DungeonWornEffects.Refresh(caster.MyStats.MyInv);
                 game.masteryChimePending = true;
                 string spell = MasterySpellName(key);
                 if (!string.IsNullOrEmpty(spell))
@@ -225,9 +230,11 @@ namespace AscendantRealms
         private static string MasterySpellName(string key)
         {
             if (key.StartsWith("spell_", StringComparison.Ordinal))
-                return SpellConstellations.FromKey(key)?.SpellName;
+                return SpellConstellations.FromKey(key)?.SpellName
+                    ?? EquippedProcMasterySpells(GameData.PlayerStats).FirstOrDefault(spell => MasteryKey(spell) == key)?.SpellName;
 
-            return PaladinMasteryName(key) ?? (TryKeystoneMasteryKey(key, out int branch, out int node) ? GrandAtlas.Name(branch, node) : null);
+            return PaladinMasteryName(key) ?? PaladinNativeSkillFromKey(key)?.SkillName
+                ?? (TryKeystoneMasteryKey(key, out int branch, out int node) ? GrandAtlas.Name(branch, node) : null);
         }
 
         private static void LogSpellProgress(string message) =>
@@ -390,7 +397,7 @@ namespace AscendantRealms
         private static bool TargetDamageTicks(Spell spell) => spell.SpellDurationInTicks > 0
             && (spell.Type == Spell.SpellType.StatusEffect || IsNativeAreaDamage(spell));
 
-        private static int NativeDirectHealing(Spell spell) => spell.Type == Spell.SpellType.Heal
+        internal static int NativeDirectHealing(Spell spell) => spell.Type == Spell.SpellType.Heal
             && spell.MyDamageType == GameData.DamageType.Physical ? Math.Max(0, spell.HP) : 0;
 
         private static IEnumerable<int> NativeHealingTicks(Spell spell)
@@ -407,7 +414,7 @@ namespace AscendantRealms
             Spell spell, bool keystone, int branch, int node)
         {
             if (DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art))
-                return (IsPaladinAttack(art) && !PaladinTicks(art), PaladinTicks(art), PaladinHeals(art), false);
+                return (IsPaladinAttack(art) && !PaladinTicks(art), PaladinTicks(art), PaladinHeals(art), PaladinHealTicks(art));
             if (keystone)
             {
                 var storm = KeystoneStormStyle(branch, node);

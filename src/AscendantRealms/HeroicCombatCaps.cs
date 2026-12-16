@@ -24,6 +24,7 @@ namespace AscendantRealms
         private static Func<string, Character, int> bonus;
         private static Func<float> timedHaste;
         private static Func<Stats, string, float> timedEffect;
+        private static Func<float> heroicSpellMultiplier;
         [ThreadStatic] private static HitScope hit;
 
         private sealed class HitScope
@@ -42,6 +43,7 @@ namespace AscendantRealms
             companion = Bind<Func<Character, bool>>(utilities, "IsPlayerOrCompanionCharacter", typeof(Character));
             ranks = Bind<Func<Character, Dictionary<string, int>>>(provider, "GetAARanksForCharacter", typeof(Character));
             bonus = Bind<Func<string, Character, int>>(provider, "GetAARankBonusValue", typeof(string), typeof(Character));
+            heroicSpellMultiplier = Bind<Func<float>>(utilities, "GetHeroicTierDamageBonusMultiplier");
             const string aa = "ErenshorHeroicdifficulty.AA.AA.";
             timedHaste = Bind<Func<float>>(engine.GetType(aa + "TimedAABuffs"), "get_CurrentHastePercent");
             timedEffect = Bind<Func<Stats, string, float>>(engine.GetType("ErenshorHeroicdifficulty.AA.ActivatedAA.ActivatedAAEffects"),
@@ -99,6 +101,21 @@ namespace AscendantRealms
 
         internal static int DirectSpellCriticalBonus(Character actor) => actor == null || bonus == null ? 0
             : bonus("Critical Mind", actor) + bonus("Spell Casting Fury", actor) + bonus("Improved Spell Casting Fury", actor);
+
+        internal static float ArcaneMightMultiplier(Character actor) =>
+            1f + Math.Max(0, bonus?.Invoke("Arcane Might", actor) ?? 0) / 100f;
+
+        internal static int ItemProcBonusRolls(Character actor) => (DirectSpellCriticalBonus(actor) > 0 ? 1 : 0)
+            + ((bonus?.Invoke("Overwhelming Force", actor) ?? 0) > 0 ? 1 : 0);
+
+        internal static int PreviewHeroicSpellHit(int amount, Character actor)
+        {
+            int threads = 0;
+            ranks?.Invoke(actor)?.TryGetValue("Threads of Ley", out threads);
+            float multiplier = heroicSpellMultiplier?.Invoke() ?? 1f;
+            return multiplier > 1f || threads > 0
+                ? Mathf.RoundToInt(amount * multiplier + amount * (.02f * threads)) : amount;
+        }
 
         internal static int MeleeCriticalBonus(Character actor) => actor == null || bonus == null ? 0
             : bonus("Windblade's Precision", actor);

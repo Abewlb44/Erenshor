@@ -18,7 +18,7 @@ namespace AscendantRealms
             var game = active;
             if (game?.GetLedger(player) == null || game.currentMastery == null)
                 return Array.Empty<(Spell, string, int, long)>();
-            return WithKeystones(player.Myself.MySpells)
+            return WithKeystones(player.Myself.MySpells).Concat(EquippedProcMasterySpells(player))
                 .Where(spell => spell != null && !spell.WornEffect && MasteryKey(spell) != null)
                 .GroupBy(MasteryKey, StringComparer.Ordinal).Select(group => (Spell: group.First(), Key: group.Key,
                     Level: game.MasteryLevel(group.Key), Rebirths: game.currentMastery.SkillRebirths(group.Key)))

@@ -140,12 +140,7 @@ namespace AscendantRealms
                 return;
             }
             GUI.Label(new Rect(25, 145, 930, 24), "Keystone mana compounds each fusion rank. Major attacks and summons have the highest costs.");
-            var options = FusionGameplay.AllKeystones().Select(item => new
-            {
-                item.Branch, item.Node, Name = GrandAtlas.Name(item.Branch, item.Node),
-                Unlocked = fusion.OwnAbility(item.Branch, item.Node), Copies = fusion.AbilityCopies(item.Branch, item.Node),
-                Rank = fusion.AbilityRank(item.Branch, item.Node)
-            }).OrderByDescending(item => item.Copies > 0).ThenByDescending(item => item.Unlocked).ThenBy(item => item.Name).ToArray();
+            var options = KeystoneOptions();
             Columns(("Keystone", 65), ("Constellation", 318), ("Scrolls needed", 549));
             scroll = BeginList(options.Length);
             for (int i = 0; i < options.Length; i++)
@@ -154,31 +149,71 @@ namespace AscendantRealms
                 int cost = FusionLedger.CopyCost(item.Rank);
                 float y = i * RowHeight;
                 PaintRow(y, i, 934);
-                DrawIcon(fusion.KeystoneIcon(item.Branch, item.Node), new Rect(8, y + 3, 29, 29));
+                DrawIcon(item.Icon, new Rect(8, y + 3, 29, 29));
                 GUI.Label(new Rect(45, y + 3, 263, 28), $"{item.Name}  {AtlasRankPreview.RankLabels[item.Rank]}", theme.RowName);
                 GUI.Label(new Rect(298, y + 3, 196, 28), item.Unlocked
-                    ? GrandAtlas.Specs[item.Branch] : $"{GrandAtlas.Specs[item.Branch]} · Locked");
+                    ? item.Constellation : $"{item.Constellation} · Locked");
                 string state = item.Rank == FusionLedger.MaxRank ? "Max rank" : $"{item.Copies} / {cost}";
-                DrawIcon(fusion.KeystoneIcon(item.Branch, item.Node, scroll: true), new Rect(501, y + 7, 21, 21), frame: false);
+                DrawIcon(item.ScrollIcon, new Rect(501, y + 7, 21, 21), frame: false);
                 GUI.Label(new Rect(529, y + 3, 95, 28), state);
                 bool enabled = GUI.enabled;
                 GUI.enabled = enabled && item.Rank < FusionLedger.MaxRank && item.Copies >= cost;
                 if (GUI.Button(new Rect(638, y + 5, 104, 25), "Merge"))
-                    MergeKeystone(item.Branch, item.Node, item.Name, false);
+                    MergeKeystone(item, false);
                 if (GUI.Button(new Rect(752, y + 5, 110, 25), "Merge max"))
-                    MergeKeystone(item.Branch, item.Node, item.Name, true);
+                    MergeKeystone(item, true);
                 GUI.enabled = enabled;
             }
             GUI.EndScrollView();
         }
 
-        private void MergeKeystone(int branch, int node, string name, bool all) =>
-            status = fusion.UpgradeAbility(branch, node, all) ? $"{name} reached +{fusion.AbilityRank(branch, node)}."
-                : fusion.Status ?? "Keystone fusion unavailable.";
+        internal readonly struct KeystoneOption
+        {
+            internal readonly int Branch, Node, Rank, Copies;
+            internal readonly FusionGameplay.PaladinArt? Art;
+            internal readonly string Name, Constellation;
+            internal readonly bool Unlocked;
+            internal readonly Sprite Icon, ScrollIcon;
+
+            internal KeystoneOption(int branch, int node, FusionGameplay.PaladinArt? art, string name, string constellation,
+                int rank, int copies, bool unlocked, Sprite icon, Sprite scrollIcon)
+            {
+                (Branch, Node, Art, Name, Constellation, Rank, Copies, Unlocked, Icon, ScrollIcon) =
+                    (branch, node, art, name, constellation, rank, copies, unlocked, icon, scrollIcon);
+            }
+        }
+
+        internal KeystoneOption[] KeystoneOptions()
+        {
+            var options = FusionGameplay.IsPaladin(GameData.PlayerStats)
+                ? FusionGameplay.PaladinAvailableArts.Select(art => new KeystoneOption(
+                    PaladinConstellations.ArtBranch(art), PaladinConstellations.ArtNodeOf(art), art,
+                    FusionGameplay.PaladinArtName(art), FusionGameplay.PaladinBranchName(art),
+                    fusion.PaladinRank(art), fusion.PaladinScrollCount(art), fusion.OwnPaladinArt(art),
+                    fusion.PaladinSpell(art).SpellIcon, fusion.PaladinScrollIcon(art)))
+                : FusionGameplay.AllKeystones().Select(item => new KeystoneOption(
+                    item.Branch, item.Node, null, GrandAtlas.Name(item.Branch, item.Node), GrandAtlas.Specs[item.Branch],
+                    fusion.AbilityRank(item.Branch, item.Node), fusion.AbilityCopies(item.Branch, item.Node),
+                    fusion.OwnAbility(item.Branch, item.Node), fusion.KeystoneIcon(item.Branch, item.Node),
+                    fusion.KeystoneIcon(item.Branch, item.Node, scroll: true)));
+            return options.OrderByDescending(item => item.Copies > 0).ThenByDescending(item => item.Unlocked).ThenBy(item => item.Name).ToArray();
+        }
+
+        internal bool MergeKeystone(KeystoneOption item, bool all)
+        {
+            bool merged = item.Art.HasValue ? fusion.FusePaladinArt(item.Art.Value, all) : fusion.UpgradeAbility(item.Branch, item.Node, all);
+            if (merged)
+            {
+                int rank = item.Art.HasValue ? fusion.PaladinRank(item.Art.Value) : fusion.AbilityRank(item.Branch, item.Node);
+                status = $"{item.Name} reached +{rank}.";
+            }
+            else status = fusion.Status ?? "Keystone fusion unavailable.";
+            return merged;
+        }
 
         private void DrawEquipment()
         {
-            GUI.Label(new Rect(25, 145, 755, 24), "Review Merge and Merge All include matching equipped gear at the same rank.");
+            GUI.Label(new Rect(25, 145, 755, 24), "Merge matching items at the same Fusion Rank. Equipped copies count.");
             var inventory = GameData.PlayerInv;
             if (inventory == null) return;
             if (review != null)
@@ -193,7 +228,7 @@ namespace AscendantRealms
                 status = review == null ? "No upgrades available with the unenchanted copies you have." : null;
             }
             var options = EquipmentFusion.Options(inventory);
-            Columns(("Item", 65), ("Unenchanted copies", 552));
+            Columns(("Item / Fusion Rank", 65), ("Unenchanted copies", 552));
             if (options.Length == 0) GUI.Label(new Rect(25, 212, 930, 24), "No eligible equipment in your backpack or equipped slots.");
             scroll = BeginList(options.Length);
             for (int i = 0; i < options.Length; i++)

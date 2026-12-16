@@ -86,6 +86,7 @@ namespace AscendantRealms
             HealingCriticals.Connect(provider, Guard);
             HeroicRewards.Connect(provider, Guard);
             HeroicCombatCaps.Connect(provider, Guard);
+            HeroicSlots.Connect(provider, Guard);
         }
 
         private static bool PreventDuplicate(object __0, ref bool __result)
@@ -105,6 +106,7 @@ namespace AscendantRealms
             HealingCriticals.Disconnect();
             HeroicRewards.Disconnect();
             HeroicCombatCaps.Disconnect();
+            HeroicSlots.Disconnect();
             if (host != null)
             {
                 UnityEngine.Object.Destroy(host);

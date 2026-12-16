@@ -14,6 +14,9 @@ namespace AscendantRealms
     {
         private static readonly ConditionalWeakTable<ItemInfoWindow, TooltipDescription> itemDescriptions =
             new ConditionalWeakTable<ItemInfoWindow, TooltipDescription>();
+        private sealed class DisplayedQuality { internal int Value; }
+        private static readonly ConditionalWeakTable<ItemInfoWindow, DisplayedQuality> tooltipEquipmentQuality =
+            new ConditionalWeakTable<ItemInfoWindow, DisplayedQuality>();
         private static readonly ConditionalWeakTable<CompareEquipment, TooltipDescription> comparisonDescriptions =
             new ConditionalWeakTable<CompareEquipment, TooltipDescription>();
         private static readonly ConditionalWeakTable<TMP_Text, TitleLayout> tooltipTitles =
@@ -42,6 +45,8 @@ namespace AscendantRealms
                 prefix: PatchMethod(nameof(PrepareComparison)), postfix: PatchMethod(nameof(ShowComparisonAffixes)));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CompareItems"),
                 postfix: PatchMethod(nameof(ArrangeComparisonPanels)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "LoadSpellDetails", new[] { typeof(Spell), typeof(bool) }),
+                postfix: PatchMethod(nameof(ShowItemProcDetails)));
         }
 
         private static void PrepareItemDescription(ItemInfoWindow __instance, GameObject ___ParentWindow, out bool __state)
@@ -55,6 +60,7 @@ namespace AscendantRealms
             GameObject ___ParentWindow, TMP_Text ___ItemName, TMP_Text ___Lore, Color ___ActiveStat, RectTransform ___RootCanvasRect)
         {
             if (!__state || ___ParentWindow == null || !___ParentWindow.activeSelf || ___ItemName == null || ___Lore == null) return;
+            tooltipEquipmentQuality.GetValue(__instance, _ => new DisplayedQuality()).Value = __2;
             ShowNativeEquipmentRank(__0, __2, ___ItemName);
             if (!EquipmentEnchantments.ReadAffixes(__0?.Id, out _, out var kind, out int tier, out var primary, out string spellId))
             {
@@ -66,7 +72,7 @@ namespace AscendantRealms
                 {
                     var details = itemDescriptions.GetValue(__instance,
                         _ => new TooltipDescription(detailWindow, ___Lore, ___ItemName, ___Lore));
-                    string lore = dungeonGear ? DungeonTooltipLore(__0) : ___Lore.text;
+                    string lore = dungeonGear ? DungeonTooltipLore(__0, __2) : ___Lore.text;
                     if (fullTitleNeeded) lore = ___ItemName.text + (string.IsNullOrEmpty(lore) ? "" : "\n\n" + lore);
                     details.Show(__instance, ___RootCanvasRect, dungeonGear ? "Dungeon gear" : "Item details", lore);
                 }
@@ -83,7 +89,7 @@ namespace AscendantRealms
             ___ItemName.ForceMeshUpdate();
             bool clippedTitle = ___ItemName.isTextTruncated;
 
-            string nativeLore = DungeonTooltipLore(__0, ___Lore.text.Replace(EquipmentEnchantments.AffixLore(kind, tier, primary, spellId), "").Trim());
+            string nativeLore = DungeonTooltipLore(__0, __2, ___Lore.text.Replace(EquipmentEnchantments.AffixLore(kind, tier, primary, spellId), "").Trim());
             int rank = EquipmentFusion.RankOf(__2);
             string rankLabel = clippedTitle && rank > 0 ? $"  Item +{rank}" : "";
             string affixes = AffixStatLines(__0, __2, kind, tier, primary, spellId, ___ActiveStat);
@@ -92,17 +98,29 @@ namespace AscendantRealms
                 affixes + (nativeLore.Length == 0 ? "" : "\n\n" + nativeLore));
         }
 
-        private static string DungeonTooltipLore(Item item, string lore = null)
+        private static string DungeonTooltipLore(Item item, int quality, string lore = null)
         {
             lore = lore ?? item.Lore ?? "";
             if (!DungeonLoot.IsDungeonGear(item)) return lore;
+            var player = GameData.PlayerStats;
+            int rank = Math.Max(0, EquipmentFusion.RankOf(quality));
+            lore = DungeonGearBonuses.DescribeForGear(lore, item, rank, player);
+            if (DungeonWornEffects.MasteryKey(item.WornEffect) != null)
+            {
+                string text = DungeonWornEffects.Effective(item.WornEffect, rank, player).SpellDesc;
+                lore = lore.Replace(item.WornEffect.SpellDesc, $"{text} · Mastery {ItemEffectMasteryLevel(item.WornEffect, player)}/50");
+            }
+            if (DungeonItemSpells.TryGet(item.ItemEffectOnClick, out _))
+                lore = lore.Replace(item.ItemEffectOnClick.SpellDesc, DungeonItemSpells.Describe(item.ItemEffectOnClick, player, rank)
+                    + $" · Mastery {ItemEffectMasteryLevel(item.ItemEffectOnClick, player)}/50");
             var proc = item.IsWand ? item.WandEffect : item.IsBow ? item.BowEffect : item.WeaponProcOnHit;
             float chance = item.IsWand ? item.WandProcChance : item.IsBow ? item.BowProcChance : item.WeaponProcChance;
             if (proc == null || chance <= 0) return lore;
             if (!lore.Contains("On hit ·"))
                 lore += FormattableString.Invariant($"\nOn hit · {proc.SpellName} · {chance:0.#}%");
             if (DungeonLoot.IsProc(proc) && !string.IsNullOrEmpty(proc.SpellDesc))
-                lore += "\n" + proc.SpellDesc;
+                lore += "\n" + string.Join(" · ", ItemProcValues(proc, player, rank))
+                    + $" · Mastery {ItemEffectMasteryLevel(proc, player)}/50";
             return lore;
         }
 

@@ -26,7 +26,7 @@ namespace AscendantRealms
         internal static string TierName(int tier) => tier == 0 ? "Minor" : tier == 1 ? "Major" : "Keystone";
         internal static float Size(int tier) => tier == 0 ? 23 : tier == 1 ? 49 : 70;
 
-        internal void Draw(Vector2 point, float size, int branch, int tier, bool owned, bool ready, bool selected)
+        internal void Draw(Vector2 point, float size, int branch, int tier, bool owned, bool ready, bool selected, bool drawFrame = true)
         {
             if (Event.current.type != EventType.Repaint) return;
             if (selected)
@@ -35,11 +35,14 @@ namespace AscendantRealms
                 DrawCentered(point, size + 8, selection, Color.white);
             }
 
-            var frame = frames[branch, tier];
-            if (frame == null)
-                frames[branch, tier] = frame = Texture("Atlas " + TierName(tier), (x, y) => Sample(x, y, Tint(branch), tier));
-            var shade = owned || selected ? Color.white : ready ? new Color(.92f, .92f, .92f) : new Color(.67f, .67f, .67f, .96f);
-            DrawCentered(point, size, frame, shade);
+            if (drawFrame)
+            {
+                var frame = frames[branch, tier];
+                if (frame == null)
+                    frames[branch, tier] = frame = Texture("Atlas " + TierName(tier), (x, y) => Sample(x, y, Tint(branch), tier));
+                var shade = owned || selected ? Color.white : ready ? new Color(.92f, .92f, .92f) : new Color(.67f, .67f, .67f, .96f);
+                DrawCentered(point, size, frame, shade);
+            }
             if (owned)
             {
                 var jewel = frames[branch, 0];

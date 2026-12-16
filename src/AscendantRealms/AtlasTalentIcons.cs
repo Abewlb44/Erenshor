@@ -5,8 +5,10 @@ namespace AscendantRealms
     internal sealed class AtlasTalentIcons
     {
         private Texture2D sheet;
+        private Texture2D minor;
         private Texture2D constellations;
         private bool loaded;
+        private bool loadedMinor;
         private bool loadedConstellations;
 
         internal bool Draw(Vector2 point, float size, int branch, int node, bool owned, bool ready, bool selected)
@@ -27,6 +29,16 @@ namespace AscendantRealms
                 constellations = LoadSheet("AtlasConstellationIcons.png");
             }
             return DrawTile(constellations, point, size, branch, 5, highlighted ? 1f : .91f);
+        }
+
+        internal bool DrawMinor(Vector2 point, float size, AtlasStat stat, bool owned, bool ready, bool selected)
+        {
+            if (!loadedMinor)
+            {
+                loadedMinor = true;
+                minor = LoadSheet("AtlasMinorIcons.png");
+            }
+            return DrawTile(minor, point, size, (int)stat, 8, owned || selected ? 1f : ready ? .92f : .67f, rows: 5);
         }
 
         private static Texture2D LoadSheet(string name)
@@ -51,13 +63,14 @@ namespace AscendantRealms
             }
         }
 
-        private static bool DrawTile(Texture2D texture, Vector2 point, float size, int icon, int columns, float brightness)
+        private static bool DrawTile(Texture2D texture, Vector2 point, float size, int icon, int columns, float brightness, int rows = 4)
         {
-            if (texture == null) return false;
+            if (texture == null || icon < 0 || icon >= columns * rows) return false;
             var previous = GUI.color;
             GUI.color = new Color(brightness, brightness, brightness);
             GUI.DrawTextureWithTexCoords(new Rect(point.x - size / 2f, point.y - size / 2f, size, size),
-                texture, new Rect((icon % columns) / (float)columns, (3 - icon / columns) * .25f, 1f / columns, .25f));
+                texture, new Rect((icon % columns) / (float)columns, (rows - 1 - icon / columns) / (float)rows,
+                    1f / columns, 1f / rows));
             GUI.color = previous;
             return true;
         }
@@ -109,6 +122,7 @@ namespace AscendantRealms
         internal void Dispose()
         {
             if (sheet != null) Object.Destroy(sheet);
+            if (minor != null) Object.Destroy(minor);
             if (constellations != null) Object.Destroy(constellations);
         }
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -69,55 +70,76 @@ namespace AscendantRealms
             : IslandTomb ? Color.Lerp(Enamel[Family], new Color(.52f, .29f, .78f), .55f)
             : Enamel[Family], RareLootBeam.ColorFor(Tier),
             .10f + .07f * ((Entry + Tier) % 4));
-        internal int ArtStyle => Bonepits ? (Tier + (Boss ? 1 : 0) >= 7 ? 7 : 6)
-            : IslandTomb ? (Tier + (Family + Entry) % 3 >= 7 ? 5 : 4)
+        internal int ArtStyle => Bonepits ? (Boss || Tier >= 8 ? 7 : 6)
+            : IslandTomb ? (Boss || Tier + (Family + Entry) % 3 >= 8 ? 5 : 4)
+            : Boss ? Math.Min(3, TierMaterials[Tier - 1] + 1)
             : (Family + Entry + Tier) % 3 == 0 ? AlternateMaterials[Tier - 1] : TierMaterials[Tier - 1];
-        internal int Mark => 1 + Family + 15 * Entry;
         internal bool Reverse => (Family + Tier + Entry) % 4 == 2;
         internal string Notes => $"{Maker} · {Titles[(int)Specialty]}";
+
+        private bool SharedAccessory => Basis is 12 or 15; // Signets and belts stay open to every class.
+
+        internal List<Class> EquipmentClasses(IEnumerable<Class> allClasses)
+        {
+            bool shared = SharedAccessory;
+            var role = Specialty;
+            return allClasses.Where(kind => kind != null && (shared || MatchesSpecialty(role, kind.DisplayName))).ToList();
+        }
+
+        private static bool MatchesSpecialty(Role role, string name) => role switch
+        {
+            Role.Boarding => name is "Paladin" or "Reaver" or "Windblade",
+            Role.Guard => name is "Paladin" or "Reaver" or "Bard",
+            Role.Tidecraft => name is "Druid" or "Bard" or "Reaver",
+            Role.Hex => name is "Arcanist" or "Druid" or "Reaver",
+            Role.Scout => name is "Windblade" or "Stormcaller" or "Bard",
+            Role.Channel => name is "Arcanist" or "Druid" or "Stormcaller" or "Bard",
+            _ => false
+        };
 
         internal void Apply(Item item)
         {
             // Trade small amounts of the existing budget between native stats. The tier's standard AC/HP ramp stays dominant.
             int training = 1 + (Tier - 1) / 3 + (Boss ? 1 : 0);
             int signature = 1 + (Family + Tier + Entry * 2) % 4;
+            int specialization = Basis >= 6 && !SharedAccessory ? training : 0;
             int vitality = 2 * training + signature;
             int power = item.WeaponDmg > 0 ? Math.Max(1, (item.WeaponDmg + 9) / 20) : 0;
             switch (Specialty)
             {
                 case Role.Boarding:
                     item.WeaponDmg += power;
-                    item.Str += training;
+                    item.Str += training + specialization;
                     item.Dex += signature;
                     item.Mana = Math.Max(0, item.Mana - vitality);
                     break;
                 case Role.Guard:
                     item.AC += training;
                     item.HP += vitality;
-                    item.End += signature;
+                    item.End += signature + specialization;
                     item.WeaponDmg = Math.Max(item.WeaponDmg > 0 ? 1 : 0, item.WeaponDmg - power);
                     break;
                 case Role.Tidecraft:
-                    item.Wis += training;
+                    item.Wis += training + specialization;
                     item.Mana += vitality;
                     item.PR += signature;
                     item.HP = Math.Max(1, item.HP - vitality / 2);
                     break;
                 case Role.Hex:
-                    item.Int += training;
+                    item.Int += training + specialization;
                     item.VR += training + signature;
                     item.MR += training;
                     item.HP = Math.Max(1, item.HP - vitality / 2);
                     break;
                 case Role.Scout:
                     item.Agi += training;
-                    item.Dex += signature;
+                    item.Dex += signature + specialization;
                     item.ER += training;
                     if (item.IsBow && item.BowRange > 0) item.BowRange += Tier >= 7 ? 2 : 1;
                     else if (item.WeaponDly > 0f && power > 0) item.WeaponDly *= .97f;
                     break;
                 case Role.Channel:
-                    item.Cha += signature;
+                    item.Cha += signature + specialization;
                     item.Wis += training;
                     item.Mana += vitality;
                     if (item.IsWand && item.WandRange > 0) item.WandRange += 1;
@@ -133,52 +155,12 @@ namespace AscendantRealms
 
         internal void ApplyProc(Item item)
         {
-            bool bracer = item.RequiredSlot == Item.SlotType.Bracer;
-            if ((IslandTomb || Bonepits) && item.IsWand) { item.WandEffect = null; item.WandProcChance = 0; }
-            if ((IslandTomb || Bonepits) && item.IsBow) { item.BowEffect = null; item.BowProcChance = 0; }
-            if (!Boss || (item.WeaponDmg <= 0 && !bracer) || item.Instrument) return;
-            float chance = 3 + Tier / 3 + (Entry % 3 == 2 ? 1 : 0);
-            if (item.IsWand && item.WandEffect != null)
-            {
-                item.WandProcChance = Mathf.Min(100f, item.WandProcChance + 1 + Tier / 5);
-                return;
-            }
-            if (item.IsBow && item.BowEffect != null)
-            {
-                item.BowProcChance = Mathf.Min(100f, item.BowProcChance + 1 + Tier / 5);
-                return;
-            }
-            var spells = GameData.SpellDatabase?.SpellDatabase;
-            if (spells == null) return;
-            var damageType = Specialty == Role.Hex || Specialty == Role.Channel ? GameData.DamageType.Void
+            var school = Specialty == Role.Hex || Specialty == Role.Channel ? GameData.DamageType.Void
                 : Specialty == Role.Tidecraft ? GameData.DamageType.Poison
                 : Specialty == Role.Guard || Specialty == Role.Scout ? GameData.DamageType.Elemental : GameData.DamageType.Magic;
-            bool heal = bracer && (Specialty == Role.Guard || Specialty == Role.Tidecraft || Specialty == Role.Channel);
-            bool SimpleEffect(Spell spell) => spell != null
-                && (heal ? spell.Type == Spell.SpellType.Heal && spell.HP > 0 && spell.Mana == 0
-                    && spell.PercentManaRestoration == 0 && spell.LevelScaledManaRestoration == 0f
-                    : spell.Type == Spell.SpellType.Damage && spell.TargetDamage > 0)
-                && spell.StatusEffectToApply == null && !spell.Lifetap && !spell.RootTarget && !spell.StunTarget
-                && !spell.FearTarget && !spell.CharmTarget && !spell.GroupEffect && !spell.InflictOnSelf
-                && !spell.SelfOnly && !spell.HardcodedUseCase && !spell.WornEffect;
-            var source = spells.Where(SimpleEffect).OrderBy(spell => heal ? spell.SpellName != "Minor Healing" : spell.MyDamageType != damageType)
-                .ThenBy(spell => spell.RequiredLevel).FirstOrDefault();
-            if (source == null) return;
-            var proc = UnityEngine.Object.Instantiate(source);
-            proc.hideFlags = HideFlags.HideAndDontSave;
-            proc.Id = item.Id + "_proc";
-            int amount = bracer ? 4 + 2 * Tier : Math.Max(2, Mathf.RoundToInt(item.WeaponDmg * (.38f + .023f * Tier)));
-            proc.SpellName = Maker + (heal ? " Mending" : " Strike");
-            if (!heal) proc.MyDamageType = damageType;
-            proc.TargetDamage = heal ? 0 : amount;
-            proc.TargetHealing = heal ? amount : 0;
-            proc.HP = heal ? amount : 0;
-            proc.CasterHealing = 0;
-            proc.NoResonate = true;
-            proc.SpellDesc = heal ? $"Restores {amount} health." : $"Deals {amount} {damageType.ToString().ToLowerInvariant()} damage.";
-            if (item.IsWand) { item.WandEffect = proc; item.WandProcChance = chance; }
-            else if (item.IsBow) { item.BowEffect = proc; item.BowProcChance = chance; }
-            else { item.WeaponProcOnHit = proc; item.WeaponProcChance = bracer ? chance - 1 : chance; }
+            bool mending = item.RequiredSlot == Item.SlotType.Bracer
+                && Specialty is Role.Guard or Role.Tidecraft or Role.Channel;
+            DungeonWeaponProcs.Apply(item, this, Maker, school, mending);
         }
     }
 }

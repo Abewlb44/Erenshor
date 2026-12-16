@@ -19,6 +19,8 @@ namespace AscendantRealms
         private const string NativeRegenerationId = "11784192";
         private static readonly Dictionary<(Effect Kind, int Tier), Spell> Variants =
             new Dictionary<(Effect, int), Spell>();
+        private static readonly Dictionary<(Spell Base, int Rank, float Power), Spell> TrainedVariants =
+            new Dictionary<(Spell, int, float), Spell>();
         private static bool refreshing;
 
         internal static void Install(Harmony harmony)
@@ -61,6 +63,14 @@ namespace AscendantRealms
                 },
                 _ => null
             };
+            if (item.Instrument)
+                kind = ((tier + family) % 4) switch
+                {
+                    0 => Effect.Nourished,
+                    1 => Effect.Tideglass,
+                    2 => Effect.Regeneration,
+                    _ => Effect.Candleward
+                };
             if (kind == null || !GameData.SpellDatabase) return;
             var effect = Get(kind.Value, tier, GameData.SpellDatabase);
             if (!effect) return;
@@ -92,59 +102,96 @@ namespace AscendantRealms
             {
                 case Effect.Regeneration:
                     spell.TargetHealing = source.TargetHealing / 2 + tier;
-                    spell.SpellDesc = $"Restores {spell.TargetHealing} health per tick while equipped.";
                     break;
                 case Effect.Nourished:
                     spell.HP = 10 + 2 * tier;
-                    spell.SpellDesc = $"+{spell.HP} base maximum health while equipped.";
                     break;
                 case Effect.MinorProtection:
                     spell.AC = 3 + tier;
-                    spell.SpellDesc = $"+{spell.AC} AC while equipped.";
                     break;
                 case Effect.SivakayasTouch:
                     spell.DamageShield = 3 + tier;
-                    spell.SpellDesc = $"Returns {spell.DamageShield} damage to melee attackers while equipped.";
                     break;
                 case Effect.Breakwater:
                     spell.SpellName = "Breakwater Plating";
                     spell.AC = 2 + tier;
                     spell.ER = 1 + growth;
-                    spell.SpellDesc = $"+{spell.AC} AC and +{spell.ER} elemental resistance while equipped.";
                     break;
                 case Effect.Tideglass:
                     spell.SpellName = "Tideglass Focus";
                     spell.Wis = 1 + growth;
                     spell.MR = 2 + tier;
-                    spell.SpellDesc = $"+{spell.Wis} Wisdom and +{spell.MR} magic resistance while equipped.";
                     break;
                 case Effect.Candleward:
                     spell.SpellName = "Candleward";
                     spell.VR = 2 + tier;
                     spell.MR = 1 + growth;
-                    spell.SpellDesc = $"+{spell.VR} void and +{spell.MR} magic resistance while equipped.";
                     break;
                 case Effect.EmbalmedGuard:
                     spell.SpellName = "Embalmed Guard";
                     spell.AC = 1 + tier;
                     spell.PR = 1 + growth;
-                    spell.SpellDesc = $"+{spell.AC} AC and +{spell.PR} poison resistance while equipped.";
                     break;
                 case Effect.Bloodbane:
                     spell.SpellName = "Bloodbane's Edge";
                     spell.AtkRollModifier = 1 + growth;
                     spell.PR = 2 + tier;
-                    spell.SpellDesc = $"+{spell.AtkRollModifier} attack bonus and +{spell.PR} poison resistance while equipped.";
                     break;
                 case Effect.OssuaryGuard:
                     spell.SpellName = "Ossuary Guard";
                     spell.AC = 2 + tier;
                     spell.End = 1 + growth;
-                    spell.SpellDesc = $"+{spell.AC} AC and +{spell.End} Endurance while equipped.";
                     break;
             }
+            EquipmentEffectScaling.ScaleBuff(spell, EquipmentEffectScaling.TierMultiplier(tier));
+            spell.SpellDesc = Description(spell, kind);
             spell.name = spell.SpellName;
             return Variants[(kind, tier)] = spell;
+        }
+
+        private static string Description(Spell spell, Effect kind) => kind switch
+        {
+            Effect.Regeneration => $"Restores {spell.TargetHealing} health per tick while equipped.",
+            Effect.Nourished => $"+{spell.HP} base maximum health while equipped.",
+            Effect.MinorProtection => $"+{spell.AC} AC while equipped.",
+            Effect.SivakayasTouch => $"Returns {spell.DamageShield} damage to melee attackers while equipped.",
+            Effect.Breakwater => $"+{spell.AC} AC and +{spell.ER} elemental resistance while equipped.",
+            Effect.Tideglass => $"+{spell.Wis} Wisdom and +{spell.MR} magic resistance while equipped.",
+            Effect.Candleward => $"+{spell.VR} void and +{spell.MR} magic resistance while equipped.",
+            Effect.EmbalmedGuard => $"+{spell.AC} AC and +{spell.PR} poison resistance while equipped.",
+            Effect.Bloodbane => $"+{spell.AtkRollModifier} attack bonus and +{spell.PR} poison resistance while equipped.",
+            _ => $"+{spell.AC} AC and +{spell.End} Endurance while equipped."
+        };
+
+        private const string MasteryPrefix = "spell_gear_worn_";
+
+        internal static bool IsMasteryKey(string key) => key?.StartsWith(MasteryPrefix, StringComparison.Ordinal) == true;
+
+        internal static string MasteryKey(Spell spell) =>
+            Decode(spell?.Id, out var kind, out _) ? MasteryPrefix + (int)kind : null;
+
+        internal static Spell Effective(Spell source, int rank, Stats player)
+        {
+            if (!Decode(source?.Id, out var kind, out _)) return source;
+            float power = FusionGameplay.ItemEffectMasteryPower(MasteryKey(source), player);
+            rank = Math.Max(0, rank);
+            if (rank == 0 && power == 0f) return source;
+            var key = (source, rank, power);
+            if (TrainedVariants.TryGetValue(key, out var variant) && variant) return variant;
+            variant = UnityEngine.Object.Instantiate(source);
+            variant.hideFlags = HideFlags.HideAndDontSave;
+            if (source.StatusEffectToApply == source) variant.StatusEffectToApply = variant;
+            EquipmentEffectScaling.ScaleBuff(variant, EquipmentEffectScaling.ProgressMultiplier(rank, power));
+            variant.SpellDesc = Description(variant, kind);
+            return TrainedVariants[key] = variant;
+        }
+
+        internal static void Train(Character wearer, bool offensive)
+        {
+            if (wearer != GameData.PlayerStats?.Myself || wearer.MyStats?.MyInv?.WornEffects == null) return;
+            var worn = wearer.MyStats.MyInv.WornEffects
+                .Where(spell => Decode(spell?.Id, out var kind, out _) && (kind == Effect.Bloodbane) == offensive).ToArray();
+            foreach (var spell in worn) FusionGameplay.TrainItemEffect(wearer, spell);
         }
 
         private static Spell NativeSource(Effect kind, SpellDB database)
@@ -184,23 +231,29 @@ namespace AscendantRealms
 
         private static void KeepStrongestWorn(Inventory __instance)
         {
-            var worn = __instance.WornEffects;
-            if (worn == null) return;
-            for (int i = worn.Count - 1; i >= 0; i--)
-            {
-                if (!Decode(worn[i]?.Id, out var kind, out int tier)) continue;
-                for (int j = 0; j < worn.Count; j++)
-                {
-                    if (i == j || !Decode(worn[j]?.Id, out var other, out int otherTier) || other != kind) continue;
-                    if (otherTier <= tier && (otherTier < tier || j > i)) continue;
-                    worn.RemoveAt(i);
-                    break;
-                }
-            }
+            if (GameData.PlayerStats?.MyInv == __instance) Refresh(__instance);
+        }
+
+        internal static void Refresh(Inventory inventory)
+        {
             var player = GameData.PlayerStats;
-            if (refreshing || player?.MyInv != __instance || player.Myself == null || GameData.InCharSelect
-                || !worn.Any(effect => Decode(effect?.Id, out _, out _))
+            var worn = inventory?.WornEffects;
+            if (refreshing || player?.MyInv != inventory || player?.Myself == null || worn == null || GameData.InCharSelect) return;
+            var strongest = new Dictionary<Effect, (Spell Spell, float Score)>();
+            foreach (var slot in inventory.EquipmentSlots)
+            {
+                var spell = slot?.MyItem?.WornEffect;
+                if (!Decode(spell?.Id, out var kind, out _)) continue;
+                var effective = Effective(spell, EquipmentFusion.RankOf(slot.Quantity), player);
+                float score = effective.AC + effective.HP + effective.Wis + effective.End + effective.MR + effective.ER
+                    + effective.PR + effective.VR + effective.TargetHealing + effective.DamageShield + effective.AtkRollModifier;
+                if (!strongest.TryGetValue(kind, out var previous) || score > previous.Score)
+                    strongest[kind] = (effective, score);
+            }
+            if (strongest.Count == 0 && !worn.Any(spell => Decode(spell?.Id, out _, out _))
                 && player.StatusEffects?.Any(status => Decode(status?.Effect?.Id, out _, out _)) != true) return;
+            worn.RemoveAll(spell => Decode(spell?.Id, out _, out _));
+            worn.AddRange(strongest.Values.Select(entry => entry.Spell));
             try
             {
                 refreshing = true;

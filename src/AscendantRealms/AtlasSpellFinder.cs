@@ -27,6 +27,7 @@ public partial class AscendantRealmsPlugin
         confirmingSpellResetFor = null;
         spellNodeFilter = scope;
         showSpellCatalog = true;
+        showPaladinSkills = false;
         showUnlockedSpellTiers = false;
         focusSpellSearch = !scope.HasValue;
     }
@@ -39,7 +40,7 @@ public partial class AscendantRealmsPlugin
         var results = new List<SpellSearchResult>();
         var catalog = scope.HasValue ? SpellConstellations.SpellsForNode(characterClass, scope.Value.Branch, scope.Value.Node)
             : SpellConstellations.CatalogForClass(characterClass).Concat(knownSpells
-                .Where(spell => !FusionGameplay.IsKeystoneSpell(spell)))
+                .Where(spell => !FusionGameplay.IsKeystoneSpell(spell) && !FusionGameplay.IsPaladinKeystoneSpell(spell)))
                 .GroupBy(FusionGameplay.SpellKey, StringComparer.Ordinal).Select(group => group.First());
         foreach (var spell in catalog)
         {
@@ -49,7 +50,7 @@ public partial class AscendantRealmsPlugin
             var route = SpellConstellations.For(spell);
             results.Add(new SpellSearchResult(spell.Id, spell.SpellName, new SpellDestination(route.Branch, route.Node), known, spell));
         }
-        if (!scope.HasValue)
+        if (!scope.HasValue && !atlas.IsPaladin)
         {
             for (int id = 0; id < GrandAtlas.Specs.Length; id++)
             for (int end = 18; end <= 19; end++)
@@ -80,7 +81,7 @@ public partial class AscendantRealmsPlugin
         skin.Panel(panel);
         GUI.BeginGroup(panel);
         PanelHeading(spellNodeFilter.HasValue
-            ? $"Spell tiers · {GrandAtlas.Name(spellNodeFilter.Value.Branch, spellNodeFilter.Value.Node)}"
+            ? $"Spell tiers · {atlas.NodeName(spellNodeFilter.Value.Branch, spellNodeFilter.Value.Node)}"
             : "Find spell tiers", panel.width);
         if (GUI.Button(new Rect(panel.width - 141, 11, 124, 26), "Back to map"))
         {
@@ -167,7 +168,7 @@ public partial class AscendantRealmsPlugin
             FusionPanel.DrawIcon(icon, new Rect(6, y + 6, 27, 27));
             Color color = selected == i ? AtlasBoardSkin.Gold : AtlasBoardSkin.Light;
             Text(new Rect(41, y + 1, 309, 22), match.Name, theme.RowName, color);
-            string info = GrandAtlas.Specs[match.Main.Branch];
+            string info = atlas.BranchName(match.Main.Branch);
             if (match.Spell == null) info += " · Keystone";
             else if (match.Spell.RequiredLevel > 0) info += $" · Level {match.Spell.RequiredLevel}";
             Text(new Rect(41, y + 20, 310, 18), info, theme.Column, AtlasBoardSkin.Muted);
@@ -186,7 +187,7 @@ public partial class AscendantRealmsPlugin
         DrawSpellDestination(left, 145, width, result.Main, result.Spell == null ? "Keystone unlock" : "Spell-tier bonus",
             out var destination);
         float y = 206;
-        if (result.Spell != null)
+        if (result.Spell != null && !atlas.IsPaladin)
         {
             foreach (var bonus in WorldrootTalent.ByNode)
             {
@@ -251,8 +252,8 @@ public partial class AscendantRealmsPlugin
         out SpellDestination? destination)
     {
         AtlasBoardSkin.Rule(left, y, width);
-        Text(new Rect(left, y + 5, width - 94, 21), GrandAtlas.Specs[link.Branch], theme.RowName, Tint(link.Branch));
-        string label = GrandAtlas.IsKeystone(link.Node) ? purpose : $"{GrandAtlas.Name(link.Branch, link.Node)} · {purpose}";
+        Text(new Rect(left, y + 5, width - 94, 21), atlas.BranchName(link.Branch), theme.RowName, Tint(link.Branch));
+        string label = GrandAtlas.IsKeystone(link.Node) ? purpose : $"{atlas.NodeName(link.Branch, link.Node)} · {purpose}";
         Text(new Rect(left, y + 28, width - 93, 30), label, detail, AtlasBoardSkin.Muted);
         destination = GUI.Button(new Rect(left + width - 87, y + 14, 87, 28), "Go to node", theme.Action)
             ? link : (SpellDestination?)null;

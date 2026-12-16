@@ -14,27 +14,31 @@ namespace AscendantRealms
 
         private static bool ExtendedPaladinArt(PaladinArt art) => art > PaladinArt.Dawnseal;
         private static int PaladinTier(int rank) => rank / 2;
-        private static bool PaladinTicks(PaladinArt art) => art == PaladinArt.Consecration;
+        private static bool PaladinTicks(PaladinArt art) =>
+            art is PaladinArt.Consecration or PaladinArt.CircleOfStone or PaladinArt.RestoringVow;
+        private static bool PaladinHealTicks(PaladinArt art) => art is PaladinArt.KeepTheCandle or PaladinArt.EverlastingLight;
         private static bool PaladinHeals(PaladinArt art) =>
-            art is PaladinArt.Dawnseal or PaladinArt.MeasuredMercy or PaladinArt.DawnsBlessing;
+            art is PaladinArt.Dawnseal or PaladinArt.MeasuredMercy or PaladinArt.DawnsBlessing or PaladinArt.RestoringVow
+                || !HasPaladinRole(art) && IsPaladinCapstone(art) && CapstoneHeals(art);
         private static GameData.DamageType PaladinElement(PaladinArt art) => art switch
         {
-            PaladinArt.Verdict or PaladinArt.IronVigil or PaladinArt.Judgment => GameData.DamageType.Physical,
-            PaladinArt.Consecration or PaladinArt.Daybreak => GameData.DamageType.Elemental,
+            PaladinArt.Verdict or PaladinArt.IronVigil or PaladinArt.Judgment or PaladinArt.Daybreak => GameData.DamageType.Physical,
+            PaladinArt.Consecration => GameData.DamageType.Elemental,
             PaladinArt.EclipseFocus => GameData.DamageType.Void,
+            _ when HasPaladinRole(art) => PaladinRoleSchool(art),
+            _ when IsPaladinCapstone(art) => CapstoneOf(art).Element,
             _ => GameData.DamageType.Magic
         };
 
         internal static bool IsPaladinFire(Spell spell) =>
-            DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art) && art is PaladinArt.Consecration or PaladinArt.Daybreak;
+            DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art) && PaladinElement(art) == GameData.DamageType.Elemental;
 
         private static bool ExpansionTarget(Stats player, PaladinArt art, Character choice, out Character target)
         {
             target = player.Myself;
-            if (art is PaladinArt.Consecration or PaladinArt.StandTheLine or PaladinArt.GraceUnderPressure
-                or PaladinArt.SealOfDawn or PaladinArt.HallowedChalice) return true;
-            bool friendly = art is PaladinArt.FaithAegis or PaladinArt.MeasuredMercy or PaladinArt.EnduringWard
-                or PaladinArt.DawnsBlessing or PaladinArt.AstralOrder;
+            if (art is PaladinArt.Consecration or PaladinArt.StandTheLine or PaladinArt.SealOfDawn or PaladinArt.HallowedChalice)
+                return true;
+            bool friendly = art is PaladinArt.FaithAegis or PaladinArt.MeasuredMercy;
             if (friendly && (choice == null || choice == target || !Friendly(choice, target))) return true;
             if (art == PaladinArt.IronVigil && !HasPaladinShield) return false;
             target = choice;
@@ -81,6 +85,7 @@ namespace AscendantRealms
             float flat = MasteryBonus(MasteryPower(PaladinKey(art)), healing: false, periodic: periodic);
             bool physical = spell.MyDamageType == GameData.DamageType.Physical;
             if (physical) flat += PhysicalSpellFlat(player, periodic);
+            if (art == PaladinArt.IronVigil) flat += 2.2f * PaladinShieldArmor() + .6f * player.GetCurrentEnd();
             float baseDamage = budget * Mathf.Clamp(player.Level, 1, 35) / 35f + flat;
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, spell, periodic);
             float physicalMultiplier = physical ? 1f + WorldrootGameplay.PhysicalDamagePercent(player) / 100f : 1f;
@@ -89,10 +94,11 @@ namespace AscendantRealms
         }
 
         private int ExpansionHit(Stats player, Character enemy, PaladinArt art, int amount,
-            KeystoneResonanceCast resonance = null, bool periodic = false, bool award = true)
+            KeystoneResonanceCast resonance = null, bool periodic = false, bool award = true,
+            GameData.DamageType? school = null)
         {
             var caster = player.Myself;
-            var element = PaladinElement(art);
+            var element = school ?? PaladinElement(art);
             string key = PaladinKey(art), name = PaladinArtName(art);
             float critical = RollKeystoneDamageCritical(caster, periodic);
             int dealt = Hit(caster, enemy, Mathf.RoundToInt(amount * critical), canOpen: true,
@@ -111,8 +117,6 @@ namespace AscendantRealms
         private static int ExpansionWardPercent(PaladinArt art, int tier) => art switch
         {
             PaladinArt.FaithAegis => 11 + tier,
-            PaladinArt.EnduringWard => 16 + tier,
-            PaladinArt.GraceUnderPressure => 5 + tier,
             _ => 6 + tier
         };
 
@@ -133,7 +137,7 @@ namespace AscendantRealms
             return SpellHealingValue(Mathf.RoundToInt(basePower), MasteryPower(PaladinKey(art)), rank, GameData.PlayerStats, false);
         }
 
-        private bool ExpansionHeal(Character ally, PaladinArt art, int amount)
+        private bool ExpansionHeal(Character ally, PaladinArt art, int amount, bool periodic = false)
         {
             int before = ally.MyStats.CurrentHP;
             var caster = GameData.PlayerStats.Myself;
@@ -141,9 +145,10 @@ namespace AscendantRealms
             if (!Heal(ally, Mathf.RoundToInt(amount * critical))) return false;
             int restored = ally.MyStats.CurrentHP - before;
             string key = PaladinKey(art), name = PaladinArtName(art);
-            RecordSpellHealing(key, restored, false);
+            RecordSpellHealing(key, restored, periodic);
             RecordMeter(key, name, restored, true);
-            ReportSpellResult(name, $"heals {ally.MyStats.MyName} for {restored} HP.");
+            ReportSpellResult(name, periodic ? $"healing echo restores {restored} HP to {ally.MyStats.MyName}."
+                : $"heals {ally.MyStats.MyName} for {restored} HP.");
             return true;
         }
 
@@ -197,37 +202,6 @@ namespace AscendantRealms
                         if (injured && tier >= 5) ExpansionWard(target, art, tier, 5f);
                     }
                     break;
-                case PaladinArt.EnduringWard:
-                    ExpansionWard(target, art, tier, 9f + tier);
-                    if (tier >= 2) FortifyRank(target, 0, 8f + tier, 8 + 2 * tier, defenseKey: key);
-                    if (tier >= 5 && target != caster) Ward(caster, Pct(player.CurrentMaxHP, 5), 6f, spellName: name);
-                    break;
-                case PaladinArt.DawnsBlessing:
-                    bool restored = false;
-                    foreach (var ally in nearby.Take(ExpansionAllyCount(tier)))
-                    {
-                        restored |= ExpansionHeal(ally, art, ExpansionHealValue(ally, art, rank));
-                        if (tier >= 3) GrantRankResists(ally, 0, 4 + tier, 3 + tier, 5f + tier, name);
-                    }
-                    if (restored) AddMasteryExperience(caster, key);
-                    break;
-                case PaladinArt.GraceUnderPressure:
-                    foreach (var ally in nearby.Where(ally => ally.MyStats.CurrentHP <= ally.MyStats.CurrentMaxHP * (.65f + .035f * tier))
-                        .Take(ExpansionAllyCount(tier)))
-                    {
-                        ExpansionWard(ally, art, tier, 5f + tier);
-                        if (tier >= 3) GrantRankResists(ally, 3 + tier, 3 + tier, 0, 5f + tier, name);
-                    }
-                    break;
-                case PaladinArt.AstralOrder:
-                    int reserve = Math.Min(Pct(target.MyStats.GetCurrentMaxMana(), 4 + tier),
-                        40 + 7 * player.Level + 12 * tier + Mathf.RoundToInt(MasteryPower(key)));
-                    int targetMana = Math.Min(reserve, target == caster ? Pct(mana, 65) : reserve);
-                    int restoredMana = RestoreMana(target.MyStats, targetMana, name);
-                    if (tier >= 3 && target != caster) restoredMana += RestoreMana(player, Math.Min(Pct(reserve, 40), Pct(mana, 35)), name);
-                    if (restoredMana > 0) AddMasteryExperience(caster, key);
-                    if (tier >= 5) GrantRankResists(target, 8, 4, 0, 8f, name);
-                    break;
             }
         }
 
@@ -244,6 +218,8 @@ namespace AscendantRealms
             float share = art == PaladinArt.EclipseFocus && marked ? 1.10f + .03f * tier : 1f;
             int dealt = ExpansionHit(player, target, art, ExpansionDamage(player, art, rank, share), resonance);
             if (dealt <= 0) return;
+            if (art is PaladinArt.IronVigil or PaladinArt.Daybreak or PaladinArt.Judgment or PaladinArt.MoonlitReach)
+                GainConviction(caster, inCombat: true);
             switch (art)
             {
                 case PaladinArt.IronVigil:
@@ -257,7 +233,12 @@ namespace AscendantRealms
                                 resonance, award: false) > 0 && tier >= 3)
                             ApplyShortSlow(neighbor, 8 + tier, 3f);
                     }
-                    if (tier >= 5) TryTierInterrupt(caster, target);
+                    if (tier >= 4 && target.Alive) target.MyNPC?.ManageAggro(Pct(dealt, 30), caster);
+                    if (tier >= 5 && target.Alive)
+                    {
+                        TryTierInterrupt(caster, target);
+                        ArmorCrack(target, 6, 6f);
+                    }
                     break;
                 case PaladinArt.MoonlitReach:
                     if (target.Alive) ApplyPaladinMark(target, true, 6f + tier, name);
@@ -379,9 +360,10 @@ namespace AscendantRealms
             int ward = ExpansionWardPercent(art, t);
             string text = art switch
             {
-                PaladinArt.IronVigil => $"Throw your shield for {damage} physical damage before armor. Ricochets to up to {1 + t / 2} nearby enemies within {6 + .3f * t:0.#}m for {42 + 3 * t}% damage."
+                PaladinArt.IronVigil => $"Requires a one-handed melee weapon and shield. Throw your shield for {damage} physical damage before armor, scaling with shield AC and Endurance. Ricochets to up to {1 + t / 2} nearby enemies within {6 + .3f * t:0.#}m for {42 + 3 * t}% damage."
                     + (t >= 3 ? $"\nRicochets slow enemies by {8 + t}% for 3s." : "")
-                    + (t >= 5 ? "\nThe first hit interrupts eligible spells." : ""),
+                    + (t >= 4 ? "\nThe first hit generates 30% more threat." : "")
+                    + (t >= 5 ? "\nThe first hit interrupts eligible spells and reduces armor by 6% for 6s." : ""),
                 PaladinArt.StandTheLine => $"Fortify yourself and nearby allies, up to {ExpansionAllyCount(t)} total, for +{5 + t}% and +{ArmorBuffPreview(8 + 2 * t, PaladinKey(art))} flat AC for {7 + t}s."
                     + (t >= 3 ? $"\nAlso wards each ally for {ward}% maximum HP for 5s." : ""),
                 PaladinArt.MoonlitReach => $"Smite a distant enemy for {damage} magic damage before resistance and apply a lunar mark for {6 + t}s. Syzygy and Eclipse Focus can consume it."
@@ -402,19 +384,9 @@ namespace AscendantRealms
                     + $"\nOnce per cast, a landed pulse spends one Sunder for {ConsecrationSunderBonus(rank)}% bonus damage on that enemy."
                     + (t >= 3 ? $"\nPulses slow enemies by {8 + t}% for 2s." : "")
                     + (t >= 5 ? "\nPulses also reduce armor by 4% for 3s." : ""),
-                PaladinArt.EnduringWard => $"Ward one ally for {ward}% maximum HP for {9 + t}s."
-                    + (t >= 2 ? $"\nAlso grants +{ArmorBuffPreview(8 + 2 * t, PaladinKey(art))} AC for {8 + t}s." : "")
-                    + (t >= 5 ? "\nWarding someone else gives you a 5% maximum-HP ward for 6s." : ""),
                 PaladinArt.UnyieldingSentence => $"Smite an enemy for {damage} magic damage before resistance. Interrupt an eligible cast or slow the target by {9 + t * 2}% for {3 + .5f * t:0.#}s."
                     + (t >= 3 ? $"\nThe next group hit against the enemy deals {3 + t}% more damage." : ""),
-                PaladinArt.DawnsBlessing => $"Heal up to {ExpansionAllyCount(t)} allies near the chosen target for {ExpansionHealValue(player.Myself, art, rank)} each before criticals."
-                    + (t >= 3 ? $"\nAlso grants +{4 + t} Elemental and +{3 + t} Poison resistance for {5 + t}s." : ""),
-                PaladinArt.GraceUnderPressure => $"Ward up to {ExpansionAllyCount(t)} allies within 8m who are below {65 + 3.5f * t:0.#}% health. Absorbs {ward}% of each ally’s maximum HP for {5 + t}s."
-                    + (t >= 3 ? $"\nAlso grants +{3 + t} Magic and Elemental resistance for {5 + t}s." : ""),
-                PaladinArt.AstralOrder => $"Restore up to {4 + t}% of one ally’s maximum mana, limited by your level and mastery. Self-casts return up to 65% of their cost."
-                    + (t >= 3 ? "\nCasting on an ally also returns 40% of the spell’s mana budget to you, up to 35% of the cast cost." : "")
-                    + (t >= 5 ? "\nGrants the recipient +8 Magic and +4 Elemental resistance for 8s." : ""),
-                PaladinArt.Daybreak => $"Hammer one enemy for {damage} elemental damage before resistance. Smoldering fragments hit up to {1 + t / 2} engaged neighbors within {4.5f + .3f * t:0.#}m for {44 + 3 * t}% damage."
+                PaladinArt.Daybreak => $"Requires a two-handed melee weapon. Hammer one enemy for {damage} physical damage before armor. Cleave up to {1 + t / 2} engaged neighbors within {4.5f + .3f * t:0.#}m for {44 + 3 * t}% damage."
                     + (t >= 3 ? $"\nFragments reduce armor by {3 + t / 2}% for 5s." : "")
                     + (t >= 5 ? "\nThe main hit reduces armor by 6% for 6s." : ""),
                 PaladinArt.SealOfDawn => $"Apply an exclusive seal for {PaladinSealDuration(rank):0.#}s. Up to {PaladinSealCharges(rank)} successful native spell or combat skill hits trigger a {damage}-damage magic smite before resistance. Once every 2.5s."
@@ -427,9 +399,11 @@ namespace AscendantRealms
             return text;
         }
 
-        internal static string[] PaladinExpansionMilestones(PaladinArt art) => art switch
+        internal static string[] PaladinExpansionMilestones(PaladinArt art) => HasPaladinRole(art) ? PaladinRoleMilestones(art)
+            : IsPaladinCapstone(art) ? CapstoneMilestones(art) : art switch
         {
-            PaladinArt.IronVigil => new[] { "Longer, stronger ricochet.", "Ricochet can reach a third enemy.", "Ricochets slow.", "Ricochet can reach a fourth enemy.", "First hit interrupts eligible spells." },
+            PaladinArt.Verdict => new[] { "Reduce armor and extend Stunning Strike’s Sunder.", "Spend Sunder on hit and deal bonus damage to wounded targets.", "A sundered kill refunds mana.", "Stronger criticals and a refund against sundered higher-level enemies.", "A finishing blow sends a shockwave to nearby engaged enemies." },
+            PaladinArt.IronVigil => new[] { "Longer, stronger ricochet.", "Ricochet can reach a third enemy.", "Ricochets slow.", "Ricochet reaches a fourth enemy and the first hit gains threat.", "First hit interrupts eligible spells and breaks armor." },
             PaladinArt.StandTheLine => new[] { "Stronger and longer armor.", "Protect a third ally.", "Add a ward to protected allies.", "Protect a fourth ally.", "Strongest armor and wards, with the longest duration." },
             PaladinArt.MoonlitReach => new[] { "Extend the lunar mark.", "Extend it again.", "The hit now slows.", "Stronger slow and longer mark.", "Hitting an already marked enemy refunds mana." },
             PaladinArt.Judgment => new[] { "Stronger armor break.", "Extend the armor break and Sunder the target for 8s.", "Armor break reaches 6%.", "Sunder lasts 10s and the smite follows up against survivors below 30% health.", "Stronger finishing hit and armor break." },
@@ -437,11 +411,7 @@ namespace AscendantRealms
             PaladinArt.EclipseFocus => new[] { "Larger marked hit.", "Marked hits refund mana.", "Increase the marked hit and refund.", "Expose the enemy to the next group hit.", "Stronger exposure and largest refund." },
             PaladinArt.MeasuredMercy => new[] { "Stronger critical-health healing.", "Rescues add magic and elemental resistance.", "Stronger resists and rescue healing.", "Extend the rescue buff.", "Rescues also ward the target." },
             PaladinArt.Consecration => new[] { "Wider field.", "Add a fifth pulse.", "Pulses slow enemies.", "Six pulses and up to four enemies per pulse.", "Pulses also reduce armor." },
-            PaladinArt.EnduringWard => new[] { "Stronger, longer ward.", "The ward grants flat AC.", "Stronger and longer AC.", "More absorption and AC.", "Warding an ally also wards you." },
             PaladinArt.UnyieldingSentence => new[] { "Stronger fallback slow.", "The slow lasts longer.", "Expose the enemy to the next group hit.", "Stronger exposure and slow.", "Strongest exposure and longest slow." },
-            PaladinArt.DawnsBlessing => new[] { "Fusion increases each ally's healing.", "Heal a third ally.", "Grant elemental and poison resistance.", "Heal a fourth ally.", "Strongest and longest resistance buff." },
-            PaladinArt.GraceUnderPressure => new[] { "Higher rescue threshold and larger ward.", "Rescue a third ally.", "Wards add magic and elemental resistance.", "Rescue a fourth ally.", "Highest rescue threshold with the longest protection." },
-            PaladinArt.AstralOrder => new[] { "Raise the mana budget and recovery rate.", "Raise both again.", "Restoring ally mana returns some to you.", "Raise the ally and caster budgets.", "Also grant magic and elemental resistance." },
             PaladinArt.Daybreak => new[] { "Wider and stronger fragments.", "Fragments reach a third enemy.", "Fragments reduce armor.", "Fragments reach a fourth enemy.", "The main hammer hit also reduces armor." },
             PaladinArt.SealOfDawn => new[] { "Add a third charge.", "Extend the seal.", "Add a fourth charge and reduce enemy armor.", "Extend the seal again.", "Add a fifth charge and expose the enemy to the next group hit." },
             PaladinArt.HallowedChalice => new[] { "Add a third charge.", "Restore more mana.", "Add a fourth charge and ward healed allies.", "Restore more mana and improve the ward.", "Add a fifth charge and share mana with healed allies." },

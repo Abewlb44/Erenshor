@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
+using TMPro;
 using UnityEngine;
 
 namespace AscendantRealms
@@ -18,6 +19,110 @@ namespace AscendantRealms
 
     internal static partial class KrakengardFixture
     {
+        private static void VerifyTieredFusionGrowth(Stats player, Action<string> log)
+        {
+            var inv = player.MyInv;
+            var donors = inv.StoredSlots.Where(slot => slot && !slot.TrashSlot && slot != GameData.ItemOnCursor).Take(5).ToArray();
+            var stored = inv.EquipmentSlots.Concat(donors).Select(slot => (Slot: slot, slot.MyItem, slot.Quantity)).ToArray();
+            var slotKind = AccessTools.FieldRefAccess<ItemIcon, Item.SlotType>("ThisSlotType");
+            bool combat = GameData.InCombat;
+            var window = GameData.ItemInfoWindow;
+            var close = AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CloseItemWindow");
+            void Refresh() { inv.UpdatePlayerInventory(); player.CalcStats(); }
+            int[] ReadAttributes() => new[] { inv.ItemStr, inv.ItemEnd, inv.ItemDex, inv.ItemAgi, inv.ItemInt, inv.ItemWis, inv.ItemCha };
+            int[] ReadSheet() => new[] { player.GetCurrentStr(), player.GetCurrentEnd(), player.GetCurrentDex(), player.GetCurrentAgi(),
+                player.GetCurrentInt(), player.GetCurrentWis(), player.GetCurrentCha() };
+            int[] Values(Item item) => new[] { item.Str, item.End, item.Dex, item.Agi, item.Int, item.Wis, item.Cha };
+            try
+            {
+                GameData.InCombat = false;
+                foreach (var entry in stored) (entry.Slot.MyItem, entry.Slot.Quantity) = (inv.Empty, 1);
+                Refresh();
+                var baseline = ReadAttributes();
+                Func<int, int, int, Item>[] dungeons = { DungeonLoot.Drop, DungeonLoot.DropTomb, DungeonLoot.DropBonepits };
+                foreach (var drop in dungeons)
+                foreach (int tier in new[] { 1, 10 })
+                {
+                    var entries = Enumerable.Range(0, 9).Select(entry => drop(0, tier, entry)).Where(item => item).ToArray();
+                    var weapon = entries.First(item => item.WeaponDmg > 0);
+                    var armor = entries.First(item => item.RequiredSlot is Item.SlotType.Head or Item.SlotType.Chest or Item.SlotType.Foot
+                        or Item.SlotType.Arm or Item.SlotType.Leg);
+                    var accessory = entries.First(item => item.RequiredSlot is Item.SlotType.Ring or Item.SlotType.Neck);
+                    foreach (var item in new[] { weapon, armor, accessory })
+                    {
+                        var slot = item == weapon ? inv.MH : inv.EquipmentSlots.First(candidate => slotKind(candidate) == item.RequiredSlot);
+                        var native = Values(item);
+                        int[] prior = null, baseSheet = null;
+                        int priorDamage = 0;
+                        slot.MyItem = item;
+                        for (int rank = 0; rank <= EquipmentFusion.MaxRank; rank++)
+                        {
+                            int quality = EquipmentFusion.StandardQuality(rank);
+                            slot.Quantity = quality;
+                            Refresh();
+                            var current = ReadAttributes().Select((value, i) => value - baseline[i]).ToArray();
+                            if (!current.SequenceEqual(native.Select(value => item.CalcStat(value, quality))) || rank > 0
+                                && current.Where((value, i) => native[i] > 0 && value <= prior[i] || native[i] == 0 && value != 0).Any())
+                                throw new InvalidOperationException($"{item.ItemName} +{rank} did not feed rising primary attributes to equipped stats.");
+                            if ((rank == 5 || rank == 10) && current.Where((value, i) => native[i] >= 20
+                                && value < native[i] + Math.Floor(native[i] * (rank == 5 ? .25 : .575) + .5)).Any())
+                                throw new InvalidOperationException($"{item.ItemName} +{rank} fell below proportional primary-stat growth.");
+                            if (item == weapon && (inv.MHDmg != item.CalcDmg(item.WeaponDmg, quality) || rank > 0 && inv.MHDmg <= priorDamage))
+                                throw new InvalidOperationException($"{item.ItemName} +{rank} did not raise equipped weapon damage.");
+                            if (rank == 0) baseSheet = ReadSheet();
+                            prior = current;
+                            priorDamage = inv.MHDmg;
+                        }
+                        if (!ReadSheet().Where((value, i) => native[i] > 0 && value > baseSheet[i]).Any())
+                            throw new InvalidOperationException($"{item.ItemName} never raised a visible primary attribute.");
+                        slot.MyItem = inv.Empty;
+                        slot.Quantity = 1;
+                    }
+                    Refresh();
+                    log($"PASS {weapon.ItemName}, {armor.ItemName}, and {accessory.ItemName} handed their upgraded attributes and weapon damage to the real inventory at every rank.");
+                }
+
+                var sword = DungeonLoot.Drop(0, 1, 0);
+                int strengthAtFive = sword.CalcStat(50, EquipmentFusion.StandardQuality(5));
+                int strengthAtTen = sword.CalcStat(50, EquipmentFusion.StandardQuality(10));
+                if (strengthAtFive < 63 || strengthAtTen < 79)
+                    throw new InvalidOperationException($"50 raw Strength reached only {strengthAtFive} at +5 and {strengthAtTen} at +10.");
+                log($"PASS 50 raw Strength reached {strengthAtFive} at +5 and {strengthAtTen} at +10.");
+                inv.MH.MyItem = sword;
+                inv.MH.Quantity = 1;
+                Refresh();
+                int baseDamage = inv.MHDmg;
+                for (int rank = 1; rank <= EquipmentFusion.MaxRank; rank++)
+                {
+                    int before = inv.MHDmg;
+                    foreach (var donor in donors.Take(EquipmentFusion.CopiesRequired(inv.MH.Quantity)))
+                        (donor.MyItem, donor.Quantity) = (sword, inv.MH.Quantity);
+                    var fusion = EquipmentFusion.Review(inv, inv.MH);
+                    if (fusion == null || !fusion.Commit(inv) || EquipmentFusion.RankOf(inv.MH.Quantity) != rank || inv.MHDmg <= before)
+                        throw new InvalidOperationException($"Fusing the equipped sword to +{rank} did not increase actual equipped damage.");
+                }
+                close.Invoke(window, null);
+                window.DisplayItem(sword, new Vector2(Screen.width * .4f, Screen.height * .6f), inv.MH.Quantity, inv);
+                Canvas.ForceUpdateCanvases();
+                var damageText = (TMP_Text)AccessTools.Field(typeof(ItemInfoWindow), "DMGNum").GetValue(window);
+                var strengthText = (TMP_Text)AccessTools.Field(typeof(ItemInfoWindow), "Str").GetValue(window);
+                damageText.ForceMeshUpdate();
+                strengthText.ForceMeshUpdate();
+                if (!int.TryParse(damageText.GetParsedText().Trim(), out int shown) || shown != inv.MHDmg)
+                    throw new InvalidOperationException($"The +10 damage tooltip showed '{damageText.text}', equipped damage was {inv.MHDmg}.");
+                if (!int.TryParse(strengthText.GetParsedText().Trim(), out int strength) || strength != inv.ItemStr - baseline[0])
+                    throw new InvalidOperationException($"The +10 Strength tooltip showed '{strengthText.text}', equipped Strength was {inv.ItemStr - baseline[0]}.");
+                log($"PASS Real equipped fusion Base to +10 raised {sword.ItemName} from {baseDamage} to {shown} damage and {sword.Str} to {strength} Strength; the item tooltip agreed.");
+            }
+            finally
+            {
+                close.Invoke(window, null);
+                foreach (var entry in stored) (entry.Slot.MyItem, entry.Slot.Quantity) = (entry.MyItem, entry.Quantity);
+                GameData.InCombat = combat;
+                Refresh();
+            }
+        }
+
         private static List<Item> KrakenEquipmentCatalog(Dictionary<int, Item[]> liveGear, Action<string> log)
         {
             var catalog = new HashSet<Item>(liveGear.SelectMany(pair => pair.Value));
@@ -203,8 +308,9 @@ namespace AscendantRealms
                     }
                 }
                 finally { melee.WeaponProcChance = listedChance; }
-                if (observedRelicDamage <= 0 || observedRelicDamage > proc.TargetDamage * 3)
-                    throw new InvalidOperationException($"{proc.SpellName} produced {observedRelicDamage} damage at base {proc.TargetDamage}.");
+                int forecast = FusionGameplay.CurrentItemProcDamage(proc, player);
+                if (observedRelicDamage <= 0 || observedRelicDamage > forecast * 3)
+                    throw new InvalidOperationException($"{proc.SpellName} produced {observedRelicDamage} damage at preview {forecast}.");
                 log($"PASS Forced native roll for {proc.SpellName} dealt {observedRelicDamage} damage (base {proc.TargetDamage}; listed chance {listedChance:0.#}%).");
             }
             finally

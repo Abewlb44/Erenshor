@@ -136,7 +136,7 @@ namespace AscendantRealms
         {
             if (addedDamage || periodicHitDepth != 0 || !MeterOwned(source) || !IsCombatNpc(target) || Friendly(target, source)) return;
             if (meterCast.Caster == source && meterCast.Spell != null)
-                RecordMeter(MasteryKey(meterCast.Spell), meterCast.Spell.SpellName, dealt, false, meterCast.Spell);
+                RecordMeter(CombatSpellRecordKey(meterCast.Spell), meterCast.Spell.SpellName, dealt, false, meterCast.Spell);
             else if (source != GameData.PlayerStats.Myself)
                 RecordMeter(CompanionMasteryKey(source), $"{source.MyStats.MyName} attacks", dealt, false);
             else

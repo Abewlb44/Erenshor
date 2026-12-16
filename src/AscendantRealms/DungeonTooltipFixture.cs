@@ -36,7 +36,7 @@ namespace AscendantRealms
                     title.ForceMeshUpdate();
                     body.ForceMeshUpdate();
                     if (!title.text.Contains(item.ItemName) || title.isTextTruncated && !body.text.Contains(title.text)
-                        || !body.text.Contains("Heroic Tier ") || body.isTextOverflowing)
+                        || !body.text.Contains("Dungeon Tier ") || body.isTextOverflowing)
                         throw new InvalidOperationException("Missing or clipped tooltip text for " + item.ItemName);
                     if (item.WornEffect != null && !body.text.Contains(item.WornEffect.SpellDesc))
                         throw new InvalidOperationException("Missing worn effect for " + item.ItemName);

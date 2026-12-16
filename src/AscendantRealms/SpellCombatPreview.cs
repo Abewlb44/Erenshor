@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using UnityEngine;
 
 namespace AscendantRealms
@@ -29,9 +30,9 @@ namespace AscendantRealms
             }
         }
 
-        private static float NativeDirectPenetration(Spell spell, Stats caster)
+        private static float NativeDirectPenetration(Spell spell, Stats caster, bool itemProc = false)
         {
-            if (spell.Type != Spell.SpellType.Damage || caster == null)
+            if ((!itemProc && spell.Type != Spell.SpellType.Damage) || caster == null)
                 return spell.ResistModifier + RebirthBonuses.SpellPenetration(caster);
             float charisma = Mathf.RoundToInt(caster.GetCurrentCha() * 5 * (caster.ChaScaleMod / 100f)) / 100f;
             float modifier = spell.ResistModifier + charisma;
@@ -48,12 +49,18 @@ namespace AscendantRealms
             return proficiency != null && caster.Myself?.MySkills?.KnownSkills?.Contains(proficiency) == true;
         }
 
-        private static int PreviewMagicHit(int amount, Character target, GameData.DamageType element, float penetration, int baseDamageCap)
+        private static readonly Func<Character, float, int, GameData.DamageType, float> NativeResistanceCheck =
+            AccessTools.MethodDelegate<Func<Character, float, int, GameData.DamageType, float>>(
+                AccessTools.DeclaredMethod(typeof(Character), "CheckResistAmount"));
+
+        private static int PreviewMagicHit(int amount, Character target, GameData.DamageType element, float penetration, int baseDamageCap,
+            int? attackerLevel = null)
         {
             if (target == null) return amount;
             if (target.Invulnerable) return 0;
             var stats = target.MyStats;
-            float resistance = (PreviewResistance(stats, element) - penetration) * .01f;
+            float resistance = attackerLevel.HasValue ? NativeResistanceCheck(target, penetration, attackerLevel.Value, element)
+                : (PreviewResistance(stats, element) - penetration) * .01f;
             if (resistance >= 1f) return 0;
             float stance = stats.CombatStance?.DamageTakenMod ?? 1f;
             int afterResistance = Mathf.RoundToInt((amount - amount * resistance) * stance);
@@ -120,7 +127,7 @@ namespace AscendantRealms
             var frame = game?.resolver;
             if (frame == null || !frame.IsPlayerCast || frame.Caster != __3 || game.addedDamage
                 || game.periodicHitDepth != 0 || !IsDamageSpell(frame.Spell)) return;
-            game.RecordSpellDamage(MasteryKey(frame.Spell), __instance, __result, false);
+            game.RecordSpellDamage(CombatSpellRecordKey(frame.Spell), __instance, __result, false);
         }
 
         internal static void RecordNativeSpellTick(StatusEffect effect, Character source, Stats recipient, int amount, bool healing)

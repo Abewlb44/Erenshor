@@ -393,7 +393,8 @@ namespace AscendantRealms
             int rank = save?.Rank(SpellKey(original)) ?? 0;
             float flat = includeFlat ? PeriodicMasteryBonus(status, caster) : 0;
             float scaled = ScaleNativeSpellDamage(amount, flat, rank, caster, original, periodic: true,
-                damageType: status.Effect.MyDamageType, effect: status.Effect, bleeding: bleeding);
+                damageType: status.Effect.MyDamageType, effect: status.Effect, bleeding: bleeding,
+                equipmentProgress: active?.PeriodicEquipmentProgress(status));
             return save != null && IsThunderSpell(original) ? scaled * active.ThunderDamageMultiplier(recipient?.Myself) : scaled;
         }
 
@@ -404,8 +405,11 @@ namespace AscendantRealms
             && (AttachedEffect(spell) is not Spell effect || !effect.GroupEffect && !IsNativeAreaDamage(effect));
 
         private static float ScaleNativeSpellDamage(float amount, float flat, int rank, Stats caster, Spell spell, bool periodic,
-            GameData.DamageType? damageType = null, Spell effect = null, bool bleeding = false)
+            GameData.DamageType? damageType = null, Spell effect = null, bool bleeding = false, int equipmentRank = -1,
+            float? equipmentProgress = null)
         {
+            if (DungeonLoot.IsProc(spell) || DungeonItemSpells.TryGet(spell, out _))
+                amount *= equipmentProgress ?? ItemEffectProgress(spell, caster, equipmentRank);
             float damageMultiplier = 1f;
             if (amount > 0 && spell != null && !spell.WornEffect && FusionTestSession.IsActive(caster))
             {
@@ -534,7 +538,8 @@ namespace AscendantRealms
             return rank > 0 && HasSpellTierNode(spell) ? Math.Min(rank, 5) : 0;
         }
 
-        private static bool BeforeResolve(Spell ___spell, CastSpell ___SpellSource, Stats ___targ, bool ___UseMana, out ResolveFrame __state)
+        private static bool BeforeResolve(Spell ___spell, CastSpell ___SpellSource, Stats ___targ, bool ___UseMana,
+            bool ___isProc, bool ___resonating, out ResolveFrame __state)
         {
             __state = null;
             var game = active;
@@ -557,7 +562,8 @@ namespace AscendantRealms
             {
                 IsPlayerCast = playerCast,
                 UsesMana = ___UseMana,
-                MasteryPower = playerCast && !relicProc ? game.MasteryPower(MasteryKey(___spell)) : 0f,
+                ItemProc = ___isProc && !___resonating,
+                MasteryPower = playerCast ? game.MasteryPower(MasteryKey(___spell)) : 0f,
                 LunarCast = lunarCast,
                 StartingCasterMana = caster.MyStats.CurrentMana
             };
@@ -566,7 +572,7 @@ namespace AscendantRealms
                 if (___UseMana && game.flameCrown != null && IsNativeFire(___spell)) __state.FlameCrown = game.AvailableFlameCrown(caster);
             }
             if (playerCast || lucidCast || relicProc) game.resolver = __state;
-            return true;
+            return !playerCast || !ResolveDungeonSupportProc(__state);
         }
 
         private static Exception AfterResolve(ResolveFrame __state, Exception __exception)
@@ -576,7 +582,6 @@ namespace AscendantRealms
             if (ReferenceEquals(game.resolver, __state)) game.resolver = __state.Parent;
             if (__state.IsPlayerCast && __exception == null) game.RegisterNativeSummon(__state);
             if (__exception != null) return __exception;
-            if (DungeonLoot.IsProc(__state.Spell)) return null;
 #if PALADIN_FIXTURE
             if (__state.IsPlayerCast && __state.UsesMana)
                 observePaladinMana?.Invoke(__state.Caster.MyStats, SpellKey(__state.Spell),
@@ -588,7 +593,11 @@ namespace AscendantRealms
                 game.GrantDefensiveMasteryWard(__state.Target.Myself, MasteryKey(__state.Spell), __state.RefreshedDuration());
             if (!__state.UsesMana)
             {
-                AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell), __state.MasteryEvents);
+                game.ApplyDungeonWeaponRider(__state);
+                int events = __state.MasteryEvents;
+                if (events == 0 && __state.ItemProc && IsUtilitySpell(__state.Spell) && !IsDefensiveSpell(__state.Spell)
+                    && __state.FallbackEvent() != null) events = 1;
+                AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell), events);
                 return null;
             }
             if (!__state.LunarCast) game.RefundStarlight(__state);
@@ -623,6 +632,7 @@ namespace AscendantRealms
             }
             game.periodicCastSources.Remove(effect);
             game.periodicCastSources.Add(effect, spell);
+            game.RememberPeriodicEquipmentPower(effect, spell, __3.MyStats);
             if (frame == null || frame.Caster != __3) return;
             if (frame.IsPlayerCast && Friendly(__instance.Myself, __3) && IsDefensiveEffect(__0))
                 game.GrantDefensiveMasteryWard(__instance.Myself, MasteryKey(frame.Spell), effect.Duration);
@@ -642,11 +652,11 @@ namespace AscendantRealms
             game.ExtendPackBond(__instance.Myself, __4);
             var frame = game.resolver;
             if (__4 == GameData.PlayerStats?.Myself)
-                game.RecordSpellHealing(MasteryAwardKey(frame, __4, __0), restored, false);
+                game.RecordSpellHealing(DungeonLoot.IsProc(__0) ? SpellKey(__0) : MasteryAwardKey(frame, __4, __0), restored, false);
             if (MeterOwned(__4))
             {
                 var spell = game.meterCast.Caster == __4 ? game.meterCast.Spell ?? __0 : __0;
-                game.RecordMeter(MasteryKey(spell), spell.SpellName, restored, true, spell);
+                game.RecordMeter(CombatSpellRecordKey(spell), spell.SpellName, restored, true, spell);
             }
             if (frame != null && frame.Caster == __4 && (frame.Spell == __0 || frame.Spell.StatusEffectToApply == __0
                 || SpellKey(__0) == SpellKey(frame.Spell)))
@@ -692,12 +702,6 @@ namespace AscendantRealms
                 return;
             }
             var frame = game.resolver;
-            if (frame?.Caster == __3 && frame.Target == __instance.MyStats && DungeonLoot.IsProc(frame.Spell))
-            {
-                // Item procs have a fixed power budget. Avoid inheriting the caster's flat spell power and mastery.
-                __0 = Math.Min(__0, frame.Spell.TargetDamage);
-                return;
-            }
             if (game.GetLedger(player) == null) return;
             var atlas = game.worldroot.CurrentAtlas;
             if (!game.addedDamage && game.periodicHitDepth == 0 && frame?.IsPlayerCast == true && frame.Caster == __3 && IsDamageSpell(frame.Spell))
@@ -826,11 +830,17 @@ namespace AscendantRealms
             if (game == null || __state <= 0 || __instance == null || __instance.MyStats == null) return;
             int after = Math.Max(0, __instance.MyStats.CurrentHP);
             if (after >= __state) return;
-            game.RecordNativeMeterDamage(__3, __instance, __state - after);
+            if (!game.TryRecordPaladinSkillHit(__3, __instance, __state - after))
+                game.RecordNativeMeterDamage(__3, __instance, __state - after);
             if (after == 0) ObserveBlightLethalHit(__instance);
             if (__instance.MyStats == GameData.PlayerStats) game.ObserveRebirthHealth(__instance.MyStats, __state);
             if (__3 == null) return;
             var owner = GameData.PlayerStats?.Myself;
+            if (__instance == owner && game.periodicHitDepth == 0 && !game.addedDamage)
+            {
+                game.TriggerCapstoneStance(owner, __3, retaliating: true);
+                if (!Friendly(__3, owner)) DungeonWornEffects.Train(owner, offensive: false);
+            }
             if (__instance == owner) game.AssignBonusSummonTarget(owner, __3);
             else if (__3 == owner) game.AssignBonusSummonTarget(owner, __instance);
             if (game.periodicHitDepth == 0 && !game.addedDamage && __3 == game.primalAvatar.Pet
@@ -841,6 +851,11 @@ namespace AscendantRealms
                 game.SpendLucidEcho(__3, __instance);
             if (__3 == GameData.PlayerStats?.Myself && !Friendly(__instance, __3))
             {
+                if (!game.addedDamage && game.periodicHitDepth == 0)
+                {
+                    DungeonWornEffects.Train(__3, offensive: true);
+                    DungeonGearBonuses.Train(__3);
+                }
                 var cast = game.resolver;
                 if (cast != null && IsPaladin(GameData.PlayerStats)) game.ObservePaladinNativeHit(cast, __instance, __state - after);
                 if (!game.addedDamage && game.periodicHitDepth == 0 && cast != null
@@ -859,7 +874,10 @@ namespace AscendantRealms
                     }
                 }
                 if (game.weaponHit && game.resolver == null && !game.addedDamage)
+                {
                     game.TriggerWeaponEnchants(__3.MyStats, __instance, __state - after);
+                    game.TriggerCapstoneStance(__3, __instance, retaliating: false);
+                }
             }
             var frame = game.resolver;
             var player = GameData.PlayerStats?.Myself;
@@ -1013,7 +1031,7 @@ namespace AscendantRealms
             internal FlameCrownCharge FlameCrown;
             internal bool IsPlayerCast, LunarCast;
             internal int StartingCasterMana;
-            internal bool UsesMana;
+            internal bool UsesMana, ItemProc;
             internal float MasteryPower;
             internal int MasteryEvents;
             private readonly NPC petBefore;
@@ -1099,7 +1117,7 @@ namespace AscendantRealms
 
         private static Rider? FindRider(GrandAtlas atlas, Spell spell)
         {
-            if (atlas.IsPaladin || spell == null || spell.WornEffect || !SpellConstellations.IsForClass(spell, GameData.PlayerStats?.CharacterClass)) return null;
+            if (spell == null || spell.WornEffect || !SpellConstellations.IsForClass(spell, GameData.PlayerStats?.CharacterClass)) return null;
             var route = SpellConstellations.For(spell);
             return atlas.Owned[route.Branch, route.Node] ? RoutedRiders[(int)route.Nature, route.Step] : (Rider?)null;
         }
@@ -1924,7 +1942,7 @@ namespace AscendantRealms
         private int Hit(Character source, Character target, int amount, bool canOpen = false,
             GameData.DamageType type = GameData.DamageType.Physical, string spellName = null, bool periodic = false,
             bool masteryScaled = true, float companionBonus = 0f, bool pierceArmor = false, bool grantDirectMastery = true,
-            bool requireLineOfSight = true)
+            bool requireLineOfSight = true, Spell itemProc = null)
         {
             var owner = source.Master == GameData.PlayerStats?.Myself ? source.Master : null;
             var engagement = owner ?? source;
@@ -2000,7 +2018,10 @@ namespace AscendantRealms
             int dealt = Math.Max(0, health - Math.Max(0, target.MyStats.CurrentHP));
             if (keystoneRankSource.HasValue && !applyingKeystoneTier)
                 ConsiderKeystoneResonance(resonanceCast, source, target, dealt, type);
-            RecordKeystoneMeterDamage(source, target, mastery, spellName ?? CombatSpellName(mastery), dealt, type);
+            if (itemProc == null)
+                RecordKeystoneMeterDamage(source, target, mastery, spellName ?? CombatSpellName(mastery), dealt, type);
+            else if (MeterOwned(source))
+                RecordMeter(CombatSpellRecordKey(itemProc), itemProc.SpellName, dealt, false, itemProc, type);
 #if PALADIN_FIXTURE
             if (keystoneRankSource is { } fixtureOrigin)
                 ObserveSchoolComponent?.Invoke(fixtureOrigin.Branch, fixtureOrigin.Node, type, spellName, target, fixtureNonCriticalDamage, dealt);

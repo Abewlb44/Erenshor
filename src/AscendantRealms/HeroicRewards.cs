@@ -70,13 +70,15 @@ namespace AscendantRealms
             Patch(Method("ErenshorDifficultyMod.Patch_SimInspect_Awake_SpellHover", "Postfix"), nameof(Skip));
             Patch(Method("ErenshorHeroicdifficulty.Config.Patch_EnhanceSlotEquipBonus", "ApplyBonus"), nameof(Skip));
             const string slots = "ErenshorHeroicdifficulty.Slot.ArmorSlotLeveling";
-            foreach (string name in new[] { "PromoteArmorSlot", "ApplyCrystalToSlot", "PromoteSimArmorSlot", "ApplyCrystalToSimSlot" })
+            foreach (string name in new[] { "PromoteSimArmorSlot", "ApplyCrystalToSimSlot" })
                 Patch(Method(slots, name), nameof(False));
-            Patch(Method("ErenshorHeroicdifficulty.Config.HeroicCurrencyRoller", "RollAndGrantAll"), nameof(Skip));
+            const string currency = "ErenshorHeroicdifficulty.Config.HeroicCurrencyRoller";
+            foreach (string name in new[] { "RollShardForGroupedSims", "RollCrystalsForGroupedSims" })
+                Patch(Method(currency, name), nameof(Skip));
+            var crystalRoll = Method(currency, "RollForCrystals");
+            if (crystalRoll != null)
+                harmony.Patch(crystalRoll, transpiler: new HarmonyMethod(typeof(HeroicRewards), nameof(PatchCrystalDropEligibility)));
             Patch(AccessTools.DeclaredMethod(provider, "GrantSimDailyEnhanceCurrency"), nameof(NoDailyUpgradeCurrency));
-            const string trials = "ErenshorHeroicdifficulty.Trials.TrialZoneManager";
-            Patch(Method(trials, "PayPartyReward"), nameof(NoTrialShards));
-            Patch(Method(trials, "RollPayoutCrystals"), nameof(NoTrialCrystals));
             Patch(AccessTools.DeclaredMethod(provider, "DrawImGuiInterface"), nameof(Skip));
             Patch(AccessTools.DeclaredMethod(provider, "DrawTrialSelectWindow"), nameof(Skip));
             Patch(AccessTools.DeclaredMethod(provider, "OpenIntroduction"), nameof(Skip));
@@ -121,6 +123,40 @@ namespace AscendantRealms
             (1f + SpellXpPerTier * tier) * RebirthBonuses.XpMultiplier(player);
 
         internal static int ActiveTier => activeTier?.Invoke() ?? 0;
+
+        private static int CrystalMinimumEnemyLevel(int tier) => tier > 0 ? 0 : 33;
+
+        private static int CrystalTrialRequirement(int tier) => tier > 0 ? 1 : 0;
+
+        private static IEnumerable<CodeInstruction> PatchCrystalDropEligibility(IEnumerable<CodeInstruction> instructions)
+        {
+            var code = instructions.ToList();
+            var level = AccessTools.Field(typeof(Stats), nameof(Stats.Level));
+            int minimum = code.FindIndex(1, code.Count - 2, instruction => instruction.LoadsConstant(33));
+            int trial = code.FindIndex(instruction => instruction.operand is MethodInfo method && method.Name == "HasTrialTierBeenBeaten");
+            int normalTrial = trial < 0 ? -1 : code.FindIndex(trial + 1,
+                instruction => instruction.operand is MethodInfo method && method.Name == "HasTrialTierBeenBeaten");
+            if (minimum < 1 || !code[minimum - 1].LoadsField(level) || code[minimum + 1].opcode != OpCodes.Clt
+                || trial <= minimum || !code[trial - 1].LoadsConstant(0)
+                || normalTrial <= trial || !code[normalTrial - 1].LoadsConstant(1))
+            {
+                Debug.LogWarning("[AscendantRealms] Could not locate the native crystal drop eligibility checks.");
+                return code;
+            }
+            // The common-only Normal branch repeats the shared trial check with a higher requirement.
+            code[normalTrial - 1].opcode = OpCodes.Ldc_I4_0;
+            code[normalTrial - 1].operand = null;
+            UseDifficulty(trial - 1, nameof(CrystalTrialRequirement));
+            UseDifficulty(minimum, nameof(CrystalMinimumEnemyLevel));
+            return code;
+
+            void UseDifficulty(int index, string helper)
+            {
+                code[index].opcode = OpCodes.Ldarg_0;
+                code[index].operand = null;
+                code.Insert(index + 1, new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(HeroicRewards), helper)));
+            }
+        }
 
         internal static float DropMultiplier(int tier) =>
             tier <= 0 ? 1f : 1.2f + .8f * (Mathf.Min(10, tier) - 1) / 9f;
@@ -274,12 +310,6 @@ namespace AscendantRealms
         private static bool Zero(ref int __result) { __result = 0; return false; }
         private static bool One(ref float __result) { __result = 1f; return false; }
         private static bool NoDailyUpgradeCurrency(ref int __3, ref int __4) { __3 = 0; __4 = 0; return false; }
-        private static void NoTrialShards(ref int __0) => __0 = 0;
-        private static bool NoTrialCrystals(ref List<KeyValuePair<string, int>> __result)
-        {
-            __result = new List<KeyValuePair<string, int>>();
-            return false;
-        }
 
         private static void AfterLoot(LootTable __instance)
         {

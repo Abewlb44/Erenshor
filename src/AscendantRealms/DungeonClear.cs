@@ -27,6 +27,8 @@ namespace AscendantRealms
         internal int BossRerolls => bossDefeats.Count;
         internal int Bosses => requiredBosses.Count;
         internal int Size => roster.Count;
+        internal bool Contains(int key) => roster.ContainsKey(key);
+        internal void RequireBoss(string name) => requiredBosses.Add(name);
         internal bool HasKills => defeated.Count != 0 || defeatedBosses.Count != 0;
         internal int TrashNeeded => (trash * TrashPercent + 99) / 100;
         internal bool Complete => roster.Count > 0 && BossKills == Bosses && ClearanceKills >= TrashNeeded;
@@ -59,7 +61,13 @@ namespace AscendantRealms
             if (!roster.TryGetValue(key, out bool requiredBoss)) return false;
             if (bossName != null)
             {
-                if (!requiredBosses.Contains(bossName) || !bossDefeats.Add((key, life, creature))) return false;
+                if (!requiredBosses.Contains(bossName))
+                {
+                    if (requiredBoss || !bossDefeats.Add((key, life, creature))) return false;
+                    if (defeated.Add(key)) TrashKills++;
+                    return true;
+                }
+                if (!bossDefeats.Add((key, life, creature))) return false;
                 if (!defeatedBosses.Add(bossName)) RepeatBossKills++;
                 return true;
             }
@@ -78,6 +86,22 @@ namespace AscendantRealms
             "BloomingSepulcher", "ShiveringTomb", "ShiveringTomb2", "FernallaPortal", "Rockshade", "Glowmere",
             "VitheosEnd", "Abyssal", "Braxonia", "PrielPlateau", "RipperPortal", "Jaws", "StowawayPortal", "Detention"
         };
+        private static readonly HashSet<string> OutdoorZones = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Stowaway", "SaltedStrand", "Vitheo", "FernallaField", "Azure", "Rottenfoot", "Braxonian",
+            "Silkengrass", "Loomingwood", "Duskenlight", "Windwashed", "Blight", "Malaroth", "Soluna",
+            "Ripper", "Azynthi", "ShiveringStep", "Willowwatch", "Brake"
+        };
+        internal static bool IsDungeon(string zone) => Dungeons.Contains(zone);
+        internal static bool IsOutdoor(string zone) => OutdoorZones.Contains(zone);
+        private static readonly Dictionary<string, HashSet<string>> RaidBosses = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
+        {
+            ["PlaneOfFernalla"] = new HashSet<string> { "Fernalla, Goddess of Nature", "Arbor", "Jinx", "Sprinkles", "Xjeris" },
+            ["PlaneOfSoluna"] = new HashSet<string> { "Soluna", "Khorso, Soluna's Advisor", "Nadir", "Zenith", "Animation of Faith", "Animation of Grace" },
+            ["PlaneOfBrax"] = new HashSet<string> { "Brax, God of Elements", "Elementalist Mizuki", "Frost", "Inferno", "Warder of Flame", "Warder of Ice" },
+            ["PlaneOfVitheo"] = new HashSet<string> { "Vitheo the Tactician", "The Skald" }
+        };
+        internal static bool IsRaid(string zone) => zone != null && RaidBosses.ContainsKey(zone);
         private static readonly AccessTools.FieldRef<NPC, SpawnPoint> SpawnOf =
             AccessTools.FieldRefAccess<NPC, SpawnPoint>("MySpawnPoint");
         private static readonly AccessTools.FieldRef<SpawnPoint, int> SpawnLife =
@@ -92,11 +116,14 @@ namespace AscendantRealms
         private static int sceneHandle;
         private static int tier;
         private static float scanAt;
+        private static float resetRosterAt;
         private static GameObject chest;
         private static bool open;
         private static bool revealed;
         private static bool exhausted;
         private static bool zoneTransition;
+        private static bool outdoor;
+        private static bool confirmReset;
         private static Vector2 lootScroll;
         private static readonly List<(Item Item, int Quality)> Rewards = new List<(Item, int)>();
         internal static bool Rerolling { get; private set; }
@@ -105,10 +132,12 @@ namespace AscendantRealms
         {
             var scene = SceneManager.GetActiveScene();
             var player = GameData.PlayerStats;
-            if (GameData.Zoning || GameData.InCharSelect || player == null || !Dungeons.Contains(scene.name))
+            bool isOutdoor = IsOutdoor(scene.name);
+            bool supported = isOutdoor || IsDungeon(scene.name) || IsRaid(scene.name);
+            if (GameData.Zoning || GameData.InCharSelect || player == null || !supported)
             {
                 if (GameData.Zoning) zoneTransition = true;
-                if (!Dungeons.Contains(scene.name) || GameData.InCharSelect || player == null) Reset();
+                if (!supported || GameData.InCharSelect || player == null) Reset();
                 return;
             }
             int currentTier = HeroicRewards.ActiveTier;
@@ -117,6 +146,7 @@ namespace AscendantRealms
                 Reset();
                 owner = player;
                 sceneHandle = scene.handle;
+                outdoor = isOutdoor;
                 tier = currentTier;
                 scanAt = Time.unscaledTime + 3f;
             }
@@ -131,18 +161,27 @@ namespace AscendantRealms
                 Snapshot(scene);
                 scanAt = Time.unscaledTime + 1f;
             }
+            if (resetRosterAt > 0f && Time.unscaledTime >= resetRosterAt)
+            {
+                resetRosterAt = 0f;
+                if (run?.HasKills != true) Snapshot(scene);
+            }
             if (open && (!NearChest(player) || GameData.InCombat)) open = false;
+            if (GameData.InCombat) confirmReset = false;
         }
 
-        private static bool Combatant(NPC npc) => npc != null && !npc.SimPlayer && !npc.NeverAggro
+        private static bool Combatant(NPC npc) => CombatantInZone(npc, npc != null ? npc.gameObject.scene.name : null);
+
+        private static bool CombatantInZone(NPC npc, string zone) => npc != null && !npc.SimPlayer && !npc.NeverAggro
             && !npc.TreasureChest && !npc.MiningNode && !npc.SummonedByPlayer
-            && !(npc.gameObject.scene.name == DungeonLoot.IslandTombScene && npc.NPCName == "Occuphage, Eater of Eyes")
+            && !(zone == DungeonLoot.IslandTombScene && npc.NPCName == "Occuphage, Eater of Eyes")
             && npc.GetComponent<LootTable>() != null && npc.GetComponent<Character>() is Character character
             && character.MyFaction != Character.Faction.Villager && character.MyFaction != Character.Faction.GoodGuard
             && character.MyFaction != Character.Faction.GoodHuman && character.MyFaction != Character.Faction.OtherGood;
 
-        private static bool Boss(NPC npc, string zone) => npc != null &&
-            (npc.GetComponent<Character>() is Character character && character.BossXp > 1f
+        private static bool Boss(NPC npc, string zone) => npc != null && (IsRaid(zone)
+            ? RaidBosses[zone].Contains(BossName(npc))
+            : npc.GetComponent<Character>() is Character character && character.BossXp > 1f
                 || DungeonLoot.Boss(zone, npc.NPCName));
 
         private static int Key(NPC npc) => SpawnOf(npc) is SpawnPoint spawn && spawn
@@ -150,15 +189,56 @@ namespace AscendantRealms
 
         private static string BossName(NPC npc) => string.IsNullOrWhiteSpace(npc.NPCName) ? npc.name : npc.NPCName.Trim();
 
-        private static void Snapshot(Scene scene)
+        private static bool AvailableSpawn(SpawnPoint spawn, Scene scene) => spawn != null
+            && spawn.gameObject.scene == scene && spawn.isActiveAndEnabled && spawn.canSpawn
+            && (spawn.SpawnUponQuestComplete == null || GameData.IsQuestDone(spawn.SpawnUponQuestComplete.DBName))
+            && spawn.StopIfQuestComplete?.Any(quest => quest != null && GameData.IsQuestDone(quest.DBName)) != true;
+
+        private static List<NPC> CombatSpawnChoices(SpawnPoint spawn, string zone)
+        {
+            IEnumerable<GameObject> prefabs = spawn.CommonSpawns ?? Enumerable.Empty<GameObject>();
+            if (spawn.RareNPCChance > 0 && spawn.RareSpawns?.Count > 0)
+                prefabs = spawn.RareNPCChance >= 100 ? spawn.RareSpawns : prefabs.Concat(spawn.RareSpawns);
+            var choices = prefabs.Select(prefab => prefab == null ? null : prefab.GetComponent<NPC>()).ToList();
+            return choices.All(npc => CombatantInZone(npc, zone)) ? choices : new List<NPC>();
+        }
+
+        private static bool Living(NPC npc) => npc != null && npc.GetComponent<Character>() is Character character
+            && character.Alive && character.MyStats != null && character.MyStats.CurrentHP > 0;
+
+        private static DungeonClearRun BuildRoster(Scene scene, NPC firstDefeated = null)
         {
             var snapshot = new DungeonClearRun();
+            string zone = scene.name;
+            bool world = IsOutdoor(zone);
+            foreach (var spawn in SpawnPointManager.SpawnPointsInScene)
+            {
+                if (!AvailableSpawn(spawn, scene) || spawn.NightSpawn && (world || !Living(spawn.SpawnedNPC))) continue;
+                var existing = spawn.SpawnedNPC;
+                if (Combatant(existing) && Boss(existing, zone) && (Living(existing) || existing == firstDefeated))
+                {
+                    snapshot.Register(spawn.GetInstanceID(), BossName(existing));
+                    continue;
+                }
+                var choices = CombatSpawnChoices(spawn, zone);
+                if (choices.Count == 0) continue;
+                var first = choices[0];
+                string boss = Boss(first, zone) && choices.All(npc => Boss(npc, zone) && BossName(npc) == BossName(first))
+                    ? BossName(first) : null;
+                snapshot.Register(spawn.GetInstanceID(), boss);
+            }
             foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
-                if (npc.gameObject.scene == scene && Combatant(npc)
-                    && npc.GetComponent<Character>() is Character character && character.Alive && character.MyStats.CurrentHP > 0)
-                    snapshot.Register(Key(npc), Boss(npc, scene.name) ? BossName(npc) : null);
-            if (snapshot.Size != 0) run = snapshot;
+            {
+                if (npc.gameObject.scene != scene || !Combatant(npc) || !(Living(npc) || npc == firstDefeated)) continue;
+                if (SpawnOf(npc) is SpawnPoint spawn && spawn && (world || snapshot.Contains(spawn.GetInstanceID()))) continue;
+                snapshot.Register(Key(npc), Boss(npc, zone) ? BossName(npc) : null);
+            }
+            if (RaidBosses.TryGetValue(zone, out var raidBosses))
+                foreach (string name in raidBosses) snapshot.RequireBoss(name);
+            return snapshot.Size == 0 ? null : snapshot;
         }
+
+        private static void Snapshot(Scene scene) => run = BuildRoster(scene);
 
         internal static void ObserveKill(LootTable loot, Character defeated)
         {
@@ -171,16 +251,19 @@ namespace AscendantRealms
                 && defeated.MyNPC.AggroTable?.Any(slot => slot != null && slot.Hate > 0 && FusionGameplay.Friendly(slot.Player, actor)) != true)
                 return;
             var scene = SceneManager.GetActiveScene();
-            if (run == null) Snapshot(scene);
+            if (run == null) run = BuildRoster(scene, defeated.MyNPC);
             if (run == null) return;
+            if (outdoor && exhausted) return;
             bool isBoss = Boss(defeated.MyNPC, scene.name);
             if (revealed && !isBoss) return;
             var spawn = SpawnOf(defeated.MyNPC);
+            if (spawn != null && spawn.SpawnedNPC != null && spawn.SpawnedNPC != defeated.MyNPC) return;
             int key = Key(defeated.MyNPC);
             int life = spawn == null ? 0 : SpawnLife(spawn);
             int creature = defeated.GetInstanceID();
             string bossName = isBoss ? BossName(defeated.MyNPC) : null;
-            run.Register(key, bossName);
+            if (!outdoor && (!IsRaid(scene.name) || isBoss)) run.Register(key, bossName);
+            if (!run.Contains(key)) return;
             // Use the amount on the original corpse, including difficulty bonuses, before rerolling anything.
             run.RecordGold(key, life, creature, loot.MyGold);
             if (run.Kill(key, life, creature, bossName) && (isBoss || UnityEngine.Random.value < TrashRerollChance))
@@ -274,7 +357,8 @@ namespace AscendantRealms
 
         private static GameObject CreateChest(Vector3 position)
         {
-            var root = new GameObject("Dungeon clear chest");
+            string title = outdoor ? "Zone clear chest" : IsRaid(SceneManager.GetActiveScene().name) ? "Raid clear chest" : "Dungeon clear chest";
+            var root = new GameObject(title);
             var player = GameData.PlayerStats.Myself.transform;
             root.transform.position = ChestPosition(position, player.position);
             Vector3 towardPlayer = Vector3.ProjectOnPlane(player.position - root.transform.position, Vector3.up);
@@ -286,7 +370,7 @@ namespace AscendantRealms
         private static bool NearChest(Stats player) => chest != null && player?.Myself != null && player.Myself.Alive
             && Vector3.SqrMagnitude(player.Myself.transform.position - chest.transform.position) <= 64f;
 
-        private static bool Visible => run != null && !exhausted && !GameData.Zoning && !GameData.InCharSelect
+        private static bool Visible => run != null && !GameData.Zoning && !GameData.InCharSelect
             && (run.Bosses > 0 || run.TrashNeeded > 0);
 
         private static bool Paused => HeroicRewards.ActiveTier != tier;
@@ -295,20 +379,56 @@ namespace AscendantRealms
             get
             {
                 float width = Mathf.Min(open ? 380 : 292, Screen.width - 24);
-                float height = open ? 358 : Paused || run.Complete ? 106 : 72;
+                float height = confirmReset ? 123 : open ? 358 : Paused || run.Complete ? 106 : 72;
                 return new Rect((Screen.width - width) / 2f, 54, width, height);
             }
         }
 
-        internal static bool Covers(Vector2 mouse) => Visible && !Paused && (open || CanOpenChest)
+        internal static bool Covers(Vector2 mouse) => Visible
             && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
 
         private static bool CanOpenChest => run?.Complete == true && NearChest(owner) && !GameData.InCombat;
         private static bool HasRewards => Rewards.Count > 0 || run?.GoldRemaining > 0;
+        private static bool CanResetRun => run != null && owner != null && owner == GameData.PlayerStats
+            && owner.Myself != null && owner.Myself.Alive && !GameData.InCombat && !GameData.Zoning && !GameData.InCharSelect
+            && sceneHandle == SceneManager.GetActiveScene().handle && CoopDifficulty.CanResetLocalZone;
+
+        private static bool ResetArea()
+        {
+            if (!CanResetRun || !CoopDifficulty.CheckLocalZoneReset()) return false;
+            var scene = SceneManager.GetActiveScene();
+            if (IsRaid(scene.name))
+            {
+                var area = TravelZones.Find(scene.name);
+                if (area == null || GameData.SceneChange == null) return false;
+                GameData.SceneChange.ChangeSceneSafe(area.Scene, area.Entrance, area.Sun, area.Heading);
+                Reset();
+                return true;
+            }
+            var fresh = BuildRoster(scene);
+            if (fresh == null) return false;
+            foreach (var spawn in SpawnPointManager.SpawnPointsInScene)
+            {
+                if (!AvailableSpawn(spawn, scene) || !fresh.Contains(spawn.GetInstanceID()) || Living(spawn.SpawnedNPC)) continue;
+                // Native spawn logic still checks quest gates and the time of day. Prior corpses keep their own loot.
+                spawn.actualSpawnDelay = 0f;
+                spawn.recentlyKilled = 0f;
+            }
+            if (chest != null) UnityEngine.Object.Destroy(chest);
+            chest = null;
+            Rewards.Clear();
+            lootScroll = Vector2.zero;
+            open = revealed = exhausted = confirmReset = false;
+            tier = HeroicRewards.ActiveTier;
+            run = fresh;
+            resetRosterAt = Time.unscaledTime + .5f;
+            return true;
+        }
 
         internal static void Draw(AtlasBoardSkin skin, AtlasUiTheme theme)
         {
             if (!Visible) return;
+            bool confirming = confirmReset;
             var panel = Panel;
             skin.Panel(panel);
             Rect inner = new Rect(panel.x + 12, panel.y + 7, panel.width - 24, panel.height - 14);
@@ -316,16 +436,36 @@ namespace AscendantRealms
             try
             {
                 float width = inner.width;
-                GUI.Label(new Rect(0, 0, width - 58, 24), "Dungeon Clear", theme.RowName);
-                GUI.Label(new Rect(width - 58, 0, 58, 24), $"{run.Percent}%", theme.ResourceAmount);
+                bool raid = IsRaid(SceneManager.GetActiveScene().name);
+                string title = outdoor ? "Zone Clear" : raid ? "Raid Clear" : "Dungeon Clear";
+                GUI.Label(new Rect(0, 0, width - 117, 24), title, theme.RowName);
+                GUI.Label(new Rect(width - 115, 0, 43, 24), $"{run.Percent}%", theme.ResourceAmount);
+                bool enabled = GUI.enabled;
+                GUI.enabled = enabled && CanResetRun && !confirming;
+                if (GUI.Button(new Rect(width - 68, 0, 68, 22), "Reset area", theme.Tab))
+                {
+                    if (run.HasKills || HasRewards) confirmReset = true;
+                    else ResetArea();
+                }
+                GUI.enabled = enabled;
                 AtlasBoardSkin.Rule(0, 25, width);
-                GUI.Label(new Rect(0, 28, width, 18), $"Bosses {run.BossKills}/{run.Bosses}", theme.Column);
+                string objective = outdoor && run.Bosses == 0 ? "Defeat enemies in this zone" : $"Bosses {run.BossKills}/{run.Bosses}";
+                GUI.Label(new Rect(0, 28, width, 18), objective, theme.Column);
                 AtlasBoardSkin.Fill(new Rect(0, 49, width, 7), AtlasBoardSkin.Bronze);
                 AtlasBoardSkin.Fill(new Rect(1, 50, width - 2, 5), AtlasBoardSkin.Ink);
                 if (run.Percent > 0)
                     AtlasBoardSkin.Fill(new Rect(1, 50, (width - 2) * run.Percent / 100f, 5), AtlasBoardSkin.Gold);
 
-                if (Paused)
+                if (confirming)
+                {
+                    GUI.Label(new Rect(0, 58, width, 23), raid ? "Restart at 0%. Unclaimed loot is lost."
+                        : "Restart at 0%. Unclaimed chest loot is lost.", theme.Column);
+                    GUI.enabled = enabled && CanResetRun;
+                    if (GUI.Button(new Rect(0, 82, width / 2f - 3, 25), "Restart", theme.Action)) ResetArea();
+                    GUI.enabled = enabled;
+                    if (GUI.Button(new Rect(width / 2f + 3, 82, width / 2f - 3, 25), "Cancel", theme.Tab)) confirmReset = false;
+                }
+                else if (Paused)
                     GUI.Label(new Rect(0, 61, width, 26),
                         tier == 0 ? "Return to Normal to resume" : $"Return to Heroic Tier {tier} to resume", theme.Column);
                 else if (open)
@@ -334,6 +474,8 @@ namespace AscendantRealms
                 {
                     if (GUI.Button(new Rect(0, 62, width, 27), "Open clearance chest", theme.Action)) Open();
                 }
+                else if (exhausted)
+                    GUI.Label(new Rect(0, 61, width, 26), "Run complete", theme.Status);
                 else if (run.Complete)
                     GUI.Label(new Rect(0, 61, width, 26),
                         NearChest(owner) ? "Leave combat to open the chest" : "Clearance chest ready", theme.Status);
@@ -436,7 +578,8 @@ namespace AscendantRealms
             chest = null;
             owner = null;
             sceneHandle = 0;
-            open = revealed = exhausted = zoneTransition = false;
+            resetRosterAt = 0f;
+            open = revealed = exhausted = zoneTransition = outdoor = confirmReset = false;
             Rewards.Clear();
             run = null;
         }

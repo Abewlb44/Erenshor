@@ -25,8 +25,7 @@ namespace AscendantRealms
         {
             if (DungeonLoot.IsProc(spell))
             {
-                if (spell.TargetDamage > 0) yield return $"Base proc damage: {spell.TargetDamage}";
-                if (spell.TargetHealing > 0) yield return $"Healing: {spell.TargetHealing}";
+                foreach (string value in ItemProcValues(spell, caster)) yield return value;
                 yield break;
             }
             if (IsDamageSpell(spell))

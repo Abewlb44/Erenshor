@@ -29,7 +29,7 @@ namespace AscendantRealms
             && worldroot.CurrentAtlas.Owned[PaladinConstellations.ArtBranch(art), PaladinConstellations.StarterNode];
 
         internal int PaladinArtPointsRequired(PaladinArt art) =>
-            worldroot.CurrentAtlas.PurchasePath(PaladinConstellations.ArtBranch(art), PaladinConstellations.ArtNode).Length;
+            worldroot.CurrentAtlas.PurchasePath(PaladinConstellations.ArtBranch(art), PaladinConstellations.ArtNodeOf(art)).Length;
 
         internal bool UnlockPaladinStar(PaladinArt art) =>
             ChangePaladinAtlas(atlas => atlas.BuyPath(PaladinConstellations.ArtBranch(art), PaladinConstellations.StarterNode));
@@ -46,6 +46,7 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             var caster = player.Myself;
+            if (damage > 0 && IsCombatNpc(target)) GainConviction(caster, inCombat: true);
             if (skill.SkillName == "Shield Bash" && HasPaladinShield && PaladinStarReady(PaladinArt.Rampart)
                 && Ward(caster, Math.Min(Pct(player.CurrentMaxHP, 3), damage / 2), 5f, spellName: PaladinStarName(PaladinArt.Rampart)))
                 abilityCooldown[PaladinStarKey(PaladinArt.Rampart)] = Time.time + 12f;
@@ -57,6 +58,8 @@ namespace AscendantRealms
 
         private void ObservePaladinStarterHeal(ResolveFrame frame, Character recipient, int restored)
         {
+            if (restored > 0 && frame.IsPlayerCast && frame.UsesMana && !frame.Spell.WornEffect
+                && Friendly(recipient, frame.Caster)) GainConviction(frame.Caster, GameData.InCombat);
             if (restored > 0 && frame.IsPlayerCast && frame.UsesMana)
                 SpendPaladinSeal(frame.Caster, recipient, healing: true);
             if (restored <= 0 || !frame.IsPlayerCast || !frame.UsesMana || frame.Spell.SpellName != "Minor Healing"

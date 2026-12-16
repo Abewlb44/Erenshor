@@ -63,17 +63,24 @@ namespace AscendantRealms
 
         private MasteryCadence GetMasteryCadence(string key, Stats player)
         {
+            if (PaladinNativeSkillFromKey(key) is Skill skill)
+                return new MasteryCadence(Mathf.Clamp(skill.Cooldown * player.seCDR / 60f, 3f, 90f));
             if (DecodePaladin(key, "paladin_", out var art))
             {
                 int rank = PaladinRank(art);
                 int events = art switch
                 {
                     PaladinArt.Consecration => ConsecrationPulses(rank),
+                    PaladinArt.CircleOfStone or PaladinArt.RestoringVow => PaladinRolePulseCount(art, PaladinTier(rank)),
+                    PaladinArt.EverlastingLight => 3,
                     PaladinArt.SealOfDawn or PaladinArt.HallowedChalice => PaladinSealCharges(rank),
+                    PaladinArt.KeepTheCandle when rank >= 4 && candleConvictionSpent >= 2 => 2,
+                    PaladinArt.GuardiansResolve or PaladinArt.RadiantArsenal when capstoneStance.Art == art
+                        => capstoneStance.Charges + 1,
                     _ => 1
                 };
                 return new MasteryCadence(PaladinCastTime(art, player) + Mathf.Max(.5f, PaladinRecharge(art, player)),
-                    events, frontLoaded: art == PaladinArt.Consecration);
+                    events, frontLoaded: true);
             }
             if (TryKeystoneMasteryKey(key, out int branch, out int node))
             {

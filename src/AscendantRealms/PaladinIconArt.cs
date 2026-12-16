@@ -9,6 +9,26 @@ namespace AscendantRealms
         private Texture2D paladinIconSheet;
         private readonly Sprite[] paladinExpansionIcons = new Sprite[16];
         private Texture2D paladinExpansionSheet;
+        private readonly Sprite[] paladinKeystoneIcons = new Sprite[PaladinArts.Length];
+        private Texture2D paladinKeystoneSheet;
+
+        private Sprite PaladinKeystoneIcon(PaladinArt art)
+        {
+            int index = (int)art;
+            if (paladinKeystoneIcons[index] != null) return paladinKeystoneIcons[index];
+            if (paladinKeystoneSheet == null)
+                paladinKeystoneSheet = LoadPaladinIconSheet("AscendantRealms.PaladinKeystoneIcons.png");
+            if (paladinKeystoneSheet == null) return null;
+
+            const int columns = 5, rows = 8, gutter = 3;
+            int cell = paladinKeystoneSheet.width / columns;
+            var tile = new Rect(index % columns * cell + gutter, (rows - 1 - index / columns) * cell + gutter,
+                cell - gutter * 2, cell - gutter * 2);
+            var icon = Sprite.Create(paladinKeystoneSheet, tile, new Vector2(.5f, .5f), 100f, 0, SpriteMeshType.FullRect);
+            icon.name = PaladinArtName(art);
+            icon.hideFlags = HideFlags.HideAndDontSave;
+            return paladinKeystoneIcons[index] = icon;
+        }
 
         private Sprite PaladinExpansionIcon(PaladinArt art)
         {
@@ -84,8 +104,11 @@ namespace AscendantRealms
                 if (icon != null) Object.Destroy(icon);
             foreach (var icon in paladinExpansionIcons)
                 if (icon != null) Object.Destroy(icon);
+            foreach (var icon in paladinKeystoneIcons)
+                if (icon != null) Object.Destroy(icon);
             if (paladinIconSheet != null) Object.Destroy(paladinIconSheet);
             if (paladinExpansionSheet != null) Object.Destroy(paladinExpansionSheet);
+            if (paladinKeystoneSheet != null) Object.Destroy(paladinKeystoneSheet);
         }
     }
 }

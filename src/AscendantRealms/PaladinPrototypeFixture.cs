@@ -151,8 +151,9 @@ namespace AscendantRealms
             bool wellTravelReady = wellTravelProbe && Environment.GetEnvironmentVariable("AR_WELL_READY") == "1";
             bool masteryBreakdown = Environment.GetEnvironmentVariable("AR_MASTERY_BREAKDOWN") == "1";
             bool azynthiRegression = Environment.GetEnvironmentVariable("AR_REGRESSION_AZYNTHI") == "1";
+            bool convictionParity = Environment.GetEnvironmentVariable("AR_CONVICTION_PARITY") == "1";
             typeof(CharSelectManager).GetMethod("SelectSlot", methods).Invoke(select, new object[] { 3 });
-            if (liveScrollLoot || liveBonusScrolls || canopyHealing || liveManaComparison || spellCriticalAffixes || liveRegen || wellTravelProbe || lowLevelMana || stagedManaBalance || masteryBreakdown || azynthiRegression)
+            if (convictionParity || liveScrollLoot || liveBonusScrolls || canopyHealing || liveManaComparison || spellCriticalAffixes || liveRegen || wellTravelProbe || lowLevelMana || stagedManaBalance || masteryBreakdown || azynthiRegression)
             {
                 var testSlot = GameData.SaveSlots[3];
                 string scene = liveScrollLoot || liveRegen || lowLevelMana || stagedManaBalance || wellTravelProbe || masteryBreakdown ? "FernallaField" : "Azynthi";
@@ -170,6 +171,17 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             RequirePaladinTest(player != null && player.MyName == "test" && WorldrootGameplay.IsDruid(player) && player.Level == 35,
                 "Loaded the copied level-35 test Druid in muted ErenTest");
+            if (Environment.GetEnvironmentVariable("AR_ATLAS_MINOR_PREVIEW") == "1")
+            {
+                AscendantRealmsPlugin.OpenInventoryWorkspace(-1);
+                var panel = AccessTools.Field(typeof(AscendantRealmsPlugin), "activeAtlas").GetValue(null);
+                AccessTools.DeclaredMethod(typeof(AscendantRealmsPlugin), "SelectBranch").Invoke(panel, new object[] { 1 });
+                AccessTools.DeclaredMethod(typeof(AscendantRealmsPlugin), "SelectNode").Invoke(panel, new object[] { 0 });
+                yield return new WaitForSecondsRealtime(1.2f);
+                yield return new WaitForEndOfFrame();
+                SavePaladinAtlasFrame("druid-minor-node-preview.png");
+                yield break;
+            }
             if (masteryBreakdown)
             {
                 VerifyMasteryRebirthBreakdown(player);
@@ -455,6 +467,37 @@ namespace AscendantRealms
 
             var druidAtlas = worldroot.CurrentAtlas;
             druidAtlas.Reset();
+
+            if (convictionParity)
+            {
+                var bolt = SpellConstellations.CatalogForClass(player.CharacterClass).First(spell => spell.SpellName == "Magic Bolt");
+                var route = SpellConstellations.For(bolt);
+                string key = SpellKey(bolt);
+                RequirePaladinTest(druidAtlas.RestoreNode(route.Branch, 0) && druidAtlas.RestoreNode(route.Branch, route.Node),
+                    "Allocated the Druid’s actual Magic Bolt tier node");
+                foreach (int rank in new[] { 0, 10 })
+                {
+                    for (int attempt = 0; attempt < 8; attempt++)
+                    {
+                        Prepare(key, rank);
+                        nextOffensiveTier = 0f;
+                        var vessel = UnityEngine.Object.Instantiate(GameData.EffectDB.ParticleFXVessel).GetComponent<SpellVessel>();
+                        vessel.CreateSpellChargeEffect(bolt, foe.transform, foe.MyStats, caster.MySpells, 60f, false, false, 1f);
+                        AccessTools.Field(typeof(SpellVessel), "UseMana").SetValue(vessel, true);
+                        int beforeMana = player.CurrentMana;
+                        try { AccessTools.DeclaredMethod(typeof(SpellVessel), "ResolveSpell").Invoke(vessel, null); }
+                        finally { UnityEngine.Object.Destroy(vessel.gameObject); }
+                        int mana = beforeMana - player.CurrentMana;
+                        yield return new WaitForSecondsRealtime(1.7f);
+                        int damage = foe.MyStats.CurrentMaxHP - foe.MyStats.CurrentHP;
+                        if (damage == 0 && attempt < 7) continue;
+                        RequirePaladinTest(damage > 0 && HasSpellTierNode(bolt), $"Druid Magic Bolt +{rank} landed with the correct tier node");
+                        PaladinLog($"MEASURE Druid | Magic Bolt | rank {rank} | damage {damage} | mana {mana}");
+                        break;
+                    }
+                }
+                druidAtlas.Reset();
+            }
 
             if (Environment.GetEnvironmentVariable("AR_XP_CADENCE_LIVE") == "1")
             {
@@ -1299,7 +1342,8 @@ namespace AscendantRealms
             }
 
             var observations = new Dictionary<(string Spell, int Rank), int>();
-            int[] druidRanks = tierTen ? new[] { 10 } : Environment.GetEnvironmentVariable("AR_PALADIN_REPEAT_DRUID") == "0" ? Array.Empty<int>() : new[] { 0, 10 };
+            int[] druidRanks = convictionParity ? new[] { 0, 10 } : tierTen ? new[] { 10 }
+                : Environment.GetEnvironmentVariable("AR_PALADIN_REPEAT_DRUID") == "0" ? Array.Empty<int>() : new[] { 0, 10 };
             foreach (int rank in druidRanks)
             {
                 foreach (var path in new[] { (13, 18), (8, 19) })
@@ -1308,25 +1352,36 @@ namespace AscendantRealms
                     string name = GrandAtlas.Name(path.Item1, path.Item2);
                     int mana = EffectiveKeystoneMana(path.Item1, path.Item2, rank, player.Level, player);
                     int damage = 0;
-                    for (int attempt = 0; attempt < 4 && damage == 0; attempt++)
+                    int sampleGoal = convictionParity ? 3 : 1;
+                    var samples = new List<int>(sampleGoal);
+                    long MeterDamage() => Meter.Rows(false).Where(row => row.Name == name).Sum(row => row.Total);
+                    if (convictionParity) Meter.ResetBetweenFights = false;
+                    for (int attempt = 0; attempt < sampleGoal + 5 && samples.Count < sampleGoal; attempt++)
                     {
                         Prepare(key, rank);
+                        if (convictionParity) ResetDruidEffects();
                         if (tierTen && !OwnAbility(path.Item1, path.Item2))
                         {
                             var current = worldroot.CurrentAtlas;
                             current.RestoreNode(path.Item1, 0);
                             current.RestoreNode(path.Item1, path.Item2);
                         }
+                        long before = convictionParity ? MeterDamage() : 0L;
                         RequirePaladinTest(CastAbility(path.Item1, path.Item2),
                             $"Druid {name} rank {rank} cast ({Status}, alive {caster.Alive}, usable {Available}, owns {OwnAbility(path.Item1, path.Item2)})");
                         yield return new WaitForSecondsRealtime(path.Item1 == 13 ? 7.8f : 1.8f);
-                        damage = foe.MyStats.CurrentMaxHP - foe.MyStats.CurrentHP;
+                        damage = convictionParity ? (int)(MeterDamage() - before) : foe.MyStats.CurrentMaxHP - foe.MyStats.CurrentHP;
+                        if (damage > 0) samples.Add(damage);
                         if (damage == 0) PaladinLog($"{name} produced zero damage on attempt {attempt+1}, released {abilityCooldown.ContainsKey(key)}, status {Status}, player alive {caster.Alive}, usable {CanCastKeystone(player)}, owns {OwnAbility(path.Item1,path.Item2)}");
                     }
-                    RequirePaladinTest(damage > 0, $"Druid {name} rank {rank} landed");
-                    PaladinLog($"MEASURE Druid | {name} | rank {rank} | damage {damage} | mana {mana} | recharge {EffectiveKeystoneRecharge(path.Item1, path.Item2, rank):0.##}");
+                    RequirePaladinTest(samples.Count == sampleGoal, $"Druid {name} rank {rank} landed {sampleGoal} measured casts");
+                    samples.Sort();
+                    damage = samples[samples.Count / 2];
+                    string sampleRange = convictionParity ? $" | samples {string.Join(", ", samples)}" : "";
+                    PaladinLog($"MEASURE Druid | {name} | rank {rank} | damage {damage} | mana {mana} | recharge {EffectiveKeystoneRecharge(path.Item1, path.Item2, rank):0.##}{sampleRange}");
                     observations[(name, rank)] = damage;
                 }
+                if (convictionParity) continue;
                 Prepare(AbilityKey(6, 19), rank);
                 control.CurrentTarget = null;
                 RequirePaladinTest(CastAbility(6, 19), $"Druid Ancient Shell rank {rank} cast ({Status}, alive {caster.Alive}, {player.CurrentMana} mana)");
@@ -1346,6 +1401,15 @@ namespace AscendantRealms
 
             if (tierTen)
             {
+                if (convictionParity)
+                {
+                    AscendantRealmsPlugin.OpenInventoryWorkspace(-1);
+                    var panel = AccessTools.Field(typeof(AscendantRealmsPlugin), "activeAtlas").GetValue(null);
+                    AccessTools.DeclaredMethod(typeof(AscendantRealmsPlugin), "SelectBranch").Invoke(panel, new object[] { 8 });
+                    AccessTools.DeclaredMethod(typeof(AscendantRealmsPlugin), "SelectNode").Invoke(panel, new object[] { 19 });
+                    yield return new WaitForEndOfFrame();
+                    SavePaladinAtlasFrame("druid-tier10-description.png");
+                }
                 foreach (var npc in mutedEnemies) if (npc != null) npc.enabled = true;
                 caster.transform.position = startPos;
                 caster.transform.rotation = startRot;

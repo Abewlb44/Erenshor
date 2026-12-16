@@ -1,9 +1,24 @@
 using System.Collections.Generic;
+using System.Linq;
 using AscendantRealms;
 using UnityEngine;
 
 public partial class AscendantRealmsPlugin
 {
+    private void DrawKeystoneRankTabs()
+    {
+        int preview = theme.Tabs(new Rect(19, 122, 317, 24), rankPreview, AtlasRankPreview.RankLabels, gap: 1);
+        if (preview != rankPreview) nodeScroll = Vector2.zero;
+        rankPreview = preview;
+    }
+
+    private static IEnumerable<AtlasTextSection> KeystoneDescriptionSections(IEnumerable<AtlasTextSection> effects,
+        Spell spell, Stats player)
+    {
+        var sections = effects.ToArray();
+        return sections.Take(1).Concat(FusionGameplay.KeystoneMasteryPanels(spell, player)).Concat(sections.Skip(1));
+    }
+
     private void DrawTextSections(Rect area, ref Vector2 scroll, IEnumerable<AtlasTextSection> sections)
     {
         float width = area.width - 22;

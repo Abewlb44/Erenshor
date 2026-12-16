@@ -49,7 +49,7 @@ namespace AscendantRealms
                     {
                         table.ActualDrops = sources.Concat(progression).ToList();
                         table.ActualDropsQual = Enumerable.Repeat(1, table.ActualDrops.Count).ToList();
-                        DungeonLoot.ReplaceRolledGear(table, tier);
+                        DungeonLoot.PreviewRolledGearCatalog(table, tier);
                         if (table.ActualDrops.Count != sources.Length + progression.Length
                             || table.ActualDropsQual.Count != table.ActualDrops.Count
                             || !table.ActualDrops.Skip(sources.Length).SequenceEqual(progression))

@@ -466,11 +466,10 @@ namespace AscendantRealms
                     return;
                 }
                 if (DungeonLoot.IsProc(__0))
-                {
                     __1 = Math.Min(__1, __0.TargetHealing);
-                    __2 = false;
-                    return;
-                }
+                __1 = DungeonItemSpells.TryGet(__0, out var itemEffect)
+                    ? DungeonItemSpells.Amount(__0, __1, itemEffect.Tier, __4.MyStats)
+                    : FusionGameplay.ScaleItemSpellAmount(__0, __4.MyStats, __1);
                 __1 = ScaleSpellHealing(__1, FusionGameplay.DirectHealingMasteryBonus(__4.MyStats, __0),
                     __4.MyStats, FusionGameplay.SpellPower(__0, __4.MyStats));
                 if (!__0.Lifetap && __0.Type == Spell.SpellType.Heal && !__2)
@@ -489,6 +488,7 @@ namespace AscendantRealms
             if (amount > 0 && effect.Effect != null && !effect.Effect.WornEffect && effect.Owner != null)
             {
                 var (healingPercent, extra) = FusionGameplay.RankedHealingTick(effect, effect.Owner.MyStats);
+                amount = FusionGameplay.EquipmentHealingTick(effect, effect.Owner.MyStats, amount);
                 int scaled = ScaleSpellHealing(amount, FusionGameplay.PeriodicMasteryBonus(effect, effect.Owner.MyStats) + extra,
                     effect.Owner.MyStats, healingPercent);
                 if (!effect.Effect.Lifetap)

@@ -67,10 +67,10 @@ namespace AscendantRealms
                 secondary.Quantity = 1;
                 inventory.UpdatePlayerInventory();
                 target.MyStats.CurrentHP = enemyHp - 100;
-                AfterPaladinSkill(bash, target, true, enemyHp);
+                AfterPaladinSkill(bash, target, true, new PaladinSkillState(enemyHp, null, false));
                 RequirePaladinTest(barriers.TryGetValue(owner, out var ward) && ward.Amount == StrengthenBuff(Math.Min(Pct(player.CurrentMaxHP, 3), 50)),
                     $"A landed Shield Bash granted a capped {ward.Amount} HP ward");
-                AfterPaladinSkill(bash, target, true, enemyHp);
+                AfterPaladinSkill(bash, target, true, new PaladinSkillState(enemyHp, null, false));
                 RequirePaladinTest(barriers[owner].Expires == ward.Expires && !PaladinStarReady(PaladinArt.Rampart), "Repeat Bash respected its 12-second cooldown");
 
                 primary.MyItem = sword;
@@ -80,11 +80,11 @@ namespace AscendantRealms
                 target.MyNPC.CurrentAggroTarget = owner;
                 int before = target.MyStats.CurrentHP;
                 for (int attempt = 0; attempt < 8 && target.MyStats.CurrentHP == before; attempt++)
-                    AfterPaladinSkill(smite, target, true, before + 1600);
+                    AfterPaladinSkill(smite, target, true, new PaladinSkillState(before + 1600, null, false));
                 RequirePaladinTest(target.MyStats.CurrentHP < before && !PaladinStarReady(PaladinArt.Verdict),
                     $"A two-handed Celestial Smite landed a separate {before - target.MyStats.CurrentHP} Magic damage follow-up");
                 int after = target.MyStats.CurrentHP;
-                AfterPaladinSkill(smite, target, true, after + 1600);
+                AfterPaladinSkill(smite, target, true, new PaladinSkillState(after + 1600, null, false));
                 RequirePaladinTest(target.MyStats.CurrentHP == after, "Repeat Smite respected its 8-second cooldown");
 
                 var moon = Resources.FindObjectsOfTypeAll<Spell>().First(spell => spell.SpellName == "Moon Bolt");

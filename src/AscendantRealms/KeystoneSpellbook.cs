@@ -331,21 +331,22 @@ namespace AscendantRealms
             if (againstTarget && offensive && role != Ability.Summon && companion != CompanionStyle.Alpha
                 && spell.MyDamageType == GameData.DamageType.Physical)
                 element += " · before armor rolls";
-            spell.SpellDesc = string.Join("\n", new[]
-            {
-                headline + element,
+            spell.SpellDesc = KeystoneHoverText(spell, player, headline + element,
                 IsRebirthRescue(branch, node) ? $"Automatic · {recharge:0}s recharge" + locked
-                    : $"{spell.ManaCost} mana · {castTime} · {recharge:0}s recharge" + range + locked
-            }.Concat(MasteryHoverLines(spell, player)).Concat(againstTarget ? new[] { LastSpellResult(spell) }
-                : Array.Empty<string>()).Where(line => line.Length > 0));
+                    : $"{spell.ManaCost} mana · {castTime} · {recharge:0}s recharge" + range + locked, againstTarget);
         }
+
+        private string KeystoneHoverText(Spell spell, Stats player, string headline, string timing, bool showLastResult) =>
+            string.Join("\n", new[] { headline, timing }.Concat(MasteryHoverLines(spell, player))
+                .Concat(showLastResult ? new[] { LastSpellResult(spell) } : Array.Empty<string>())
+                .Where(line => !string.IsNullOrEmpty(line)));
 
         private static void RefreshKeystoneTooltip(Spell ___AssignedSpell)
         {
             ResetSpellHover();
             if (active != null && ___AssignedSpell != null && PaladinPrototypeActive
                 && DecodePaladin(___AssignedSpell.Id, PaladinSpellPrefix, out var art))
-                active.UpdatePaladinCard(___AssignedSpell, art, GameData.PlayerStats);
+                active.UpdatePaladinCard(___AssignedSpell, art, GameData.PlayerStats, showLastResult: true);
             if (active != null && ___AssignedSpell != null && Decode(___AssignedSpell.Id, KeystonePrefix, out int branch, out int node))
                 active.UpdateKeystoneCard(___AssignedSpell, branch, node, GameData.PlayerStats?.Level ?? GrandAtlas.MaxEarnedLevel);
         }

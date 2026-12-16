@@ -7,7 +7,7 @@ namespace AscendantRealms
     internal sealed partial class FusionGameplay
     {
         private const float EclipseRadius = 5f;
-        private const int EclipseThreshold = 8;
+        private const int EclipseThreshold = 30;
         private const int EclipseAbsorbPercent = 35;
         private const int EclipseCounterMultiplier = 15;
         private const int EclipseBaseCounterCap = 1650;
@@ -26,7 +26,7 @@ namespace AscendantRealms
         private int veilSpeed, veilGuard, veilDodge;
         private int periodicHitDepth;
         private bool periodicKeystoneHit;
-        private (Vector3 Center, float End, float Duration, int CounterCap, int Rank, KeystoneAreaEffect Visual) eclipse;
+        private (Vector3 Center, float End, float Duration, int CounterCap, int Rank, int Threshold, long IncomingDamage, KeystoneAreaEffect Visual) eclipse;
 
         private static bool IsVeil(int branch, int node) => (branch, node) == (7, 18);
         private static bool IsTotalEclipse(int branch, int node) => (branch, node) == (EclipseBranch, EclipseNode);
@@ -57,8 +57,8 @@ namespace AscendantRealms
                     + $" The first hostile direct hit that would remove at least {VeilPhaseThreshold}% of maximum HP is reduced by {VeilPhaseAbsorb}%, up to {VeilPhaseHealthCap}% of maximum HP prevented."
                     + $" With Spirit Return active, this rises to {SpiritPhaseAbsorb}% of the hit, up to {SpiritPhaseHealthCap}% of maximum HP."
                     + $" Each direct enemy hit on the buffed ally grants mastery XP. Each earned mastery level adds 1 base AC for the duration. Current bonus: +{VeilArmorPreview()} AC.";
-            return $"Place a fixed {EclipseRadius:0}m field at the selected ally's position for {EclipseDuration(rank)}s. The first hostile direct hit that would remove at least {EclipseThreshold}% of an ally's maximum health inside triggers the field."
-                + $" It absorbs {EclipseAbsorbPercent}% of that hit after other protection. The field counters for {EclipseCounterMultiplier} times the triggering hit, up to {counterCap:N0} total Void damage."
+            return $"Place a fixed {EclipseRadius:0}m field at the selected ally's position for {EclipseDuration(rank)}s. It absorbs {EclipseAbsorbPercent}% of each hostile direct hit on allies inside, after other wards."
+                + $" When those hits total {EclipseThreshold}% of your maximum HP before Eclipse absorbs damage, the field ends and counters for {EclipseCounterMultiplier} times their combined damage, up to {counterCap:N0} total Void damage."
                 + " The counter is divided evenly among engaged enemies within the field, including the attacker if they are inside.";
         }
 
@@ -119,7 +119,8 @@ namespace AscendantRealms
             int duration = EclipseDuration(rank);
             var visual = KeystoneAreaEffect.Spawn(center, EclipseRadius, duration,
                 KeystoneAreaEffect.Form.Eclipse, KeystoneVisuals.ColorFor("Comet"), pulse: false);
-            eclipse = (center, Time.time + duration, duration, EclipseCounterCap(rank), rank, visual);
+            int threshold = (int)(((long)player.CurrentMaxHP * EclipseThreshold + 99) / 100);
+            eclipse = (center, Time.time + duration, duration, EclipseCounterCap(rank), rank, threshold, 0, visual);
             GrantDefensiveMasteryWard(ally, AbilityKey(EclipseBranch, EclipseNode), duration);
         }
 
@@ -136,11 +137,15 @@ namespace AscendantRealms
         {
             var caster = player.Myself;
             if (!InEclipse(recipient) || recipient.Invulnerable || !Friendly(recipient, caster)
-                || damage < Pct(recipient.MyStats.CurrentMaxHP, EclipseThreshold) || !CanOpenAgainst(enemy, caster))
+                || damage <= 0 || !CanOpenAgainst(enemy, caster))
                 return damage;
 
             int absorbed = Pct(damage, EclipseAbsorbPercent);
-            int counter = Scale((int)System.Math.Min((long)damage * EclipseCounterMultiplier, eclipse.CounterCap),
+            eclipse.IncomingDamage += damage;
+            ReportSpellResult("Total Eclipse", $"intercepts {absorbed} damage for {recipient.MyStats.MyName}.");
+            if (eclipse.IncomingDamage < eclipse.Threshold) return damage - absorbed;
+
+            int counter = Scale((int)System.Math.Min(eclipse.IncomingDamage * EclipseCounterMultiplier, eclipse.CounterCap),
                 WorldrootGameplay.SpellSchoolDamage(player, AtlasStat.VoidDamage));
             var center = eclipse.Center;
             int rank = eclipse.Rank;
@@ -162,7 +167,6 @@ namespace AscendantRealms
                     Hit(caster, targets[i], share + (i < remainder ? 1 : 0), canOpen: targets[i] == enemy,
                         type: GameData.DamageType.Void, spellName: "Total Eclipse counter", masteryScaled: false);
             }, origin: (EclipseBranch, EclipseNode, rank));
-            if (absorbed > 0) ReportSpellResult("Total Eclipse", $"intercepts {absorbed} damage for {recipient.MyStats.MyName}.");
             return damage - absorbed;
         }
     }

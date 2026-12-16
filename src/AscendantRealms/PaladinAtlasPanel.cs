@@ -6,6 +6,10 @@ using UnityEngine;
 
 public partial class AscendantRealmsPlugin
 {
+    private bool showPaladinSkills;
+    private Skill selectedPaladinSkill;
+    private Vector2 paladinSkillListScroll, paladinSkillDetailScroll;
+
     private void DrawPaladinPrototype()
     {
         if (GUI.Button(new Rect(22, 66, 138, 25), "All constellations")) SelectBranch(-1);
@@ -19,10 +23,64 @@ public partial class AscendantRealmsPlugin
             }))
             atlas = worldroot.CurrentAtlas;
 
-        Text(new Rect(405, 69, 300, 23), "Scroll to zoom · Right-drag to pan", detail, AtlasBoardSkin.Muted);
-        Text(new Rect(758, 66, 423, 25), worldroot.StorageStatus ?? status, centered, AtlasBoardSkin.Gold);
+        if (GUI.Button(new Rect(405, 66, 112, 25), "Spell tiers", showSpellCatalog ? theme.ActiveTab : theme.Tab))
+            OpenSpellCatalog();
+        if (GUI.Button(new Rect(527, 66, 121, 25), "Combat skills", showPaladinSkills ? theme.ActiveTab : theme.Tab))
+        {
+            showSpellCatalog = false;
+            showPaladinSkills = true;
+        }
+        Text(new Rect(665, 67, 133, 24), $"Conviction {fusion.ConvictionStacks}/{FusionGameplay.MaxConviction}", detail, AtlasBoardSkin.Gold);
+        Text(new Rect(809, 66, 372, 25), worldroot.StorageStatus ?? status, centered, AtlasBoardSkin.Gold);
+        if (showSpellCatalog) { DrawSpellCatalog(); return; }
+        if (showPaladinSkills) { DrawPaladinCombatSkills(); return; }
         DrawMap();
         DrawSidebar();
+    }
+
+    private void DrawPaladinCombatSkills()
+    {
+        var panel = AtlasLayout.Board;
+        panel.xMax = AtlasLayout.Sidebar.xMax;
+        skin.Panel(panel);
+        GUI.BeginGroup(panel);
+        try
+        {
+            PanelHeading("Combat skills", panel.width);
+            if (GUI.Button(new Rect(panel.width - 141, 11, 124, 26), "Back to map", theme.Tab))
+                showPaladinSkills = false;
+            var skills = FusionGameplay.KnownPaladinSkills(GameData.PlayerStats);
+            if (skills.Length == 0)
+            {
+                Text(new Rect(20, 54, 390, 24), "Learn a combat skill to track its mastery here.", detail, AtlasBoardSkin.Muted);
+                return;
+            }
+            if (!skills.Contains(selectedPaladinSkill)) selectedPaladinSkill = skills[0];
+            const int rowHeight = 38;
+            const int height = 510;
+            paladinSkillListScroll = GUI.BeginScrollView(new Rect(18, 54, 354, height), paladinSkillListScroll,
+                new Rect(0, 0, 332, Mathf.Max(height - 1, skills.Length * rowHeight)));
+            try
+            {
+                for (int i = 0; i < skills.Length; i++)
+                {
+                    var skill = skills[i];
+                    float y = i * rowHeight;
+                    FusionPanel.DrawIcon(skill.SkillIcon, new Rect(5, y + 4, 27, 27));
+                    if (GUI.Button(new Rect(39, y + 2, 286, 30), skill.SkillName,
+                        skill == selectedPaladinSkill ? theme.ActiveTab : theme.Tab))
+                    {
+                        selectedPaladinSkill = skill;
+                        paladinSkillDetailScroll = Vector2.zero;
+                    }
+                }
+            }
+            finally { GUI.EndScrollView(); }
+            Text(new Rect(395, 57, panel.width - 415, 28), selectedPaladinSkill.SkillName, heading, AtlasBoardSkin.Gold);
+            DrawTextSections(new Rect(395, 93, panel.width - 415, 463),
+                ref paladinSkillDetailScroll, fusion.PaladinNativeSkillSections(selectedPaladinSkill));
+        }
+        finally { GUI.EndGroup(); }
     }
 
     private void DrawPaladinNodeArt(Vector2 point, float size, int constellation, int tier, bool owned, bool ready, bool selected, int index)
@@ -34,7 +92,7 @@ public partial class AscendantRealmsPlugin
         if (tier == 0 && !starter) return;
 
         Sprite icon;
-        if (signature && index == PaladinConstellations.ArtNode) icon = fusion.PaladinSpell(art).SpellIcon;
+        if (PaladinConstellations.TryArt(constellation, index, out var keystone)) icon = fusion.PaladinSpell(keystone).SpellIcon;
         else if (signature && (starter || index < 0))
             icon = PaladinConstellations.HasStarter(art) ? fusion.PaladinIcon((int)art) : fusion.PaladinSpell(art).SpellIcon;
         else if (tier == 2) icon = fusion.PaladinIcon(8);
@@ -48,7 +106,8 @@ public partial class AscendantRealmsPlugin
         PanelHeading(atlas.BranchName(branch), width);
         bool signature = PaladinConstellations.TryArt(branch, out var art);
         bool starter = signature && PaladinConstellations.HasStarter(art) && node == PaladinConstellations.StarterNode;
-        bool castable = signature && node == PaladinConstellations.ArtNode;
+        bool castable = PaladinConstellations.TryArt(branch, node, out var keystone);
+        if (castable) art = keystone;
         bool owned = atlas.Owned[branch, node];
         int tier = starter ? 1 : AtlasNodeArt.Tier(node);
         DrawNode(new Vector2(47, 77), AtlasNodeArt.Size(tier) * .85f, branch, tier, owned, atlas.Ready(branch, node), true, node);
@@ -64,19 +123,23 @@ public partial class AscendantRealmsPlugin
         float contentTop = 129f;
         if (castable)
         {
-            int preview = theme.Tabs(new Rect(19, 122, 317, 24), rankPreview, AtlasRankPreview.RankLabels, gap: 1);
-            if (preview != rankPreview) nodeScroll = Vector2.zero;
-            rankPreview = preview;
-            sections.AddRange(FusionGameplay.KeystoneMasteryPanels(fusion.PaladinSpell(art), GameData.PlayerStats));
+            DrawKeystoneRankTabs();
             string description = fusion.PaladinDescription(art, rankPreview, GameData.PlayerStats);
             sections.Add(new AtlasTextSection("Spell effects", AtlasTextSection.LinesOf(description)));
-            if (!PaladinConstellations.HasStarter(art))
+            if (FusionGameplay.PaladinExpansionMilestones(art).Length > 0)
                 sections.Add(new AtlasTextSection("Tier perks", FusionGameplay.PaladinExpansionMilestones(art)
                     .Select((perk, i) => $"+{2 + 2 * i} {perk}").ToArray()));
+            sections = KeystoneDescriptionSections(sections, fusion.PaladinSpell(art), GameData.PlayerStats).ToList();
             contentTop += 30;
         }
         else if (starter) sections.Add(new AtlasTextSection("Starter perk", FusionGameplay.PaladinStarDescription(art)));
-        else sections.Add(new AtlasTextSection("Node bonuses", PaladinConstellations.Rewards(branch, node).Select(reward => reward.ToString()).ToArray()));
+        else
+        {
+            sections.Add(new AtlasTextSection("Node bonuses", PaladinConstellations.Rewards(branch, node).Select(reward => reward.ToString()).ToArray()));
+            var linked = SpellConstellations.SpellsForNode(GameData.PlayerStats?.CharacterClass, branch, node)
+                .Select(spell => spell.SpellName).ToArray();
+            if (linked.Length > 0) sections.Add(new AtlasTextSection("Unlocks tier perks for", linked));
+        }
 
         float actions = height - (castable ? 127 : 68);
         DrawTextSections(new Rect(19, contentTop, 317, actions - contentTop - 14), ref nodeScroll, sections);
@@ -87,14 +150,21 @@ public partial class AscendantRealmsPlugin
             detail, AtlasBoardSkin.Muted);
         bool enabled = GUI.enabled;
         GUI.enabled = enabled && !owned && atlas.CanAffordPath(branch, pathCost);
-        if (GUI.Button(new Rect(20, actions + 13, 152, 27), pathCost > 1 ? $"Allocate path · {pathCost} pts" : "Allocate · 1 pt", theme.Action))
+        if (GUI.Button(new Rect(20, actions + 13, 152, 27), owned ? "Allocated"
+            : pathCost > 1 ? $"Allocate path · {pathCost} pts" : "Allocate · 1 pt", theme.Action))
             AllocatePaladinSelectedNode();
         GUI.enabled = enabled && atlas.CanRefund(branch, node);
         if (GUI.Button(new Rect(180, actions + 13, 152, 27), "Refund", theme.Tab))
             UpdatePaladinAtlas(a => a.Refund(branch, node));
         GUI.enabled = enabled;
 
-        if (!castable) return;
+        if (!castable)
+        {
+            if (GrandAtlas.IsSecondary(node) && SpellConstellations.SpellsForNode(GameData.PlayerStats?.CharacterClass, branch, node).Any()
+                && GUI.Button(new Rect(20, actions + 46, 312, 22), "Browse spell tiers", theme.Tab))
+                OpenSpellCatalog(new SpellDestination(branch, node));
+            return;
+        }
         GUI.enabled = enabled && owned;
         if (GUI.Button(new Rect(20, actions + 48, 150, 25), "Cast", theme.Tab))
             fusion.CastPaladinArt(art);
@@ -103,9 +173,13 @@ public partial class AscendantRealmsPlugin
         int cost = FusionLedger.CopyCost(rank);
         GUI.enabled = enabled && cost > 0 && copies >= cost;
         if (GUI.Button(new Rect(180, actions + 48, 152, 25), cost > 0 ? $"Fuse · {copies}/{cost} scrolls" : "Maximum rank", theme.Tab))
-            fusion.FusePaladinArt(art, all: false);
+        {
+            if (fusion.FusePaladinArt(art, all: false)) ResetKeystoneRankPreview();
+        }
         if (GUI.Button(new Rect(20, actions + 80, 312, 25), "Fuse all matching scrolls", theme.Tab))
-            fusion.FusePaladinArt(art, all: true);
+        {
+            if (fusion.FusePaladinArt(art, all: true)) ResetKeystoneRankPreview();
+        }
         GUI.enabled = enabled;
     }
 
@@ -122,7 +196,7 @@ public partial class AscendantRealmsPlugin
     private void SelectPaladinMapNode(FusionGameplay.PaladinArt art, bool starter)
     {
         SelectBranch(PaladinConstellations.ArtBranch(art));
-        SelectNode(starter ? PaladinConstellations.StarterNode : PaladinConstellations.ArtNode);
+        SelectNode(starter ? PaladinConstellations.StarterNode : PaladinConstellations.ArtNodeOf(art));
     }
 
     private void OpenPaladinMapGroup(int group) =>

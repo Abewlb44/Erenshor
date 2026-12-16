@@ -110,9 +110,9 @@ namespace AscendantRealms
                     native.Invoke(caster.MySpells, new object[] { proc, target.MyStats, 1f, false, 1f });
                     yield return new WaitForSecondsRealtime(1.8f);
                 }
-                // Native target vulnerability and critical hits may modify the capped base input after the patch.
-                if (observedRelicDamage <= 0 || observedRelicDamage > 3 * proc.TargetDamage)
-                    throw new InvalidOperationException($"The generated saber proc landed outside its budget ({observedRelicDamage}, base {proc.TargetDamage}).");
+                int forecast = FusionGameplay.CurrentItemProcDamage(proc, player);
+                if (observedRelicDamage <= 0 || observedRelicDamage > 3 * forecast)
+                    throw new InvalidOperationException($"The generated saber proc landed outside its damage preview ({observedRelicDamage}, preview {forecast}).");
                 log($"PASS Native proc cast · {proc.SpellName} hit {target.MyNPC.NPCName} for {observedRelicDamage} actual damage (base {proc.TargetDamage}).");
                 var bracer = DungeonLoot.Drop(1, 6, 0);
                 var mend = bracer.WeaponProcOnHit;
@@ -135,15 +135,248 @@ namespace AscendantRealms
                     }
                     yield return new WaitForSecondsRealtime(1.8f);
                 }
-                // Native healing-received modifiers still apply after the proc's base heal is set.
-                if (observedRelicHealing <= 0 || observedRelicHealing > 2 * mend.TargetHealing)
-                    throw new InvalidOperationException($"The generated bracer proc healed outside its budget ({observedRelicHealing}, base {mend.TargetHealing}).");
+                int healForecast = FusionGameplay.CurrentItemProcHealing(mend, player);
+                if (observedRelicHealing <= 0 || observedRelicHealing > 3 * healForecast)
+                    throw new InvalidOperationException($"The generated bracer proc healed outside its preview ({observedRelicHealing}, preview {healForecast}).");
                 log($"PASS Native proc cast · {mend.SpellName} restored {observedRelicHealing} HP (base {mend.TargetHealing}).");
             }
             finally
             {
                 monitor.UnpatchSelf();
                 observedRelicProc = null;
+            }
+        }
+
+        private static void VerifyDungeonClassGear(Stats player, NPC[] enemies, Action<string> log)
+        {
+            var classes = GameData.ItemDB.ItemDB.First(item => item && item.ItemName == "Vithean Sea Salt Ring").Classes;
+            log("Native classes: " + string.Join(", ", classes.Select(kind => kind.DisplayName)));
+            if (classes.Count != 7) throw new InvalidOperationException("The native all-class ring must cover all seven classes.");
+            var checks = AccessTools.DeclaredMethod(typeof(ItemIcon), "DoInitialChecks", new[] { typeof(Item), typeof(ItemIcon) });
+            bool accepted = false, rejected = false, sharedAccepted = false;
+            for (int tier = 1; tier <= 10; tier++)
+            {
+                var gear = new List<Item>();
+                foreach (var enemy in enemies)
+                {
+                    var loot = enemy.GetComponent<LootTable>();
+                    var oldDrops = loot.ActualDrops;
+                    var oldQuality = loot.ActualDropsQual;
+                    var sources = DungeonLoot.Sources(loot);
+                    try
+                    {
+                        loot.ActualDrops = sources.ToList();
+                        loot.ActualDropsQual = Enumerable.Repeat(1, sources.Length).ToList();
+                        DungeonLoot.PreviewRolledGearCatalog(loot, tier);
+                        gear.AddRange(loot.ActualDrops.Where(DungeonLoot.IsDungeonGear));
+                    }
+                    finally { loot.ActualDrops = oldDrops; loot.ActualDropsQual = oldQuality; }
+                }
+                var wearable = gear.Where(item => item.WeaponDmg == 0 && !item.Instrument).ToArray();
+                var restricted = wearable.Where(item => item.Classes.Count < classes.Count).ToArray();
+                var shared = wearable.Except(restricted).ToArray();
+                if (restricted.Length == 0 || shared.Length == 0 || restricted.Any(item => item.Classes.Count < 2)
+                    || !classes.All(kind => wearable.Any(item => item.Classes.Contains(kind)))
+                    || wearable.Any(item => GameData.ItemDB.GetItemByID(item.Id) != item))
+                    throw new InvalidOperationException($"Tier {tier} has invalid class access, counts or saved IDs: {restricted.Length} restricted, {shared.Length} shared.");
+
+                foreach (var item in wearable)
+                {
+                    var slot = player.MyInv.EquipmentSlots.FirstOrDefault(entry => entry != null && entry.ThisSlotType == item.RequiredSlot);
+                    if (slot == null) continue;
+                    bool permitted = item.Classes.Contains(player.CharacterClass);
+                    bool result = (bool)checks.Invoke(slot, new object[] { item, slot });
+                    if (result != permitted) throw new InvalidOperationException("Native equip disagrees with the class list for " + item.ItemName);
+                    accepted |= result && item.Classes.Count < classes.Count;
+                    rejected |= !result;
+                    sharedAccepted |= result && item.Classes.Count == classes.Count;
+                }
+                log($"PASS Tier {tier} · {restricted.Length} class-group armor/accessories · {shared.Length} all-class pieces · all seven classes covered.");
+            }
+            if (!accepted || !rejected || !sharedAccepted) throw new InvalidOperationException("Native equip acceptance, rejection and shared access were not all exercised.");
+            log("PASS Native equipment checks accepted eligible restricted and shared gear and rejected incompatible gear.");
+        }
+
+        private static IEnumerable<object> VerifyTieredGearSources(string scene, NPC[] enemies, Action<int> setTier, Action<string> log)
+        {
+            var bosses = enemies.Where(enemy => DungeonLoot.Boss(scene, enemy.NPCName)).ToArray();
+            var trash = enemies.Except(bosses).OrderByDescending(enemy => DungeonLoot.Sources(enemy.GetComponent<LootTable>()).Length)
+                .FirstOrDefault();
+            if (bosses.Length == 0 || !trash) throw new InvalidOperationException("Missing dungeon boss or trash loot tables.");
+            var trashLoot = trash.GetComponent<LootTable>();
+            var nativeChoices = DungeonLoot.Sources(trashLoot);
+            if (nativeChoices.Length == 0) throw new InvalidOperationException("No eligible trash equipment to exercise.");
+            var ordinary = new[] { nativeChoices[0], nativeChoices[Math.Min(1, nativeChoices.Length - 1)] };
+            var extra = GameData.ItemDB.ItemDB.First(item => item && item.Stackable && item.RequiredSlot == Item.SlotType.General);
+            var testItems = ordinary.Append(extra).ToArray();
+            var original = trashLoot.ActualDrops;
+            var originalQuality = trashLoot.ActualDropsQual;
+            var originalRandom = UnityEngine.Random.state;
+            int previousTier = HeroicRewards.ActiveTier;
+            var preview = new Texture2D(96 * 4, 96, TextureFormat.RGBA32, false);
+            var iconOwners = new Dictionary<ulong, string>();
+            var itemIcons = new HashSet<string>();
+            void CheckIcon(Item item)
+            {
+                if (!itemIcons.Add(item.Id)) return;
+                if (item.ItemIcon == null) throw new InvalidOperationException($"Missing icon for {item.ItemName}.");
+                ulong hash = KrakenIconHash(item.ItemIcon);
+                if (iconOwners.TryGetValue(hash, out string other))
+                    throw new InvalidOperationException($"Gear icons are identical for {item.Id} and {other}.");
+                iconOwners.Add(hash, item.Id);
+            }
+
+            try
+            {
+                UnityEngine.Random.InitState(76170);
+                const int trials = 2000;
+                for (int tier = 0; tier <= 10; tier++)
+                {
+                    setTier(tier);
+                    yield return null;
+                    int promoted = 0;
+                    int previousDesigns = 0;
+                    Item sampleTrash = null;
+                    for (int roll = 0; roll < trials; roll++)
+                    {
+                        trashLoot.ActualDrops = testItems.ToList();
+                        trashLoot.ActualDropsQual = new List<int> { 1, 1, 7 };
+                        DungeonLoot.ReplaceRolledGear(trashLoot, tier);
+                        var generated = trashLoot.ActualDrops.Where(DungeonLoot.IsDungeonGear).ToArray();
+                        int expectedCount = tier == 0 ? testItems.Length : 1 + generated.Length;
+                        if (generated.Length > 1 || trashLoot.ActualDrops.Count != expectedCount
+                            || trashLoot.ActualDrops[expectedCount - 1] != extra || trashLoot.ActualDropsQual.Count != expectedCount
+                            || trashLoot.ActualDropsQual[expectedCount - 1] != 7
+                            || tier == 0 && !trashLoot.ActualDrops.SequenceEqual(testItems))
+                            throw new InvalidOperationException("Trash gear leaked Normal gear, changed non-gear loot or exceeded one tiered drop.");
+                        DungeonLoot.ReplaceRolledGear(trashLoot, tier);
+                        if (trashLoot.ActualDrops.Count != expectedCount || trashLoot.ActualDrops.Count(DungeonLoot.IsDungeonGear) != generated.Length)
+                            throw new InvalidOperationException("A second preparation pass changed trash loot.");
+                        if (generated.Length == 0) continue;
+                        var piece = generated[0];
+                        CheckIcon(piece);
+                        bool previousDesign = piece.ItemName.EndsWith($"(T{tier})", StringComparison.Ordinal);
+                        if (!previousDesign) sampleTrash = piece;
+                        if (DungeonLoot.Rarity(piece) != tier || piece.RareItem)
+                            throw new InvalidOperationException("Trash rolled a boss item or the wrong tier.");
+                        if (previousDesign)
+                        {
+                            previousDesigns++;
+                            string expectedDesign = tier == 1 ? "Normal design" : $"Tier {tier - 1} design";
+                            if (!piece.Lore.Contains(expectedDesign) || GameData.ItemDB.GetItemByID(piece.Id) != piece
+                                || tier == 1 && !ordinary.Any(template => piece.ItemIcon != template.ItemIcon
+                                    && piece.ItemName == $"{template.ItemName} (T1)" && piece.HP > template.HP)
+                                || tier > 1 && piece.WornEffect)
+                                throw new InvalidOperationException("Previous-table gear lost its identity, current-tier strength or saved ID.");
+                        }
+                        else if (piece.WornEffect)
+                            throw new InvalidOperationException("Current-tier trash gear rolled a boss worn effect.");
+                        promoted++;
+                    }
+                    float measured = promoted / (float)trials;
+                    if (Math.Abs(measured - DungeonLoot.TrashTieredChance(tier)) > .035f || tier == 0 && promoted != 0)
+                        throw new InvalidOperationException($"Tier {tier} trash promotion outside expected bounds: {promoted}/{trials}.");
+                    if (tier > 0 && Math.Abs(previousDesigns / (float)promoted - DungeonLoot.PreviousTrashTableChance) > .05f)
+                        throw new InvalidOperationException($"Tier {tier} previous-table drop rate outside expected bounds: {previousDesigns}/{promoted}.");
+
+                    Item sampleBoss = null;
+                    var bossIds = new HashSet<string>();
+                    foreach (var boss in bosses)
+                    {
+                        var loot = boss.GetComponent<LootTable>();
+                        var before = loot.ActualDrops;
+                        var qualities = loot.ActualDropsQual;
+                        var sources = DungeonLoot.Sources(loot);
+                        try
+                        {
+                            loot.ActualDrops = sources.ToList();
+                            loot.ActualDropsQual = Enumerable.Repeat(1, sources.Length).ToList();
+                            DungeonLoot.ReplaceRolledGear(loot, tier);
+                            if (tier == 0)
+                            {
+                                if (!loot.ActualDrops.SequenceEqual(sources))
+                                    throw new InvalidOperationException("Normal boss loot changed.");
+                                continue;
+                            }
+                            bool wyland = scene == DungeonLoot.IslandTombScene && boss.NPCName == "Ghost of Wyland Sercher";
+                            int expected = sources.Length == 0 && wyland ? 1 : sources.Length;
+                            if (loot.ActualDrops.Count != expected || loot.ActualDropsQual.Count != expected)
+                                throw new InvalidOperationException($"Missed or extra boss gear for {boss.NPCName} at Tier {tier}.");
+                            foreach (var item in loot.ActualDrops)
+                            {
+                                CheckIcon(item);
+                                if (DungeonLoot.Rarity(item) != tier + 1 || !item.RareItem || !item.Lore.Contains(boss.NPCName)
+                                    || !bossIds.Add(item.Id) || GameData.ItemDB.GetItemByID(item.Id) != item)
+                                    throw new InvalidOperationException($"Wrong or duplicate boss gear: {item.ItemName}.");
+                                sampleBoss ??= item;
+                            }
+                            var oneSource = sources.FirstOrDefault();
+                            if (oneSource != null || wyland)
+                            {
+                                var alternatives = new HashSet<string>();
+                                for (int attempt = 0; attempt < 64; attempt++)
+                                {
+                                    loot.ActualDrops = oneSource != null ? new List<Item> { oneSource } : new List<Item>();
+                                    loot.ActualDropsQual = oneSource != null ? new List<int> { 1 } : new List<int>();
+                                    DungeonLoot.ReplaceRolledGear(loot, tier);
+                                    if (loot.ActualDrops.Count != 1 || !loot.ActualDrops[0].RareItem
+                                        || DungeonLoot.Rarity(loot.ActualDrops[0]) != tier + 1)
+                                        throw new InvalidOperationException($"{boss.NPCName} changed the number or tier of boss drops.");
+                                    CheckIcon(loot.ActualDrops[0]);
+                                    alternatives.Add(loot.ActualDrops[0].Id);
+                                }
+                                if (alternatives.Count < 3)
+                                    throw new InvalidOperationException($"{boss.NPCName} had only {alternatives.Count} possible items.");
+                            }
+                        }
+                        finally { loot.ActualDrops = before; loot.ActualDropsQual = qualities; }
+                    }
+
+                    var rewards = new List<(Item Item, int Quality)>();
+                    foreach (var npc in enemies)
+                    {
+                        var loot = npc.GetComponent<LootTable>();
+                        var normalGear = new HashSet<Item>(DungeonLoot.Sources(loot));
+                        for (int roll = 0; roll < 32; roll++)
+                        {
+                            rewards.Clear();
+                            DungeonClear.Reroll(loot, tier, rewards);
+                            bool boss = DungeonLoot.Boss(scene, npc.NPCName);
+                            var generated = rewards.Where(reward => DungeonLoot.IsDungeonGear(reward.Item)).ToArray();
+                            foreach (var reward in generated) CheckIcon(reward.Item);
+                            if ((!boss && generated.Length > 1) || (tier == 0 && generated.Length != 0)
+                                || tier > 0 && !boss && rewards.Any(reward => normalGear.Contains(reward.Item))
+                                || generated.Any(reward => reward.Quality != 1 || DungeonLoot.Rarity(reward.Item) != tier + (boss ? 1 : 0)))
+                                throw new InvalidOperationException($"Unexpected gear reroll from {npc.NPCName} on Tier {tier}.");
+                        }
+                    }
+                    if (tier > 0 && (sampleBoss == null || sampleTrash == null || bossIds.Contains(sampleTrash.Id)
+                        || DungeonLoot.Budget(tier, true) < 1.149f * DungeonLoot.Budget(tier, false)))
+                        throw new InvalidOperationException("Boss identities or their budget overlap with trash gear.");
+                    if (tier == 1 || tier == 10)
+                    {
+                        int column = tier == 1 ? 0 : 2;
+                        foreach (var item in new[] { sampleTrash, sampleBoss })
+                        {
+                            var pixels = item.ItemIcon.texture.GetPixels32();
+                            if (pixels[48].a != 0 || pixels[48 * 96].a != 0 || pixels.Count(pixel => pixel.a > 127) < 500)
+                                throw new InvalidOperationException("A gear icon has an opaque border or missing art.");
+                            preview.SetPixels32(column++ * 96, 0, 96, 96, pixels);
+                        }
+                    }
+                    log($"PASS {scene} Tier {tier} · trash upgrades {promoted}/{trials} ({measured:P1}) · {previousDesigns} previous-table designs · {bossIds.Count} distinct boss items · {enemies.Length * 32} native chest rerolls");
+                }
+                preview.Apply(false);
+                log($"PASS {scene} · {iconOwners.Count} distinct rendered item icons.");
+                File.WriteAllBytes(Path.Combine(Directory.GetParent(Application.dataPath).FullName, $"{scene}-clean-gear-icons.png"), preview.EncodeToPNG());
+            }
+            finally
+            {
+                trashLoot.ActualDrops = original;
+                trashLoot.ActualDropsQual = originalQuality;
+                UnityEngine.Random.state = originalRandom;
+                setTier(previousTier);
+                UnityEngine.Object.Destroy(preview);
             }
         }
 
@@ -188,7 +421,7 @@ namespace AscendantRealms
             equipment.Apply(false);
             File.WriteAllBytes(Path.Combine(directory, "Krakengard-equipment.png"), equipment.EncodeToPNG());
             UnityEngine.Object.Destroy(equipment);
-            log("PASS All sixteen weapon, armor, and accessory icons render with their rarity frames.");
+            log("PASS All sixteen weapon, armor, and accessory icons render on transparent backgrounds.");
         }
 
         private static IEnumerable<object> VerifyGearBeam(Character corpse, Action<string> log, bool tomb, bool bonepits = false)

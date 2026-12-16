@@ -18,12 +18,14 @@ namespace AscendantRealms
             if (!FusionTestSession.IsIsolatedProfile) yield break;
             Application.runInBackground = true;
             bool starterStars = Environment.GetEnvironmentVariable("AR_PALADIN_STARTER_STARS") == "1";
-            bool balance = Environment.GetEnvironmentVariable("AR_PALADIN_PARITY") == "1";
+            bool balance = Environment.GetEnvironmentVariable("AR_PALADIN_PARITY") == "1"
+                || Environment.GetEnvironmentVariable("AR_PALADIN_CLASS_PROGRESSION") == "1";
             bool mana = Environment.GetEnvironmentVariable("AR_PALADIN_LIVE_MANA") == "1";
             bool map = Environment.GetEnvironmentVariable("AR_PALADIN_MAP") == "1";
             bool mapHotbar = Environment.GetEnvironmentVariable("AR_PALADIN_MAP_HOTBAR") == "1";
             bool expansion = Environment.GetEnvironmentVariable("AR_PALADIN_EXPANSION") == "1";
-            if (Environment.GetEnvironmentVariable("AR_PALADIN_TRIAL") == "1" || starterStars || balance || mana || mapHotbar || expansion) PatchMissingSimNotice();
+            bool capstones = Environment.GetEnvironmentVariable("AR_PALADIN_CAPSTONES") == "1";
+            if (Environment.GetEnvironmentVariable("AR_PALADIN_TRIAL") == "1" || starterStars || balance || mana || mapHotbar || expansion || capstones) PatchMissingSimNotice();
             float priorVolume = AudioListener.volume;
             AudioListener.volume = 0f;
             File.WriteAllText(PaladinReadyOutput, "ErenTest Paladin setup" + Environment.NewLine);
@@ -37,7 +39,7 @@ namespace AscendantRealms
                     {
                         File.AppendAllText(PaladinReadyOutput, "FAIL " + exception + Environment.NewLine);
                         AudioListener.volume = priorVolume;
-                        if (starterStars || balance || mana || map || mapHotbar || expansion) Application.Quit(1);
+                        if (starterStars || balance || mana || map || mapHotbar || expansion || capstones) Application.Quit(1);
                         yield break;
                     }
                     if (!next) break;
@@ -46,7 +48,7 @@ namespace AscendantRealms
             }
             AudioListener.volume = priorVolume;
             File.AppendAllText(PaladinReadyOutput, "READY" + Environment.NewLine);
-            if (starterStars || balance || mana || map || mapHotbar || expansion) Application.Quit(0);
+            if (starterStars || balance || mana || map || mapHotbar || expansion || capstones) Application.Quit(0);
         }
 
         private IEnumerator<object> PaladinReadySteps()
@@ -75,7 +77,8 @@ namespace AscendantRealms
             bool mapHotbar = Environment.GetEnvironmentVariable("AR_PALADIN_MAP_HOTBAR") == "1";
             bool starterStars = Environment.GetEnvironmentVariable("AR_PALADIN_STARTER_STARS") == "1";
             bool expansion = Environment.GetEnvironmentVariable("AR_PALADIN_EXPANSION") == "1";
-            if (Environment.GetEnvironmentVariable("AR_PALADIN_LIVE_MANA") == "1" || mapHotbar || starterStars || expansion)
+            bool capstones = Environment.GetEnvironmentVariable("AR_PALADIN_CAPSTONES") == "1";
+            if (Environment.GetEnvironmentVariable("AR_PALADIN_LIVE_MANA") == "1" || mapHotbar || starterStars || expansion || capstones)
             {
                 var testSlot = GameData.SaveSlots[slot];
                 testSlot.CurScene = testSlot.SceneName = "Azynthi";
@@ -92,6 +95,16 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             if (player == null || player.MyName != "testpaladin" || player.Level != 35 || !IsPaladin(player) || !PaladinPrototypeActive)
                 throw new InvalidOperationException("The loaded character did not match testpaladin, level 35 Paladin.");
+            if (capstones)
+            {
+                foreach (var step in VerifyPaladinCapstones(player)) yield return step;
+                yield break;
+            }
+            if (Environment.GetEnvironmentVariable("AR_PALADIN_CLASS_PROGRESSION") == "1")
+            {
+                foreach (var step in VerifyPaladinClassProgression(player)) yield return step;
+                yield break;
+            }
             if (expansion)
             {
                 foreach (var step in VerifyPaladinExpansion(player)) yield return step;

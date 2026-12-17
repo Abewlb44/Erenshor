@@ -17,7 +17,7 @@ namespace AscendantRealms
         private static AscensionResource? NativeDruidResource(Spell spell) => SpellKey(spell) switch
         {
             "spell_4259300" or "spell_1802112" or "spell_2207876" or "spell_21434260" => AscensionResource.Essence,
-            "spell_81868324" or "spell_55369075" or "spell_24045294" or "spell_5279617" => AscensionResource.Solar,
+            "spell_81868324" or "spell_70424464" or "spell_55369075" or "spell_24045294" => AscensionResource.Solar,
             "spell_27243775" or "spell_63831558" or "spell_10488989" or "spell_14066106" => AscensionResource.Lunar,
             "spell_49478191" or "spell_38914191" or "spell_9592596" or "spell_29935488" => AscensionResource.Instinct,
             "spell_3393636" or "spell_11510184" or "spell_12752526" or "spell_18272240" => AscensionResource.Bond,

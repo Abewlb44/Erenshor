@@ -20,10 +20,13 @@ namespace AscendantRealms
                 paladinKeystoneSheet = LoadPaladinIconSheet("AscendantRealms.PaladinKeystoneIcons.png");
             if (paladinKeystoneSheet == null) return null;
 
-            const int columns = 5, rows = 8, gutter = 3;
-            int cell = paladinKeystoneSheet.width / columns;
-            var tile = new Rect(index % columns * cell + gutter, (rows - 1 - index / columns) * cell + gutter,
-                cell - gutter * 2, cell - gutter * 2);
+            const int columns = 5, rows = 8, inset = 1;
+            float width = paladinKeystoneSheet.width / (float)columns;
+            float height = paladinKeystoneSheet.height / (float)rows;
+            var tile = Rect.MinMaxRect(Mathf.RoundToInt(index % columns * width) + inset,
+                Mathf.RoundToInt((rows - 1 - index / columns) * height) + inset,
+                Mathf.RoundToInt((index % columns + 1) * width) - inset,
+                Mathf.RoundToInt((rows - index / columns) * height) - inset);
             var icon = Sprite.Create(paladinKeystoneSheet, tile, new Vector2(.5f, .5f), 100f, 0, SpriteMeshType.FullRect);
             icon.name = PaladinArtName(art);
             icon.hideFlags = HideFlags.HideAndDontSave;

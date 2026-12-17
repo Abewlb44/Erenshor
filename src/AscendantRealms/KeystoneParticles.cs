@@ -15,7 +15,10 @@ namespace AscendantRealms
 
         private static Material material;
         private static Texture2D texture;
+        private static Material originalMaterial;
+        private static Texture2D originalTexture;
         private static int active;
+        private static int signatureActive;
         private Mesh mesh;
         private Particle[] particles;
         private Vector3[] vertices;
@@ -24,15 +27,43 @@ namespace AscendantRealms
         private Motion motion;
         private float start, radius, duration;
         private Transform follow;
+        private Vector3 followOffset;
+        private bool signature;
         private Camera view;
+        private const int TextureCell = 48;
+        private const int TextureColumns = 3;
 
         internal static void Emit(Vector3 origin, Color color, Motion kind, int count,
-            float radius, float duration, Transform follow = null)
+            float radius, float duration, Transform follow = null, bool signature = false)
         {
-            if (active >= 36 || !PrepareMaterial()) return;
+            if (signature ? signatureActive >= 24 || !PrepareMaterial() : active >= 36 || !PrepareOriginalMaterial()) return;
             var effect = new GameObject("Grand Atlas keystone particles") { hideFlags = HideFlags.DontSave };
             effect.transform.position = origin;
-            effect.AddComponent<KeystoneParticles>().Begin(color, kind, count, radius, duration, follow);
+            effect.AddComponent<KeystoneParticles>().Begin(color, kind, count, radius, duration, follow, signature);
+        }
+
+        private static bool PrepareOriginalMaterial()
+        {
+            if (originalMaterial != null) return true;
+            var shader = Shader.Find("Sprites/Default");
+            if (shader == null) return false;
+            originalMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            const int size = 32;
+            originalTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                var p = new Vector2((x + .5f) * 2f / size - 1f, (y + .5f) * 2f / size - 1f);
+                float core = Mathf.Clamp01(1f - p.magnitude);
+                float cross = Mathf.Clamp01(1f - Mathf.Min(Mathf.Abs(p.x), Mathf.Abs(p.y)) * 9f) * Mathf.Pow(core, 1.7f);
+                pixels[y * size + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(core * core + .6f * cross));
+            }
+            originalTexture.SetPixels32(pixels);
+            originalTexture.Apply(false, true);
+            originalMaterial.mainTexture = originalTexture;
+            return true;
         }
 
         private static bool PrepareMaterial()
@@ -41,18 +72,17 @@ namespace AscendantRealms
             var shader = Shader.Find("Sprites/Default");
             if (shader == null) return false;
             material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
-            const int size = 32;
+            const int size = TextureColumns * TextureCell;
             texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
                 { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
             var pixels = new Color32[size * size];
             for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++)
             {
-                var p = new Vector2((x + .5f) * 2f / size - 1f, (y + .5f) * 2f / size - 1f);
-                float core = Mathf.Clamp01(1f - p.magnitude);
-                float cross = Mathf.Clamp01(1f - Mathf.Min(Mathf.Abs(p.x), Mathf.Abs(p.y)) * 9f)
-                    * Mathf.Pow(core, 1.7f);
-                pixels[y * size + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(core * core + .6f * cross));
+                var p = new Vector2((x % TextureCell + .5f) * 2f / TextureCell - 1f,
+                    (y % TextureCell + .5f) * 2f / TextureCell - 1f);
+                var kind = (Motion)(x / TextureCell + TextureColumns * (y / TextureCell));
+                pixels[y * size + x] = new Color(1f, 1f, 1f, ShapeOpacity(kind, p));
             }
             texture.SetPixels32(pixels);
             texture.Apply(false, true);
@@ -60,21 +90,43 @@ namespace AscendantRealms
             return true;
         }
 
-        private void Begin(Color color, Motion kind, int count, float spread, float length, Transform target)
+        private static float ShapeOpacity(Motion kind, Vector2 p)
         {
-            active++;
+            float x = Mathf.Abs(p.x), y = Mathf.Abs(p.y);
+            float disk = Mathf.Clamp01(1f - p.magnitude);
+            float alpha = kind switch
+            {
+                Motion.Embers => Mathf.Clamp01((.80f - (x * (1.45f + p.y * .48f) + y * .74f)) * 3f) * (.8f + .2f * -p.y),
+                Motion.Dust => Mathf.Pow(disk, 2.8f) * .68f,
+                Motion.Leaves => Mathf.Clamp01((.87f - (x * 1.48f + y * .93f)) * 5f) * (.60f + .40f * (1f - x)),
+                Motion.Ice => Mathf.Clamp01((.83f - (x * 2.3f + y * .83f)) * 9f) * (.55f + .45f * (1f - p.x)),
+                Motion.Spores => disk * disk + .27f * Mathf.Clamp01(1f - Mathf.Abs(p.magnitude - .52f) * 11f),
+                Motion.Stars => disk * disk + .65f * Mathf.Clamp01(1f - Mathf.Min(x, y) * 10f) * Mathf.Pow(disk, 1.55f),
+                Motion.Wisps => Mathf.Clamp01(1f - Mathf.Abs(p.x - .28f * Mathf.Sin(p.y * 3.2f)) * 3.4f - y * .72f) * disk,
+                Motion.Water => Mathf.Clamp01((.93f - (x * (1.3f + p.y * .62f) + y * .95f)) * 5f) * (.60f + .40f * (1f - x)),
+                _ => Mathf.Clamp01((.9f - (x * 3.8f + y)) * 5f)
+            };
+            return Mathf.Clamp01(alpha * Mathf.Clamp01((1f - Mathf.Max(x, y)) * 8f));
+        }
+
+        private void Begin(Color color, Motion kind, int count, float spread, float length, Transform target, bool signature)
+        {
+            this.signature = signature;
+            if (signature) signatureActive++;
+            else active++;
             tint = color;
             motion = kind;
             radius = spread;
             duration = length;
             follow = target;
+            if (signature && follow != null) followOffset = transform.position - follow.position;
             start = Time.time;
             view = Camera.main ?? FindObjectOfType<Camera>();
             mesh = new Mesh { name = "Keystone particle quads", hideFlags = HideFlags.DontSave };
             mesh.MarkDynamic();
             gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = gameObject.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = material;
+            renderer.sharedMaterial = signature ? material : originalMaterial;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             particles = new Particle[count];
@@ -82,6 +134,10 @@ namespace AscendantRealms
             colors = new Color32[vertices.Length];
             var uv = new Vector2[vertices.Length];
             var indices = new int[count * 6];
+            float cell = 1f / TextureColumns;
+            float padding = .5f / (TextureColumns * TextureCell);
+            var uvStart = signature ? new Vector2((int)motion % TextureColumns, (int)motion / TextureColumns) * cell + Vector2.one * padding : Vector2.zero;
+            float uvSize = signature ? cell - 2f * padding : 1f;
             var random = new System.Random(GetInstanceID());
             for (int i = 0; i < count; i++)
             {
@@ -97,7 +153,10 @@ namespace AscendantRealms
                     Hue = (float)random.NextDouble()
                 };
                 int v = 4 * i, t = 6 * i;
-                uv[v] = Vector2.zero; uv[v + 1] = Vector2.right; uv[v + 2] = Vector2.one; uv[v + 3] = Vector2.up;
+                uv[v] = uvStart;
+                uv[v + 1] = uvStart + Vector2.right * uvSize;
+                uv[v + 2] = uvStart + Vector2.one * uvSize;
+                uv[v + 3] = uvStart + Vector2.up * uvSize;
                 indices[t] = v; indices[t + 1] = v + 1; indices[t + 2] = v + 2;
                 indices[t + 3] = v; indices[t + 4] = v + 2; indices[t + 5] = v + 3;
             }
@@ -113,7 +172,7 @@ namespace AscendantRealms
             if (mesh == null) return;
             float age = (Time.time - start) / duration;
             if (age >= 1.28f) { Destroy(gameObject); return; }
-            if (follow != null) transform.position = follow.position;
+            if (follow != null) transform.position = follow.position + followOffset;
             Vector3 right = view != null ? view.transform.right : Vector3.right;
             Vector3 up = view != null ? view.transform.up : Vector3.up;
             float particleScale = ParticleScale(motion);
@@ -191,7 +250,8 @@ namespace AscendantRealms
         private void OnDestroy()
         {
             if (mesh == null) return;
-            active--;
+            if (signature) signatureActive--;
+            else active--;
             Destroy(mesh);
         }
 
@@ -199,8 +259,12 @@ namespace AscendantRealms
         {
             if (material != null) Destroy(material);
             if (texture != null) Destroy(texture);
+            if (originalMaterial != null) Destroy(originalMaterial);
+            if (originalTexture != null) Destroy(originalTexture);
             material = null;
             texture = null;
+            originalMaterial = null;
+            originalTexture = null;
         }
     }
 }

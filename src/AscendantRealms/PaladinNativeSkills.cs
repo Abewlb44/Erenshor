@@ -87,14 +87,15 @@ namespace AscendantRealms
             return __exception;
         }
 
-        private static void ScalePaladinNativeSkillDamage(Character __instance, ref int __0, Character __3)
+        private static void ScalePaladinNativeSkillDamage(Character __instance, ref int __0, GameData.DamageType __2, Character __3)
         {
             var game = active;
             var use = game?.nativePaladinSkill;
             if (use == null || game.addedDamage || game.resolver != null || game.periodicHitDepth != 0
                 || __3 != use.Caster || __0 <= 0 || !IsCombatNpc(__instance)) return;
-            int flat = use.RatedTargets.Add(__instance)
-                ? (int)MasteryBonus(game.MasteryPower(PaladinNativeSkillKey(use.Skill)), healing: false, periodic: false) : 0;
+            bool firstHit = use.RatedTargets.Add(__instance);
+            int flat = firstHit ? (int)MasteryBonus(game.MasteryPower(PaladinNativeSkillKey(use.Skill)), healing: false, periodic: false)
+                + Mathf.RoundToInt(PaladinIntelligenceDamage(use.Caster.MyStats, __2)) : 0;
             int tierDamage = 2 * use.Tier;
             if (PaladinNativeSkillRole(use.Skill) == PaladinSkillRole.Smite && use.Tier >= 3 && __instance.MyStats != null
                 && __instance.MyStats.CurrentHP * 100L <= __instance.MyStats.CurrentMaxHP * 35L) tierDamage += 8;

@@ -26,8 +26,7 @@ namespace AscendantRealms
         private static IEnumerable<Spell> EquippedProcMasterySpells(Stats player) =>
             player?.MyInv?.EquipmentSlots?.Where(slot => slot != null)
                 .SelectMany(slot => ItemProcSpells(slot.MyItem)
-                    .Concat(new[] { slot.MyItem?.WornEffect, slot.MyItem?.ItemEffectOnClick }
-                        .Where(spell => DungeonWornEffects.MasteryKey(spell) != null || DungeonItemSpells.TryGet(spell, out _))))
+                    .Concat(new[] { slot.MyItem?.WornEffect, slot.MyItem?.ItemEffectOnClick }.Where(spell => spell != null)))
                 ?? Enumerable.Empty<Spell>();
 
         private static int ItemProcDamage(Spell spell, float power, Stats caster, int equipmentRank = -1, float critical = 1f,
@@ -44,7 +43,7 @@ namespace AscendantRealms
             int heroicBonusRolls = 0)
         {
             int amount = ItemProcDamage(spell, active?.MasteryPower(MasteryKey(spell)) ?? 0f, caster,
-                equipmentRank, critical, heroicBonusRolls);
+                equipmentRank < 0 ? EquippedEffectRank(spell, caster) : equipmentRank, critical, heroicBonusRolls);
             amount = Scale(amount, RebirthBonuses.DamagePercent(caster));
             if (caster?.Myself != null && active is FusionGameplay game)
             {
@@ -88,7 +87,7 @@ namespace AscendantRealms
                 }
                 return DungeonItemSpells.Describe(spell, caster, equipmentRank);
             }
-            string native = string.Join(" · ", NativeSpellValues(spell, CastingRank(spell, caster), caster));
+            string native = string.Join(" · ", NativeSpellValues(spell, CastingRank(spell, caster), caster, equipmentRank: equipmentRank));
             return native.Length > 0 ? native : spell.SpellDesc;
         }
 
@@ -126,7 +125,7 @@ namespace AscendantRealms
             }
             if (!DungeonLoot.IsProc(proc))
             {
-                foreach (string value in NativeSpellValues(proc, rank, caster)
+                foreach (string value in NativeSpellValues(proc, rank, caster, equipmentRank: Math.Max(0, equipmentRank))
                     .Where(value => !value.StartsWith("Damage:", StringComparison.Ordinal)
                         && (!value.StartsWith("Healing ", StringComparison.Ordinal)
                             || value.EndsWith(" per tick", StringComparison.Ordinal))))
@@ -149,8 +148,16 @@ namespace AscendantRealms
             }
             if (DungeonWeaponProcs.TryGet(proc, out var procEffect) && procEffect.Kind is not DungeonWeaponProcs.Effect.Strike
                 and not DungeonWeaponProcs.Effect.Venom and not DungeonWeaponProcs.Effect.Burn and not DungeonWeaponProcs.Effect.Mending)
-                yield return DungeonWeaponProcs.EffectDescription(proc, procEffect.Kind, procEffect.Tier,
-                    ItemEffectProgress(proc, caster, equipmentRank));
+            {
+                int gearRank = equipmentRank < 0 ? EquippedEffectRank(proc, caster) : equipmentRank;
+                if (procEffect.Kind is DungeonWeaponProcs.Effect.Rally or DungeonWeaponProcs.Effect.Protection)
+                {
+                    foreach (string value in NativeBuffValues(proc, proc, caster, rank, gearRank)) yield return value;
+                    yield return $"{proc.SpellDurationInTicks} ticks before duration bonuses";
+                }
+                else yield return DungeonWeaponProcs.EffectDescription(proc, procEffect.Kind, procEffect.Tier,
+                    ItemEffectProgress(proc, caster, gearRank));
+            }
         }
 
         private static void ShowItemProcDetails(ItemInfoWindow __instance, Spell __0, Item ___CurrentlyDisplaying, TMP_Text ___SpellDetailsDesc)

@@ -142,7 +142,7 @@ namespace AscendantRealms
                             if (!caster.Alive || !CanOpenAgainst(target, caster)) return;
                             int dealt = game.Hit(caster, target, damage, canOpen: true,
                                 type: GameData.DamageType.Elemental, spellName: spell.SpellName,
-                                periodic: true, masteryScaled: false, itemProc: spell);
+                                periodic: true, masteryScaled: false, spellSource: spell);
                             if (dealt > 0) TrainItemEffect(caster, spell);
                         });
                     }

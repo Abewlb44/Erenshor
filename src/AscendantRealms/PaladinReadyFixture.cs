@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using HarmonyLib;
 using UnityEngine;
 
 namespace AscendantRealms
@@ -24,7 +25,8 @@ namespace AscendantRealms
             bool map = Environment.GetEnvironmentVariable("AR_PALADIN_MAP") == "1";
             bool mapHotbar = Environment.GetEnvironmentVariable("AR_PALADIN_MAP_HOTBAR") == "1";
             bool expansion = Environment.GetEnvironmentVariable("AR_PALADIN_EXPANSION") == "1";
-            bool capstones = Environment.GetEnvironmentVariable("AR_PALADIN_CAPSTONES") == "1";
+            bool capstones = Environment.GetEnvironmentVariable("AR_PALADIN_CAPSTONES") == "1"
+                || Environment.GetEnvironmentVariable("AR_PALADIN_HOLY") == "1";
             if (Environment.GetEnvironmentVariable("AR_PALADIN_TRIAL") == "1" || starterStars || balance || mana || mapHotbar || expansion || capstones) PatchMissingSimNotice();
             float priorVolume = AudioListener.volume;
             AudioListener.volume = 0f;
@@ -78,7 +80,8 @@ namespace AscendantRealms
             bool starterStars = Environment.GetEnvironmentVariable("AR_PALADIN_STARTER_STARS") == "1";
             bool expansion = Environment.GetEnvironmentVariable("AR_PALADIN_EXPANSION") == "1";
             bool capstones = Environment.GetEnvironmentVariable("AR_PALADIN_CAPSTONES") == "1";
-            if (Environment.GetEnvironmentVariable("AR_PALADIN_LIVE_MANA") == "1" || mapHotbar || starterStars || expansion || capstones)
+            bool holy = Environment.GetEnvironmentVariable("AR_PALADIN_HOLY") == "1";
+            if (Environment.GetEnvironmentVariable("AR_PALADIN_LIVE_MANA") == "1" || mapHotbar || starterStars || expansion || capstones || holy)
             {
                 var testSlot = GameData.SaveSlots[slot];
                 testSlot.CurScene = testSlot.SceneName = "Azynthi";
@@ -95,6 +98,23 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             if (player == null || player.MyName != "testpaladin" || player.Level != 35 || !IsPaladin(player) || !PaladinPrototypeActive)
                 throw new InvalidOperationException("The loaded character did not match testpaladin, level 35 Paladin.");
+            if (Environment.GetEnvironmentVariable("AR_PALADIN_HOLY_PLAYTEST") == "1")
+            {
+                PrepareHolyPlaytest(player);
+                if (Environment.GetEnvironmentVariable("AR_PALADIN_HOLY_FREE_CAST") == "1")
+                    foreach (var step in EnableHolyPlaytestFreeCast(player)) yield return step;
+                yield break;
+            }
+            if (holy)
+            {
+                if (Environment.GetEnvironmentVariable("AR_PALADIN_EFFECT_CATALOG") == "1")
+                {
+                    WritePaladinEffectCatalog();
+                    yield break;
+                }
+                foreach (var step in VerifyHolyPaladin(player)) yield return step;
+                yield break;
+            }
             if (capstones)
             {
                 foreach (var step in VerifyPaladinCapstones(player)) yield return step;
@@ -199,6 +219,140 @@ namespace AscendantRealms
                 "Backpack two-hander: " + sword.ItemName,
                 "Native Moon Bolt, Shield Bash and Stunning Strike available"
             });
+        }
+
+        private void PrepareHolyPlaytest(Stats player)
+        {
+            var arts = new[] { PaladinArt.Verdict, PaladinArt.VowOfSteel, PaladinArt.IronVigil,
+                PaladinArt.GuardiansResolve, PaladinArt.FaithAegis, PaladinArt.KeepTheCandle,
+                PaladinArt.MeasuredMercy, PaladinArt.RestoringVow, PaladinArt.SealOfDawn, PaladinArt.HallowedChalice };
+            var save = GetLedger(player) ?? throw new InvalidOperationException("The test Paladin fusion ledger was unavailable.");
+            var atlasStore = (AtlasStore)AccessTools.DeclaredMethod(typeof(WorldrootGameplay), "StoreFor")
+                .Invoke(worldroot, new object[] { player });
+            atlasStore.GainExperience(GrandAtlas.MaxAtlasXp - atlasStore.Experience);
+            foreach (var art in arts)
+            {
+                int branch = PaladinConstellations.ArtBranch(art);
+                int node = PaladinConstellations.ArtNodeOf(art);
+                if (!OwnPaladinArt(art) && !worldroot.ChangeAtlas(atlas => atlas.BuyPath(branch, node)))
+                    throw new InvalidOperationException("Could not unlock " + PaladinArtName(art));
+                if (save.Rank(PaladinKey(art)) < 10) PrepareManaTrialFusion(PaladinKey(art), PaladinArtName(art));
+            }
+
+            RefreshKeystoneBook();
+            var hotbar = (IList)AccessTools.Field(typeof(HotkeyManager), "FirstHotkeys").GetValue(GameData.GM.HKManager);
+            var assign = AccessTools.DeclaredMethod(typeof(Hotkeys), "AssignSpellFromBook", new[] { typeof(Spell) });
+            for (int index = 0; index < arts.Length; index++)
+            {
+                var art = arts[index];
+                var key = (Hotkeys)hotbar[index];
+                var spell = PaladinSpell(art);
+                assign.Invoke(key, new object[] { spell });
+                if (!OwnPaladinArt(art) || PaladinRank(art) != 10 || HotbarSpell(key)?.Id != spell.Id)
+                    throw new InvalidOperationException("Could not verify hotbar assignment for " + PaladinArtName(art));
+                File.AppendAllText(PaladinReadyOutput, $"{(index + 1) % 10} {PaladinArtName(art)} +10{Environment.NewLine}");
+            }
+
+            var inventory = player.MyInv;
+            if (!inventory.StoredSlots.Any(slot => slot?.MyItem?.ThisWeaponType == Item.WeaponType.TwoHandMelee)
+                && !HasPaladinTwoHander)
+            {
+                var sword = GameData.ItemDB.ItemDB.First(item => item && item.WeaponDmg > 0 && !item.Template
+                    && item.ItemLevel <= player.Level && item.ThisWeaponType == Item.WeaponType.TwoHandMelee
+                    && item.Classes?.Contains(player.CharacterClass) == true);
+                if (!inventory.AddItemToInv(sword)) throw new InvalidOperationException("The test two-handed weapon did not fit in the backpack.");
+            }
+            player.CurrentHP = player.CurrentMaxHP;
+            player.CurrentMana = player.GetCurrentMaxMana();
+            GameData.GM.SaveGameData(true);
+            File.AppendAllText(PaladinReadyOutput, $"Loaded {player.MyName}, level {player.Level}, in {UnityEngine.SceneManagement.SceneManager.GetActiveScene().name}. Shield equipped: {HasPaladinShield}.{Environment.NewLine}");
+        }
+
+        private static bool IsHolyPlaytestPaladin(Stats stats) => FusionTestSession.IsIsolatedProfile
+            && stats != null && stats == GameData.PlayerStats && stats.MyName == "testpaladin";
+
+        private static void FreeHolyNativeCost(Stats __1, ref int __result)
+        { if (IsHolyPlaytestPaladin(__1)) __result = 0; }
+
+        private static void FreeHolyArtCost(Stats __2, ref int __result)
+        { if (IsHolyPlaytestPaladin(__2)) __result = 0; }
+
+        private static void FreeHolyNativeRecovery(CastSpell __2, ref float __result)
+        { if (IsHolyPlaytestPaladin(__2?.MyChar?.MyStats)) __result = 0f; }
+
+        private static void FreeHolyArtRecovery(Stats __1, ref float __result)
+        { if (IsHolyPlaytestPaladin(__1)) __result = 0f; }
+
+        private static void FreeHolySharedRecovery(Stats __0, ref float __result)
+        { if (IsHolyPlaytestPaladin(__0)) __result = 0f; }
+
+        private static void FreeHolyRemainingRecovery(ref float __result)
+        { if (IsHolyPlaytestPaladin(GameData.PlayerStats)) __result = 0f; }
+
+        private IEnumerable<object> EnableHolyPlaytestFreeCast(Stats player)
+        {
+            var hooks = new Harmony("local.erentest.testpaladin.free-casting");
+            MethodInfo Add(Type type, string target, string postfix)
+            {
+                var method = AccessTools.DeclaredMethod(type, target) ?? throw new MissingMethodException(type.FullName, target);
+                hooks.Patch(method, postfix: new HarmonyMethod(AccessTools.DeclaredMethod(typeof(FusionGameplay), postfix)));
+                return method;
+            }
+            var nativeCost = Add(typeof(WorldrootGameplay), "CastingManaAtRank", nameof(FreeHolyNativeCost));
+            var nativeRecharge = Add(typeof(WorldrootGameplay), "ApplyIndividualRecovery", nameof(FreeHolyNativeRecovery));
+            var nativeShared = Add(typeof(WorldrootGameplay), "ApplySharedRecovery", nameof(FreeHolyNativeRecovery));
+            Add(typeof(WorldrootGameplay), "KeystoneSharedRecovery", nameof(FreeHolySharedRecovery));
+            Add(typeof(FusionGameplay), nameof(PaladinMana), nameof(FreeHolyArtCost));
+            Add(typeof(FusionGameplay), nameof(PaladinRecharge), nameof(FreeHolyArtRecovery));
+            Add(typeof(FusionGameplay), nameof(PaladinCooldownRemaining), nameof(FreeHolyRemainingRecovery));
+            RefreshKeystoneBook();
+
+            var spell = player.Myself.MySpells.KnownSpells.First(known => known && known.ManaCost > 0
+                && known.Id?.StartsWith("ar_paladin_", StringComparison.Ordinal) != true);
+            object[] recovery = { 20f, spell, player.Myself.MySpells };
+            if ((int)nativeCost.Invoke(null, new object[] { spell, player, 0 }) != 0
+                || (float)nativeRecharge.Invoke(null, recovery) != 0 || (float)nativeShared.Invoke(null, recovery) != 0
+                || PaladinAvailableArts.Any(art => PaladinMana(art, PaladinRank(art), player) != 0 || PaladinRecharge(art, player) != 0f))
+                throw new InvalidOperationException("Free casting values did not apply to the test Paladin.");
+
+            int mana = player.CurrentMana;
+            try
+            {
+                foreach (var seal in new[] { PaladinArt.SealOfDawn, PaladinArt.HallowedChalice, PaladinArt.HallowedChalice })
+                {
+                    player.CurrentMana = 0;
+                    if (!CastPaladinArt(seal)) throw new InvalidOperationException(PaladinArtName(seal) + ": " + Status);
+                    float deadline = Time.realtimeSinceStartup + 4f;
+                    while (paladinCast.HasValue && Time.realtimeSinceStartup < deadline) yield return null;
+                    if (paladinCast.HasValue || !PaladinSealActive(player.Myself) || paladinSeal.Art != seal
+                        || PaladinCooldownRemaining(seal) != 0f || player.CurrentMana != 0)
+                        throw new InvalidOperationException("The zero-mana seal cast failed: " + PaladinArtName(seal));
+                }
+            }
+            finally
+            {
+                ResetPaladinSeals();
+                player.CurrentMana = mana;
+            }
+            File.AppendAllText(PaladinReadyOutput, "PASS free casting for native spells and all Paladin keystones. Consecutive seal casts succeeded with zero mana.\n");
+            var view = (AscendantRealmsPlugin)AccessTools.Field(typeof(AscendantRealmsPlugin), "activeAtlas").GetValue(null);
+            var atlasOpen = AccessTools.Field(typeof(AscendantRealmsPlugin), "open");
+            view.StartCoroutine(ObserveHolyPlaytestF8(view, atlasOpen));
+        }
+
+        private IEnumerator ObserveHolyPlaytestF8(AscendantRealmsPlugin view, FieldInfo atlasOpen)
+        {
+            for (int presses = 0; presses < 2;)
+            {
+                yield return null;
+                if (!Input.GetKeyDown(KeyCode.F8)) continue;
+                yield return new WaitForEndOfFrame();
+                bool open = (bool)atlasOpen.GetValue(view);
+                File.AppendAllText(PaladinReadyOutput, $"F8 Atlas {open}{Environment.NewLine}");
+                string capture = Environment.GetEnvironmentVariable("AR_PALADIN_ATLAS_CAPTURE");
+                if (open && !string.IsNullOrEmpty(capture)) ScreenCapture.CaptureScreenshot(capture);
+                presses++;
+            }
         }
 
         private void VerifyPaladinParity(Stats player)

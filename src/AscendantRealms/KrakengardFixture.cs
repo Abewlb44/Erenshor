@@ -147,6 +147,7 @@ namespace AscendantRealms
             if (Environment.GetEnvironmentVariable("AR_EQUIPMENT_EFFECT_SCALING") == "1")
             {
                 SetTier(0);
+                foreach (var step in FusionGameplay.VerifyEquipmentStatusMastery(player, enemies, Log)) yield return step;
                 foreach (var step in FusionGameplay.VerifyEquipmentEffectScaling(player, enemies, Log)) yield return step;
                 Log("COMPLETE");
                 yield break;

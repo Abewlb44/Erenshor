@@ -74,13 +74,15 @@ namespace AscendantRealms
 
         private static int ApplySpellArmor(int amount, StatusEffect status, Stats recipient)
         {
-            if (amount > 0) amount += FusionGameplay.NativeFlatArmorMastery(status, recipient, IsEquippedAura(status?.Effect, recipient));
+            if (amount > 0 && !FusionGameplay.HasEquipmentStatusMastery(status))
+                amount += FusionGameplay.NativeFlatArmorMastery(status, recipient, IsEquippedAura(status?.Effect, recipient));
             return ApplyAuraAndBuffStat(amount, status, recipient);
         }
 
         private static int ApplyAuraAndBuffStat(int amount, StatusEffect status, Stats recipient) =>
             status != null && IsEquippedAura(status.Effect, recipient)
-                ? ApplyAuraStat(status.Effect, amount, recipient) : ApplyBuffStat(amount, status, recipient);
+                ? ApplyAuraStat(status.Effect, amount, recipient)
+                : ApplyBuffStat(FusionGameplay.ScaleEquipmentStatusStat(amount, status), status, recipient);
 
         private static int ApplyBuffStat(int amount, StatusEffect status, Stats recipient)
         {

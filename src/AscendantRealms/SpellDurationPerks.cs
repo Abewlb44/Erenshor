@@ -27,7 +27,7 @@ namespace AscendantRealms
             var frame = game?.resolver;
             if (frame == null || frame.Caster != __3 || !IsDurationPerkEffect(__0) || __instance.StatusEffects == null) return;
             bool ranked = HasSpellTierNode(frame.Spell) && game.ledger.Rank(SpellKey(frame.Spell)) >= 4;
-            if (!ranked && !CanExtendNativeBuff(__instance, __0, __3)) return;
+            if (!ranked && !CanExtendNativeBuff(__instance, __0, __3) && !(PaladinPrototypeActive && IsSolarWinds(frame.Spell))) return;
             foreach (var status in __instance.StatusEffects)
                 if (status != null && status.Effect == __0 && status.Owner == __3)
                 {

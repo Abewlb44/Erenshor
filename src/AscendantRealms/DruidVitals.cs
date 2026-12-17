@@ -17,6 +17,8 @@ namespace AscendantRealms
         private readonly Dictionary<RectTransform, Vector3> wardHudOffsets = new Dictionary<RectTransform, Vector3>();
         private GUIStyle druidTimer;
         private GUIStyle druidTooltip;
+        private static Texture2D sunConvictionOrb, moonConvictionOrb;
+        private static GUIStyle convictionLabel;
 
         private const float WardHudHeight = 6f;
         private const float WardHudGap = 1f;
@@ -140,9 +142,12 @@ namespace AscendantRealms
             bool hasArmor = rankArmor.TryGetValue(player, out var armor) && armor.End > Time.time && armor.DefenseKey != null;
             bool wardVisible = wardHudTrack != null && wardHudTrack.isActiveAndEnabled;
             bool sealActive = PaladinSealActive(player.Myself);
-            int convictionStacks = ConvictionStacks;
+            bool holyGuardActive = holyGuard.Target != null && holyGuard.Until > Time.time && holyGuard.Charges > 0;
+            bool absolutionActive = absolutionGrace.Target == player.Myself && absolutionGrace.Until > Time.time;
+            bool showConviction = PaladinPrototypeActive;
             if (boons.Count == 0 && barriers.Count == 0 && !wardVisible && !fortressed && !covered && !eclipsed && !sentinelReady
-                && !alphaActive && !bondHealing && !hasArmor && stonebreakBonus == 0 && !sealActive && convictionStacks == 0) return;
+                && !alphaActive && !bondHealing && !hasArmor && stonebreakBonus == 0 && !sealActive
+                && !showConviction && !holyGuardActive && !absolutionActive) return;
 
             var health = druidVitals.Healthbar.rectTransform;
             var canvas = druidVitals.Healthbar.canvas;
@@ -193,12 +198,14 @@ namespace AscendantRealms
 
             float x = hp.x;
             float overflowY = nativeRowFound ? y + size + 4f * scale : y;
+            float statusBottom = nativeRowFound ? y + size : y;
             int drawn = 0;
             void DrawStatus(int branch, int node, float end, float duration, string description) =>
                 DrawStatusSprite(KeystoneSpell(branch, node).SpellIcon, end, duration, description);
             void DrawStatusSprite(Sprite sprite, float end, float duration, string description, int stacks = 0)
             {
                 var rect = drawn < openSlots.Count ? openSlots[drawn] : new Rect(x, overflowY, size, size);
+                statusBottom = Mathf.Max(statusBottom, rect.yMax);
                 AtlasBoardSkin.Fill(rect, new Color(.10f, .12f, .15f, .94f));
                 if (sprite != null)
                 {
@@ -262,10 +269,16 @@ namespace AscendantRealms
                 DrawWardOrArmor(armor.DefenseKey, armor.End, armor.Duration, $"+{armor.Flat} AC");
             if (sealActive)
                 DrawStatusSprite(PaladinSpell(paladinSeal.Art).SpellIcon, paladinSeal.Expires, PaladinSealDuration(paladinSeal.Rank),
-                    $"{PaladinArtName(paladinSeal.Art)} · {paladinSeal.Charges} charges remaining");
-            if (convictionStacks > 0)
-                DrawStatusSprite(PaladinSpell(PaladinArt.BladeOfConviction).SpellIcon, conviction.Expires, ConvictionLifetime,
-                    $"Conviction {convictionStacks}/{MaxConviction}\nSpenders use up to 3 stacks per cast.", convictionStacks);
+                    $"{PaladinArtName(paladinSeal.Art)} · Releases on Judgment");
+            if (holyGuardActive)
+            {
+                var art = holyGuard.Art;
+                DrawStatusSprite(PaladinSpell(art).SpellIcon, holyGuard.Until, ExtendBuff(holyGuard.Rank >= 4 ? 9f : 6f),
+                    $"{PaladinArtName(art)} · {holyGuard.Target.MyStats.MyName}", holyGuard.Charges);
+            }
+            if (absolutionActive)
+                DrawStatusSprite(PaladinSpell(PaladinArt.RestoringVow).SpellIcon, absolutionGrace.Until, ExtendBuff(8f),
+                    $"Absolution · +{absolutionGrace.Percent}% healing received");
             foreach (var effect in boons)
             {
                 if (effect.Value.End <= Time.time || (effect.Key.Target != player.Myself
@@ -314,6 +327,17 @@ namespace AscendantRealms
             if (eclipsed)
                 DrawStatus(10, 18, eclipse.End, eclipse.Duration,
                     $"Total Eclipse\nAbsorbs {EclipseAbsorbPercent}% of each hostile direct hit.\nDamage toward counter: {eclipse.IncomingDamage:N0}/{eclipse.Threshold:N0}.");
+            if (showConviction)
+            {
+                var (sun, moon) = ConvictionOrbs;
+                float left = Mathf.Clamp(hp.x, 0f, Mathf.Max(0f, Screen.width - 144f * scale));
+                float top = statusBottom + 3f * scale;
+                if (top + 38f * scale > Screen.height) top = Mathf.Max(0f, hp.y - 41f * scale);
+                if (DrawConvictionOrbs(left, top, scale, sun, moon, lunar: false).Contains(mouse))
+                    tooltip = $"Sun Conviction {sun} · {sun + moon}/{MaxConviction} total\nSolar spells and Paladin strikes build Sun orbs. Spenders use both types.";
+                if (DrawConvictionOrbs(left, top + 20f * scale, scale, moon, sun, lunar: true).Contains(mouse))
+                    tooltip = $"Moon Conviction {moon} · {sun + moon}/{MaxConviction} total\nLunar spells and effective combat heals build Moon orbs. Spenders use both types.";
+            }
             if (tooltip == null) return;
             if (druidTooltip == null)
                 druidTooltip = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleLeft, wordWrap = true, padding = new RectOffset(8, 8, 4, 4) };
@@ -321,6 +345,79 @@ namespace AscendantRealms
             var content = new GUIContent(tooltip);
             GUI.Box(new Rect(Mathf.Clamp(mouse.x + 13, 0, Screen.width - tooltipWidth), mouse.y + 13,
                 tooltipWidth, druidTooltip.CalcHeight(content, tooltipWidth)), content, druidTooltip);
+        }
+
+        private static Rect DrawConvictionOrbs(float x, float y, float scale, int stacks, int other, bool lunar)
+        {
+            if (!sunConvictionOrb) sunConvictionOrb = CreateConvictionIcon(lunar: false);
+            if (!moonConvictionOrb) moonConvictionOrb = CreateConvictionIcon(lunar: true);
+            convictionLabel ??= new GUIStyle(GUI.skin.label)
+                { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
+            convictionLabel.fontSize = Mathf.Max(8, Mathf.RoundToInt(11f * scale));
+            convictionLabel.normal.textColor = lunar ? new Color(.71f, .86f, 1f) : new Color(1f, .81f, .42f);
+            float labelWidth = 39f * scale, diameter = 18f * scale, step = 20f * scale;
+            var bounds = new Rect(x, y, labelWidth + step * (MaxConviction - 1) + diameter + 5f * scale, diameter);
+            var old = GUI.color;
+            AtlasBoardSkin.Fill(bounds, new Color(.055f, .065f, .095f, .90f));
+            GUI.color = Color.white;
+            GUI.Label(new Rect(x + 4f * scale, y, labelWidth, diameter), lunar ? "Moon" : "Sun", convictionLabel);
+            for (int i = 0; i < MaxConviction; i++)
+            {
+                GUI.color = i < stacks ? Color.white : i >= MaxConviction - other
+                    ? new Color(.47f, .48f, .54f, .23f) : new Color(.53f, .54f, .59f, .70f);
+                GUI.DrawTexture(new Rect(x + labelWidth + i * step, y, diameter, diameter),
+                    lunar ? moonConvictionOrb : sunConvictionOrb);
+            }
+            GUI.color = old;
+            return bounds;
+        }
+
+        private static Texture2D CreateConvictionIcon(bool lunar)
+        {
+            const int size = 48;
+            var icon = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color[size * size];
+            var edge = lunar ? new Color(.36f, .64f, .91f) : new Color(.91f, .57f, .20f);
+            var shadow = lunar ? new Color(.065f, .12f, .27f) : new Color(.31f, .095f, .04f);
+            var light = lunar ? new Color(.81f, .94f, 1f) : new Color(1f, .84f, .38f);
+            float Mask(float distance) => Mathf.Clamp01(.5f + distance * size);
+            for (int row = 0; row < size; row++)
+            for (int col = 0; col < size; col++)
+            {
+                var p = new Vector2((col + .5f) / size - .5f, (row + .5f) / size - .5f);
+                float radius = p.magnitude;
+                float glint = Mathf.Clamp01(.57f + p.y) * .75f;
+                Color rim = Color.Lerp(edge * .68f, edge, glint);
+                Color inside = Color.Lerp(shadow, edge, Mathf.Clamp01(.32f - radius * .7f + p.y * .24f));
+                Color color = Color.Lerp(rim, inside, Mask(.416f - radius));
+                float symbol;
+                if (lunar)
+                {
+                    float disc = .291f - (p + new Vector2(.044f, .02f)).magnitude;
+                    float bite = (p - new Vector2(.078f, .075f)).magnitude - .235f;
+                    symbol = Mask(Mathf.Min(disc, bite));
+                }
+                else
+                {
+                    float ray = Mathf.Pow(Mathf.Max(0f, Mathf.Cos(Mathf.Atan2(p.y, p.x) * 8f)), 2.4f);
+                    symbol = Mask(Mathf.Max(.194f - radius, Mathf.Min(radius - .222f, .225f + .127f * ray - radius)));
+                }
+                color = Color.Lerp(color, Color.Lerp(edge, light, Mathf.Clamp01(.76f + p.y)), symbol);
+                color.a = Mask(.475f - radius);
+                pixels[row * size + col] = color;
+            }
+            icon.SetPixels(pixels);
+            icon.Apply(false, true);
+            return icon;
+        }
+
+        private static void DisposeConvictionIcons()
+        {
+            if (sunConvictionOrb) UnityEngine.Object.Destroy(sunConvictionOrb);
+            if (moonConvictionOrb) UnityEngine.Object.Destroy(moonConvictionOrb);
+            sunConvictionOrb = moonConvictionOrb = null;
+            convictionLabel = null;
         }
 
         private static float StatusProgress(float remaining, float duration) =>

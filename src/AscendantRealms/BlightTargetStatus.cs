@@ -12,7 +12,7 @@ namespace AscendantRealms
         private readonly Dictionary<Character, (StatusEffect Effect, float Ends)> blightDebuffs
             = new Dictionary<Character, (StatusEffect, float)>();
 
-        private enum EnemyDebuff { Chill, Freeze, Ignition, Venom, Bleed, SerpentVenom, Root, Stun, ArmorCrack, Scorch, Slow, Airborne, BramblePoison, FlameCrown, ThunderMark, DreamPrison, DreamPrisonSlow, PaladinMoonlit, PaladinSunlit, PaladinSunder, SpreadingPoison, DreamBond, ConvergenceBind, StarlightPin, BrambleResistance, TangleResistance, ToxicityResistance, MeltingBonesResistance }
+        private enum EnemyDebuff { Chill, Freeze, Ignition, Venom, Bleed, SerpentVenom, Root, Stun, ArmorCrack, Scorch, Slow, Airborne, BramblePoison, FlameCrown, ThunderMark, DreamPrison, DreamPrisonSlow, PaladinMoonlit, PaladinSunlit, PaladinSunder, SpreadingPoison, DreamBond, ConvergenceBind, StarlightPin, BrambleResistance, TangleResistance, ToxicityResistance, MeltingBonesResistance, JudgmentOfDawn, JudgmentOfTheChalice, MercyJudgment, JudgmentOfTheWellspring }
         private readonly Dictionary<(Character Target, EnemyDebuff Kind), (StatusEffect Effect, float Ends)> enemyDebuffs
             = new Dictionary<(Character, EnemyDebuff), (StatusEffect, float)>();
         private readonly Dictionary<EnemyDebuff, Spell> enemyDebuffSpells = new Dictionary<EnemyDebuff, Spell>();
@@ -89,12 +89,24 @@ namespace AscendantRealms
                     EnemyDebuff.DreamBond => ("Dream Prison · Bonded", 15, 18),
                     EnemyDebuff.ConvergenceBind => ("Grand Convergence · Bound", 8, 18),
                     EnemyDebuff.StarlightPin => ("Starlight Arrow · Pinned", 8, 19),
-                    EnemyDebuff.PaladinMoonlit => ("Moonlit · Syzygy", 8, 19),
-                    EnemyDebuff.PaladinSunlit => ("Sunlit · Syzygy", 5, 18),
+                    EnemyDebuff.PaladinMoonlit => ("Moonlit · Paladin mark", 8, 19),
+                    EnemyDebuff.PaladinSunlit => ("Sunlit · Paladin mark", 5, 18),
                     EnemyDebuff.PaladinSunder => ("Sundered · Verdict or Consecration", 14, 19),
+                    EnemyDebuff.JudgmentOfDawn => ("Judgment of Dawn", 5, 18),
+                    EnemyDebuff.JudgmentOfTheWellspring => ("Judgment of the Wellspring", 6, 18),
+                    EnemyDebuff.JudgmentOfTheChalice => ("Judgment of the Chalice", 6, 18),
+                    EnemyDebuff.MercyJudgment => ("Judgment of Mercy", 6, 18),
                     _ => ("Scorched", 5, 19)
                 };
-                var iconSource = (kind == EnemyDebuff.TangleResistance ? GameData.SpellDatabase?.GetSpellByID(TangleId) : null)
+                var iconSource = (kind switch
+                    {
+                        EnemyDebuff.TangleResistance => GameData.SpellDatabase?.GetSpellByID(TangleId),
+                        EnemyDebuff.JudgmentOfDawn => PaladinSpell(PaladinArt.SealOfDawn),
+                        EnemyDebuff.JudgmentOfTheWellspring => PaladinSpell(PaladinArt.SealOfTheWellspring),
+                        EnemyDebuff.JudgmentOfTheChalice => PaladinSpell(PaladinArt.HallowedChalice),
+                        EnemyDebuff.MercyJudgment => PaladinSpell(PaladinArt.MeasuredMercy),
+                        _ => null
+                    })
                     ?? KeystoneSpell(branch, node);
                 spell = ScriptableObject.CreateInstance<Spell>();
                 spell.hideFlags = HideFlags.HideAndDontSave;
@@ -114,6 +126,10 @@ namespace AscendantRealms
                     EnemyDebuff.DreamBond => DreamBondDescription,
                     EnemyDebuff.ConvergenceBind => "Starting Starlight Arrow on this target triggers its pin and bonus mana drain.",
                     EnemyDebuff.StarlightPin => "Pinned in place by Starlight Arrow.",
+                    EnemyDebuff.JudgmentOfDawn => "The judging Paladin’s next melee hit detonates this mark.",
+                    EnemyDebuff.JudgmentOfTheWellspring => "Your landed melee strikes restore mana while this mark has uses remaining.",
+                    EnemyDebuff.JudgmentOfTheChalice => "Direct hits from injured allies heal them while this mark has uses remaining.",
+                    EnemyDebuff.MercyJudgment => "Injured allies recover health on direct hits while this mark has uses remaining.",
                     _ => name
                 };
                 spell.SpellIcon = iconSource.SpellIcon;

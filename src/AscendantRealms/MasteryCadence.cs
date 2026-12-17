@@ -71,11 +71,13 @@ namespace AscendantRealms
                 int events = art switch
                 {
                     PaladinArt.Consecration => ConsecrationPulses(rank),
-                    PaladinArt.CircleOfStone or PaladinArt.RestoringVow => PaladinRolePulseCount(art, PaladinTier(rank)),
+                    PaladinArt.CircleOfStone => PaladinRolePulseCount(art, PaladinTier(rank)),
+                    PaladinArt.KeepTheCandle => SunspirePulses(rank),
                     PaladinArt.EverlastingLight => 3,
-                    PaladinArt.SealOfDawn or PaladinArt.HallowedChalice => PaladinSealCharges(rank),
-                    PaladinArt.KeepTheCandle when rank >= 4 && candleConvictionSpent >= 2 => 2,
-                    PaladinArt.GuardiansResolve or PaladinArt.RadiantArsenal when capstoneStance.Art == art
+                    PaladinArt.SealOfDawn or PaladinArt.HallowedChalice => 3,
+                    PaladinArt.GuardiansResolve when rank >= 8 => 2,
+                    PaladinArt.MeasuredMercy => rank >= 8 ? 5 : rank >= 2 ? 4 : 3,
+                    PaladinArt.RadiantArsenal when capstoneStance.Art == art
                         => capstoneStance.Charges + 1,
                     _ => 1
                 };

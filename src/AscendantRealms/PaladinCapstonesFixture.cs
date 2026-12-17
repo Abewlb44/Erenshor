@@ -204,12 +204,12 @@ namespace AscendantRealms
                 masteryCreditWindows.Clear();
 
                 foreach (int rank in new[] { 0, 10 })
-                foreach (var art in arts.Where(art => !HasPaladinRole(art)))
+                foreach (var art in arts.Where(PaladinCapstones.ContainsKey))
                 {
                     string key = PaladinKey(art);
                     var spell = PaladinSpell(art);
                     var spec = CapstoneOf(art);
-                    bool requiresTwo = art is PaladinArt.BladeOfConviction or PaladinArt.RadiantArsenal;
+                    bool requiresTwo = art == PaladinArt.RadiantArsenal;
                     Equip(!requiresTwo);
                     ChangePaladinAtlas(atlas => { atlas.Reset(); return true; });
                     Check(!OwnPaladinArt(art) && !WithCastableKeystones(caster.MySpells).Contains(spell),
@@ -293,16 +293,16 @@ namespace AscendantRealms
                     }
                 }
                 ChangePaladinAtlas(atlas => { atlas.Reset(); return true; });
-                UnlockPaladinArt(PaladinArt.BladeOfConviction);
-                string bladeKey = PaladinKey(PaladinArt.BladeOfConviction);
+                UnlockPaladinArt(PaladinArt.MoonfallCleave);
+                string bladeKey = PaladinKey(PaladinArt.MoonfallCleave);
                 ledger.AddCopies(bladeKey, FusionLedger.CopyLimit(bladeKey));
                 for (int step = 0; step < 10; step++)
-                    Check(ledger.Upgrade(bladeKey), $"Blade of Conviction fused to +{step + 1} for the rank preview check");
+                    Check(ledger.Upgrade(bladeKey), $"Moonfall Cleave fused to +{step + 1} for the rank preview check");
                 Equip(true);
                 AscendantRealmsPlugin.OpenInventoryWorkspace(-1);
                 var panel = AccessTools.Field(typeof(AscendantRealmsPlugin), "activeAtlas").GetValue(null);
                 AccessTools.DeclaredMethod(typeof(AscendantRealmsPlugin), "SelectPaladinMapNode")
-                    .Invoke(panel, new object[] { PaladinArt.BladeOfConviction, false });
+                    .Invoke(panel, new object[] { PaladinArt.MoonfallCleave, false });
                 Check((int)AccessTools.Field(typeof(AscendantRealmsPlugin), "rankPreview").GetValue(panel) == 10,
                     "The allocated endpoint opens at the spell’s current +10 rank");
                 yield return new WaitForEndOfFrame();
@@ -420,8 +420,8 @@ namespace AscendantRealms
             }
             check(ConvictionStacks == MaxConviction, "Conviction is capped at five stacks");
             ReleasePaladinArt(player, caster, PaladinArt.GuardiansResolve, 10, 0);
-            check(ConvictionStacks == 2 && capstoneStance.Spent == 3 && capstoneStance.Charges == 4,
-                "Guardian’s Resolve spends exactly three stacks and gains an extra counter at higher rank");
+            check(ConvictionStacks == 0 && capstoneStance.Spent == 5 && capstoneStance.Charges == 4,
+                "Guardian’s Resolve spends all five orbs and gains an extra counter at higher rank");
 
             var moon = SpellConstellations.CatalogForClass(player.CharacterClass).First(spell => spell.SpellName == "Moon Bolt");
             var mend = SpellConstellations.CatalogForClass(player.CharacterClass).First(spell => spell.SpellName == "Minor Healing");
@@ -503,7 +503,7 @@ namespace AscendantRealms
             recentSpellDamage.Remove(syzygyKey);
             for (int attempt = 0; attempt < 5 && !recentSpellDamage.ContainsKey(syzygyKey); attempt++)
             {
-                conviction = (caster, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, 3, Time.time + 18f, 0);
+                conviction = (caster, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, 0, 3, Time.time + 18f, 0);
                 ApplyPaladinMark(enemy, true, 10f, moon.SpellName);
                 ReleasePaladinArt(player, enemy, syzygy, 10, 0);
                 yield return null;
@@ -559,7 +559,7 @@ namespace AscendantRealms
 
             check(UnlockPaladinArt(PaladinArt.KeepTheCandle), "Allocated Keep the Candle for the healing echo test");
             conviction = (caster, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle,
-                MaxConviction, Time.time + ConvictionLifetime, 0);
+                0, MaxConviction, Time.time + ConvictionLifetime, 0);
             string candle = PaladinKey(PaladinArt.KeepTheCandle);
             ledger.AddCopies(candle, FusionLedger.CopyLimit(candle));
             while (ledger.Upgrade(candle)) { }
@@ -594,7 +594,7 @@ namespace AscendantRealms
                 enemy.MyStats.CurrentHP = enemy.MyStats.CurrentMaxHP;
                 ReleasePaladinArt(player, enemy, PaladinArt.Judgment, 4, 0);
                 if (!HasSunder(enemy)) continue;
-                conviction = (caster, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, 3, Time.time + 18f, 0);
+                conviction = (caster, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, 3, 0, Time.time + 18f, 0);
                 ReleasePaladinArt(player, enemy, verdict, 10, 0);
             }
             check(ConvictionStacks == 0 && !HasSunder(enemy) && recentSpellDamage.TryGetValue(verdictKey, out var verdictHit)
@@ -605,7 +605,7 @@ namespace AscendantRealms
             string arsenalKey = PaladinKey(arsenal);
             ledger.AddCopies(arsenalKey, FusionLedger.CopyLimit(arsenalKey));
             ledger.UpgradeAll(arsenalKey);
-            conviction = (caster, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, 3, Time.time + 18f, 0);
+            conviction = (caster, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, 3, 0, Time.time + 18f, 0);
             ReleasePaladinArt(player, caster, arsenal, 10, 0);
             int arsenalCharges = capstoneStance.Charges;
             check(ConvictionStacks == 0 && capstoneStance.Spent == 3

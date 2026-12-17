@@ -32,8 +32,7 @@ namespace AscendantRealms
 
         private static readonly Dictionary<PaladinArt, Capstone> PaladinCapstones = new Dictionary<PaladinArt, Capstone>
         {
-            [PaladinArt.BulwarkUnbroken] = new Capstone(CapstoneAction.Ward, 14, School.Magic, false, (CapstonePerk.Armor, 12), (CapstonePerk.Duration, 2),
-                (CapstonePerk.MagicResist, 12), (CapstonePerk.Ward, 5), (CapstonePerk.ExtraAlly, 1)),
+
             [PaladinArt.GuardiansResolve] = new Capstone(CapstoneAction.Retaliate, 850, School.Physical, false, (CapstonePerk.Armor, 14), (CapstonePerk.Slow, 18),
                 (CapstonePerk.Charge, 1), (CapstonePerk.Threat, 40), (CapstonePerk.ArmorBreak, 6)),
             [PaladinArt.ShelterOfSoluna] = new Capstone(CapstoneAction.Ward, 0, School.Magic, false, (CapstonePerk.MagicResist, 10), (CapstonePerk.ElementalResist, 12),
@@ -44,8 +43,7 @@ namespace AscendantRealms
                 (CapstonePerk.MagicResist, 12), (CapstonePerk.Heal, 4), (CapstonePerk.Duration, 4)),
             [PaladinArt.RadiantArsenal] = new Capstone(CapstoneAction.Arsenal, 1120, School.Elemental, false, (CapstonePerk.Cinder, 26), (CapstonePerk.Charge, 1),
                 (CapstonePerk.ArmorBreak, 5), (CapstonePerk.Duration, 4), (CapstonePerk.Charge, 1)),
-            [PaladinArt.UnbrokenPromise] = new Capstone(CapstoneAction.Ward, 11, School.Magic, false, (CapstonePerk.Armor, 14), (CapstonePerk.WardCaster, 6),
-                (CapstonePerk.Duration, 3), (CapstonePerk.ElementalResist, 12), (CapstonePerk.Heal, 6)),
+
             [PaladinArt.EverlastingLight] = new Capstone(CapstoneAction.Restore, 0, School.Magic, true, (CapstonePerk.Duration, 2), (CapstonePerk.PoisonResist, 10),
                 (CapstonePerk.ExtraAlly, 1), (CapstonePerk.Mana, 3), (CapstonePerk.Ward, 7))
         };
@@ -54,32 +52,32 @@ namespace AscendantRealms
 
         private static Capstone CapstoneOf(PaladinArt art) => PaladinCapstones[art];
         private static bool CapstoneAttack(PaladinArt art) =>
-            CapstoneOf(art).Action is CapstoneAction.Arsenal or CapstoneAction.Retaliate;
+            PaladinCapstones.TryGetValue(art, out var data) && data.Action is CapstoneAction.Arsenal or CapstoneAction.Retaliate;
         private static bool CapstoneWard(PaladinArt art) =>
-            CapstoneOf(art).Action == CapstoneAction.Ward && CapstoneOf(art).Power > 0
+            PaladinCapstones.ContainsKey(art) && (CapstoneOf(art).Action == CapstoneAction.Ward && CapstoneOf(art).Power > 0
             || CapstoneOf(art).Action == CapstoneAction.Retaliate
-            || CapstoneBonus(art, 10, CapstonePerk.Ward) + CapstoneBonus(art, 10, CapstonePerk.WardCaster) > 0;
+            || CapstoneBonus(art, 10, CapstonePerk.Ward) + CapstoneBonus(art, 10, CapstonePerk.WardCaster) > 0);
         private static bool CapstoneHeals(PaladinArt art) =>
-            CapstoneOf(art).Action == CapstoneAction.Heal || CapstoneBonus(art, 10, CapstonePerk.Heal) > 0;
+            PaladinCapstones.ContainsKey(art) && (CapstoneOf(art).Action == CapstoneAction.Heal || CapstoneBonus(art, 10, CapstonePerk.Heal) > 0);
         private static int CapstoneBonus(PaladinArt art, int rank, CapstonePerk perk) =>
             CapstoneOf(art).Perks.Take(PaladinTier(rank)).Where(entry => entry.Effect == perk).Sum(entry => entry.Value);
 
         private static string PaladinWeaponRequirement(PaladinArt art) => art switch
         {
-            PaladinArt.Verdict or PaladinArt.BladeOfConviction or PaladinArt.Daybreak or PaladinArt.RadiantArsenal
+            PaladinArt.Verdict or PaladinArt.MoonfallCleave or PaladinArt.VowOfSteel or PaladinArt.Daybreak or PaladinArt.RadiantArsenal
                 => "a two-handed melee weapon",
-            PaladinArt.IronVigil or PaladinArt.GuardiansResolve => "a one-handed melee weapon and shield",
-            PaladinArt.Rampart or PaladinArt.BulwarkUnbroken => "a shield",
+            PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte => "a one-handed melee weapon and shield",
+            PaladinArt.Rampart => "a shield",
             _ => null
         };
 
         private static bool HasPaladinWeaponFor(PaladinArt art) => art switch
         {
-            PaladinArt.Verdict or PaladinArt.BladeOfConviction or PaladinArt.Daybreak or PaladinArt.RadiantArsenal
+            PaladinArt.Verdict or PaladinArt.MoonfallCleave or PaladinArt.VowOfSteel or PaladinArt.Daybreak or PaladinArt.RadiantArsenal
                 => HasPaladinTwoHander,
-            PaladinArt.IronVigil or PaladinArt.GuardiansResolve => HasPaladinShield
+            PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte => HasPaladinShield
                 && PaladinPrimary is Item weapon && weapon.ThisWeaponType == Item.WeaponType.OneHandMelee && weapon.WeaponDmg > 0,
-            PaladinArt.Rampart or PaladinArt.BulwarkUnbroken => HasPaladinShield,
+            PaladinArt.Rampart => HasPaladinShield,
             _ => true
         };
 
@@ -106,6 +104,7 @@ namespace AscendantRealms
             var spec = CapstoneOf(art);
             float flat = MasteryBonus(MasteryPower(PaladinKey(art)), healing: false, periodic: false);
             if (spec.Element == School.Physical) flat += PhysicalSpellFlat(player, false);
+            flat += PaladinIntelligenceDamage(player, spec.Element);
             if (art == PaladinArt.RadiantArsenal) flat += .5f * PhysicalSpellFlat(player, false);
             if (art == PaladinArt.GuardiansResolve) flat += 2.2f * PaladinShieldArmor() + .6f * player.GetCurrentEnd();
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, PaladinSpell(art), periodic: false);
@@ -126,11 +125,7 @@ namespace AscendantRealms
                 if (spent >= 2 && rank >= (art == PaladinArt.GuardiansResolve ? 4 : 6)) charges++;
                 capstoneStance = (art, caster, rank, charges, Time.time + ExtendBuff(CapstoneDuration(art, rank)),
                     0f, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, spent);
-                if (spec.Action == CapstoneAction.Arsenal)
-                {
-                    KeystoneVisuals.Ring(caster.transform.position, 2.2f, PaladinGold);
-                    return;
-                }
+                if (spec.Action == CapstoneAction.Arsenal) return;
             }
 
             int limit = (spec.Area ? 2 : 1) + CapstoneBonus(art, rank, CapstonePerk.ExtraAlly);
@@ -145,7 +140,8 @@ namespace AscendantRealms
             bool used = false;
             foreach (var ally in allies)
             {
-                KeystoneVisuals.RecipientBloom(ally.transform);
+                if (ally != target)
+                    KeystoneVisuals.PaladinImpact(art, ally.transform.position, .68f, sound: false, secondary: false);
                 int ward = CapstoneWardPercent(art, rank);
                 float convictionWard = art == PaladinArt.GuardiansResolve ? 1f + .12f * spent : 1f;
                 if (art == PaladinArt.SharedSanctuary && ally.MyStats.CurrentHP * 2L <= ally.MyStats.CurrentMaxHP)
@@ -180,15 +176,8 @@ namespace AscendantRealms
                     used |= RestoreMana(ally.MyStats, recovered, name) > 0;
                 }
             }
-            if (art == PaladinArt.UnbrokenPromise && paladinSeal.Art == PaladinArt.SealOfDawn && paladinSeal.Expires > Time.time
-                && paladinSeal.Scene == caster.gameObject.scene.handle && OwnPaladinArt(PaladinArt.SealOfDawn))
-            {
-                paladinSeal.Charges = Math.Min(PaladinSealCharges(paladinSeal.Rank), paladinSeal.Charges + (rank >= 6 ? 2 : 1));
-                paladinSeal.Expires = Mathf.Max(paladinSeal.Expires, Time.time + 8f);
-            }
             GrantCapstoneCasterWard(player, art, rank);
             if (used) AddMasteryExperience(caster, key);
-            PlayKeystoneAccent(Technique.Grove, target.transform.position, charge: false);
         }
 
         private static float CapstoneDuration(PaladinArt art, int rank) =>
@@ -243,7 +232,7 @@ namespace AscendantRealms
         {
             var nearby = TierEnemies(player.Myself, origin.transform.position, origin, targets, 5f).ToArray();
             if (nearby.Length == 0) return;
-            KeystoneVisuals.Wave(origin.transform.position, 5f, PaladinGold, .09f, .55f);
+            KeystoneVisuals.PaladinPulse(art, origin.transform.position, 5f);
             foreach (var foe in nearby) ExpansionHit(player, foe, art, Math.Max(1, amount), award: false, school: school);
         }
 
@@ -272,10 +261,10 @@ namespace AscendantRealms
             int dealt = ExpansionHit(owner.MyStats, enemy, stance.Art, amount);
             if (dealt <= 0) return;
             ApplyCapstoneEnemyPerks(owner.MyStats, enemy, stance.Art, stance.Rank, dealt);
-            if (retaliating && stance.Spent == 3 && stance.Rank >= 10 && enemy.Alive) MarkTierExposure(enemy, 8);
+            if (retaliating && stance.Spent >= 3 && stance.Rank >= 10 && enemy.Alive) MarkTierExposure(enemy, 8);
             int cinder = CapstoneBonus(stance.Art, stance.Rank, CapstonePerk.Cinder);
             if (cinder > 0)
-                CapstoneSplash(owner.MyStats, enemy, stance.Art, Pct(dealt, cinder), stance.Spent == 3 && stance.Rank >= 10 && stance.Charges == 1 ? 2 : 1);
+                CapstoneSplash(owner.MyStats, enemy, stance.Art, Pct(dealt, cinder), stance.Spent >= 3 && stance.Rank >= 10 && stance.Charges == 1 ? 2 : 1);
         }
 
         private string CapstoneDescription(PaladinArt art, int rank, Stats player)
@@ -297,7 +286,6 @@ namespace AscendantRealms
                 _ => $"Ward yourself for {CapstoneWardPercent(art, rank) * CapstoneWardScale(rank):0.##}% maximum HP for {duration:0.##}s before buff potency and mastery. Up to {charges} attackers that damage you in melee take {CapstoneDamage(player, art, rank):N0} physical damage in return, once every 1.3s."
             };
             if (art == PaladinArt.SharedSanctuary) effect += " Prioritizes the lowest-health allies. Allies at or below half health receive 30% more absorption.";
-            if (art == PaladinArt.UnbrokenPromise) effect += $" Replenishes up to {(rank >= 6 ? 2 : 1)} charges of your active Seal of the Dawn and leaves at least 8s on its timer.";
             if (requirement != null) effect = $"Requires {requirement}.\n{effect}";
             var perks = CapstoneMilestones(art).Take(PaladinTier(rank)).ToArray();
             return perks.Length == 0 ? effect : effect + "\n\n" + string.Join("\n", perks);
@@ -317,7 +305,6 @@ namespace AscendantRealms
                 CapstonePerk.Mana => $"Add up to {perk.Value}% maximum mana restoration, subject to the level and mana limits.",
                 CapstonePerk.ExtraAlly => "Reach one more nearby ally, prioritizing lower health.",
                 CapstonePerk.Duration when art == PaladinArt.EverlastingLight => "The healing pulses are 1.6s apart.",
-                CapstonePerk.Duration when art == PaladinArt.UnbrokenPromise => $"Extend the ward by {perk.Value}s and replenish up to two Seal of the Dawn charges.",
                 CapstonePerk.Duration => $"Extend the effect by {perk.Value}s.",
                 CapstonePerk.WardCaster => $"Ward yourself for {perk.Value}% maximum HP for 6s.",
                 CapstonePerk.Charge => "Gain one more charge.",

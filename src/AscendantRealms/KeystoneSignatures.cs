@@ -39,7 +39,7 @@ namespace AscendantRealms
             new Color(.89f, .75f, .52f), new Color(.69f, .73f, 1f)
         };
 
-        internal static void NamedRelease(int branch, int node, Vector3 center, Vector3 facing) =>
+        internal static GameObject NamedRelease(int branch, int node, Vector3 center, Vector3 facing) =>
             CreateSignatureCue(branch, node, center, facing, charge: false, duration: .92f);
 
         internal static GameObject NamedCharge(int branch, int node, Vector3 center, Vector3 facing, float duration) =>
@@ -47,14 +47,17 @@ namespace AscendantRealms
 
         private static GameObject CreateSignatureCue(int branch, int node, Vector3 center, Vector3 facing, bool charge, float duration)
         {
-            if (!PrepareMaterial() || duration <= 0f || KeystoneSignatureCue.AtCapacity) return null;
             var signature = Signatures[branch, node - 18];
-            var tint = FamilyTints[branch];
+            return DrawSignatureCue(signature.ToString(), SignaturePaths(signature), FamilyTints[branch], SignatureMotion(signature), center, facing, charge, duration);
+        }
+
+        private static GameObject DrawSignatureCue(string name, Vector2[][] paths, Color tint,
+            (float Lift, float Tilt, float Turn, KeystoneParticles.Motion Particles) profile, Vector3 center, Vector3 facing, bool charge, float duration)
+        {
+            if (!PrepareMaterial() || duration <= 0f || KeystoneSignatureCue.AtCapacity) return null;
             var forward = Vector3.ProjectOnPlane(facing, Vector3.up).normalized;
             if (forward.sqrMagnitude < .1f) forward = Vector3.forward;
-            var paths = SignaturePaths(signature);
-            var profile = SignatureMotion(signature);
-            var effect = new GameObject("Grand Atlas " + (charge ? "charge " : "release ") + signature)
+            var effect = new GameObject("Grand Atlas " + (charge ? "charge " : "release ") + name)
                 { hideFlags = HideFlags.DontSave };
             if (Physics.Raycast(center + Vector3.up * .9f, Vector3.down, out var floor, 2.3f,
                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
@@ -74,7 +77,7 @@ namespace AscendantRealms
             }
             effect.AddComponent<KeystoneSignatureCue>().Begin(strokes, tint, profile.Lift, profile.Tilt, profile.Turn, duration, charge);
             if (!charge)
-                KeystoneParticles.Emit(center + Vector3.up * .36f, tint, profile.Particles, 8, .72f, .65f);
+                KeystoneParticles.Emit(center + Vector3.up * .36f, tint, profile.Particles, 8, .72f, .65f, signature: true);
             return effect;
         }
 
@@ -225,10 +228,10 @@ namespace AscendantRealms
             {
                 var line = strokes[i];
                 var core = Color.Lerp(tint, Color.white, i % 2 == 0 ? .34f : .54f);
-                core.a = (.30f + .70f * reveal) * fade * (charge ? .62f : .92f);
+                core.a = (.30f + .70f * reveal) * fade * (charge ? .27f : .37f);
                 line.startColor = core;
                 line.endColor = new Color(tint.r, tint.g, tint.b, core.a * .72f);
-                line.startWidth = (i == 0 ? .054f : .037f) * Mathf.Lerp(.85f, 1.12f, reveal);
+                line.startWidth = (i == 0 ? .036f : .023f) * Mathf.Lerp(.85f, 1.12f, reveal);
                 line.endWidth = line.startWidth * .72f;
             }
         }

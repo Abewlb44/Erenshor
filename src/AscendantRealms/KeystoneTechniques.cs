@@ -30,6 +30,9 @@ namespace AscendantRealms
             if (animator != null) animator.SetTrigger("CastAtk");
             var release = focused ?? caster;
             KeystoneVisuals.NamedRelease(branch, node, release.transform.position, caster.transform.forward);
+            if (release == caster)
+                KeystoneSpellEffects.Impact(KeystoneSpellEffects.DruidFamily(branch, node), caster.transform.position,
+                    caster.transform.forward, .72f, light: false);
         }
 
         private static int TechniqueDamage(int damage, int percent, int rank) =>

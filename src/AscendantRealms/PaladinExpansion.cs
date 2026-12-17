@@ -7,22 +7,28 @@ namespace AscendantRealms
 {
     internal sealed partial class FusionGameplay
     {
-        private (PaladinArt Art, int Rank, int Charges, float Expires, float Ready, int Scene) paladinSeal;
+        private (Character Owner, PaladinArt Art, int Rank, float Expires, int Scene) paladinSeal;
+        private (Character Owner, Character Enemy, PaladinArt Art, int Rank, int Hits, float Expires, float Ready) paladinJudgment;
 #if PALADIN_FIXTURE
         private Action<PaladinArt, Character> observeExpansionHit;
 #endif
 
         private static bool ExtendedPaladinArt(PaladinArt art) => art > PaladinArt.Dawnseal;
         private static int PaladinTier(int rank) => rank / 2;
+        private static bool IsPaladinSeal(PaladinArt art) =>
+            art is PaladinArt.SealOfDawn or PaladinArt.HallowedChalice or PaladinArt.SealOfTheWellspring;
         private static bool PaladinTicks(PaladinArt art) =>
-            art is PaladinArt.Consecration or PaladinArt.CircleOfStone or PaladinArt.RestoringVow;
-        private static bool PaladinHealTicks(PaladinArt art) => art is PaladinArt.KeepTheCandle or PaladinArt.EverlastingLight;
+            art is PaladinArt.Consecration or PaladinArt.CircleOfStone or PaladinArt.KeepTheCandle;
+        private static bool PaladinHealTicks(PaladinArt art) => art == PaladinArt.EverlastingLight;
         private static bool PaladinHeals(PaladinArt art) =>
             art is PaladinArt.Dawnseal or PaladinArt.MeasuredMercy or PaladinArt.DawnsBlessing or PaladinArt.RestoringVow
                 || !HasPaladinRole(art) && IsPaladinCapstone(art) && CapstoneHeals(art);
         private static GameData.DamageType PaladinElement(PaladinArt art) => art switch
         {
-            PaladinArt.Verdict or PaladinArt.IronVigil or PaladinArt.Judgment or PaladinArt.Daybreak => GameData.DamageType.Physical,
+            _ when IsHolyRework(art) => GameData.DamageType.Magic,
+            _ when IsCelestialWeaponArt(art) => GameData.DamageType.Physical,
+            PaladinArt.Judgment => GameData.DamageType.Physical,
+            PaladinArt.SealOfTheWellspring => GameData.DamageType.Magic,
             PaladinArt.Consecration => GameData.DamageType.Elemental,
             PaladinArt.EclipseFocus => GameData.DamageType.Void,
             _ when HasPaladinRole(art) => PaladinRoleSchool(art),
@@ -36,7 +42,7 @@ namespace AscendantRealms
         private static bool ExpansionTarget(Stats player, PaladinArt art, Character choice, out Character target)
         {
             target = player.Myself;
-            if (art is PaladinArt.Consecration or PaladinArt.StandTheLine or PaladinArt.SealOfDawn or PaladinArt.HallowedChalice)
+            if (art == PaladinArt.Consecration)
                 return true;
             bool friendly = art is PaladinArt.FaithAegis or PaladinArt.MeasuredMercy;
             if (friendly && (choice == null || choice == target || !Friendly(choice, target))) return true;
@@ -76,17 +82,19 @@ namespace AscendantRealms
                 PaladinArt.EclipseFocus => 3450,
                 PaladinArt.Consecration => 650,
                 PaladinArt.UnyieldingSentence => 3750,
-                PaladinArt.Daybreak => 2850,
                 PaladinArt.SealOfDawn => 620,
-                _ => 0
+                PaladinArt.SealOfTheWellspring => 420,
+                _ => CelestialWeaponBudget(art)
             };
             if (budget == 0) return 0;
             var spell = PaladinSpell(art);
             float flat = MasteryBonus(MasteryPower(PaladinKey(art)), healing: false, periodic: periodic);
             bool physical = spell.MyDamageType == GameData.DamageType.Physical;
             if (physical) flat += PhysicalSpellFlat(player, periodic);
+            flat += PaladinIntelligenceDamage(player, spell.MyDamageType, periodic);
             if (art == PaladinArt.IronVigil) flat += 2.2f * PaladinShieldArmor() + .6f * player.GetCurrentEnd();
-            float baseDamage = budget * Mathf.Clamp(player.Level, 1, 35) / 35f + flat;
+            if (IsCelestialWeaponArt(art) && !IsCelestialCleave(art)) flat += 1.65f * PaladinShieldArmor() + .55f * player.GetCurrentEnd();
+            float baseDamage = budget * (physical ? 1.08f : 1f) * Mathf.Clamp(player.Level, 1, 35) / 35f + flat;
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, spell, periodic);
             float physicalMultiplier = physical ? 1f + WorldrootGameplay.PhysicalDamagePercent(player) / 100f : 1f;
             return Mathf.Max(1, Mathf.RoundToInt(RankedDamage(baseDamage, rank) * share * physicalMultiplier
@@ -95,14 +103,19 @@ namespace AscendantRealms
 
         private int ExpansionHit(Stats player, Character enemy, PaladinArt art, int amount,
             KeystoneResonanceCast resonance = null, bool periodic = false, bool award = true,
-            GameData.DamageType? school = null)
+            GameData.DamageType? school = null, bool visualEcho = false, float visualDelay = 0f, float bonusCritical = 0f)
         {
             var caster = player.Myself;
             var element = school ?? PaladinElement(art);
             string key = PaladinKey(art), name = PaladinArtName(art);
+#if PALADIN_FIXTURE
+            observePaladinIntelligenceHit?.Invoke(art, element, amount);
+#endif
             float critical = RollKeystoneDamageCritical(caster, periodic);
+            if (critical > 1f) critical += bonusCritical;
             int dealt = Hit(caster, enemy, Mathf.RoundToInt(amount * critical), canOpen: true,
-                type: element, spellName: name, periodic: periodic, masteryScaled: false);
+                type: element, spellName: name, periodic: periodic, masteryScaled: false,
+                damageLabelOverride: element == GameData.DamageType.Magic && (IsHolyRework(art) || art == PaladinArt.SealOfDawn) ? "Holy" : null);
             ConsiderKeystoneResonance(resonance, caster, enemy, dealt, element);
             if (dealt <= 0) return 0;
 #if PALADIN_FIXTURE
@@ -110,7 +123,18 @@ namespace AscendantRealms
 #endif
             RecordSpellDamage(key, enemy, dealt, periodic);
             if (award) AddMasteryExperience(caster, key);
-            PresentKeystoneHit(enemy, AccentForHit(14, Technique.Quake, element), periodic, critical > 1f);
+            if (art == PaladinArt.Verdict) KeystoneVisuals.ReckoningImpact(enemy.transform, caster.transform,
+                holy: element != GameData.DamageType.Physical, critical: critical > 1f, echo: visualEcho);
+            else if (art == PaladinArt.IronVigil)
+                KeystoneSpellEffects.After(visualDelay, enemy.transform, KeystoneVisuals.ShieldContact);
+            else if (art == PaladinArt.FaithAegis)
+            {
+                bool? lunar = paladinMarks.TryGetValue(enemy, out var mark) ? mark.Lunar : null;
+                KeystoneSpellEffects.After(visualDelay, enemy.transform, target => KeystoneVisuals.TwinLightsContact(target, lunar));
+            }
+            else if (art == PaladinArt.VowOfSteel) KeystoneVisuals.ReckoningImpact(enemy.transform, caster.transform, holy: false, critical: critical > 1f);
+            else if (art is not (PaladinArt.MeasuredMercy or PaladinArt.KeepTheCandle))
+                KeystoneVisuals.PaladinLanded(art, caster.transform, enemy.transform, periodic, critical > 1f);
             return dealt;
         }
 
@@ -149,6 +173,7 @@ namespace AscendantRealms
             RecordMeter(key, name, restored, true);
             ReportSpellResult(name, periodic ? $"healing echo restores {restored} HP to {ally.MyStats.MyName}."
                 : $"heals {ally.MyStats.MyName} for {restored} HP.");
+            KeystoneVisuals.PaladinHeal(art, ally.transform, periodic);
             return true;
         }
 
@@ -157,37 +182,19 @@ namespace AscendantRealms
             var caster = player.Myself;
             int tier = PaladinTier(rank);
             string key = PaladinKey(art), name = PaladinArtName(art);
-            if (art is PaladinArt.SealOfDawn or PaladinArt.HallowedChalice)
-            {
-                ApplyPaladinSeal(caster, art, rank);
-                return;
-            }
             if (art == PaladinArt.Consecration)
             {
                 CastConsecration(player, ground ?? target.transform.position, rank);
                 return;
             }
-            PlayKeystoneAccent(IsPaladinAttack(art) ? Technique.Quake : Technique.Grove, target.transform.position, charge: false);
             if (IsPaladinAttack(art))
             {
                 CastPaladinStrike(player, target, art, rank, mana);
                 return;
             }
 
-            var nearby = Allies(caster).Where(ally => ally != null && ally.Alive && ally.MyStats != null
-                && Near(ally, target, 8f) && Visible(ally)).Append(target).Distinct()
-                .OrderBy(ally => ally == target ? -1f : (float)ally.MyStats.CurrentHP / ally.MyStats.CurrentMaxHP);
-            KeystoneVisuals.RecipientBloom(target.transform);
             switch (art)
             {
-                case PaladinArt.StandTheLine:
-                    KeystoneVisuals.Wave(caster.transform.position, 6f, PaladinGold, .12f, .8f);
-                    foreach (var ally in nearby.Take(ExpansionAllyCount(tier)))
-                    {
-                        FortifyRank(ally, 5 + tier, 7f + tier, 8 + 2 * tier, defenseKey: key);
-                        if (tier >= 3) ExpansionWard(ally, art, tier, 5f);
-                    }
-                    break;
                 case PaladinArt.FaithAegis:
                     ExpansionWard(target, art, tier, 7f + tier);
                     GrantRankResists(target, 6 + 2 * tier, 4 + tier, 2 + tier, 7f + tier, name);
@@ -198,6 +205,7 @@ namespace AscendantRealms
                     if (ExpansionHeal(target, art, ExpansionHealValue(target, art, rank)))
                     {
                         AddMasteryExperience(caster, key);
+                        GainConviction(caster, GameData.InCombat, CelestialMark.Moon);
                         if (injured && tier >= 2) GrantRankResists(target, 3 + tier, 3 + tier, 0, 5f + tier, name);
                         if (injured && tier >= 5) ExpansionWard(target, art, tier, 5f);
                     }
@@ -211,15 +219,13 @@ namespace AscendantRealms
             int tier = PaladinTier(rank);
             string key = PaladinKey(art), name = PaladinArtName(art);
             var resonance = BeginKeystoneResonance(player, key, name);
-            Color color = art is PaladinArt.IronVigil or PaladinArt.MoonlitReach or PaladinArt.EclipseFocus ? PaladinSilver : PaladinGold;
-            KeystoneVisuals.Bolt(Elevated(caster), Elevated(target), color, art == PaladinArt.IronVigil ? .2f : .09f);
-            KeystoneVisuals.Wave(target.transform.position, art == PaladinArt.Daybreak ? 4.5f : 1.4f, color, .09f, .40f);
             bool marked = HasPaladinMark(target);
             float share = art == PaladinArt.EclipseFocus && marked ? 1.10f + .03f * tier : 1f;
             int dealt = ExpansionHit(player, target, art, ExpansionDamage(player, art, rank, share), resonance);
             if (dealt <= 0) return;
-            if (art is PaladinArt.IronVigil or PaladinArt.Daybreak or PaladinArt.Judgment or PaladinArt.MoonlitReach)
-                GainConviction(caster, inCombat: true);
+            if (art is PaladinArt.IronVigil or PaladinArt.Judgment or PaladinArt.MoonlitReach)
+                GainConviction(caster, inCombat: true, art == PaladinArt.MoonlitReach ? CelestialMark.Moon : CelestialMark.Sun);
+            if (art == PaladinArt.Judgment) ReleaseJudgedSeal(caster, target);
             switch (art)
             {
                 case PaladinArt.IronVigil:
@@ -227,10 +233,10 @@ namespace AscendantRealms
                     foreach (var neighbor in EnemiesNear(caster, target.transform.position, 6f + .3f * tier)
                         .Where(enemy => enemy != target).Take(1 + tier / 2))
                     {
-                        KeystoneVisuals.Bolt(Elevated(from), Elevated(neighbor), color, .14f);
+                        float travel = KeystoneVisuals.ShieldRicochet(from.transform, neighbor.transform);
                         from = neighbor;
                         if (ExpansionHit(player, neighbor, art, ExpansionDamage(player, art, rank, .42f + .03f * tier),
-                                resonance, award: false) > 0 && tier >= 3)
+                                resonance, award: false, visualDelay: travel) > 0 && tier >= 3)
                             ApplyShortSlow(neighbor, 8 + tier, 3f);
                     }
                     if (tier >= 4 && target.Alive) target.MyNPC?.ManageAggro(Pct(dealt, 30), caster);
@@ -265,12 +271,7 @@ namespace AscendantRealms
                     if (!TryTierInterrupt(caster, target)) ApplyShortSlow(target, 9 + tier * 2, 3f + .5f * tier);
                     if (tier >= 3) MarkTierExposure(target, 3 + tier);
                     break;
-                case PaladinArt.Daybreak:
-                    foreach (var enemy in TierEnemies(caster, target.transform.position, target, 1 + tier / 2, 4.5f + .3f * tier))
-                        if (ExpansionHit(player, enemy, art, ExpansionDamage(player, art, rank, .44f + .03f * tier),
-                            resonance, award: false) > 0 && tier >= 3) ArmorCrack(enemy, 3 + tier / 2, 5f);
-                    if (tier >= 5) ArmorCrack(target, 6, 6f);
-                    break;
+
             }
         }
 
@@ -282,14 +283,13 @@ namespace AscendantRealms
             int damage = ExpansionDamage(player, art, rank, periodic: true);
             string key = PaladinKey(art), name = PaladinArtName(art);
             var resonance = BeginKeystoneResonance(player, key, name);
-            PlayKeystoneAccent(Technique.Quake, center, charge: false);
-            KeystoneVisuals.PaladinGroundSeal(center, radius, PaladinGold, 1.2f * pulses);
+            KeystoneVisuals.PaladinField(art, center, radius, 1.2f * pulses);
             bool spentSunder = false;
             for (int pulse = 0; pulse < pulses; pulse++)
                 Schedule(player, .15f + pulse * 1.2f, () =>
                 {
                     if (!OwnPaladinArt(art)) return;
-                    KeystoneVisuals.Wave(center, radius, PaladinGold, .10f, .75f);
+                    KeystoneVisuals.PaladinPulse(art, center, radius);
                     int hits = 0;
                     foreach (var enemy in EnemiesNear(player.Myself, center, radius).Take(3 + (tier >= 4 ? 1 : 0)))
                     {
@@ -312,49 +312,142 @@ namespace AscendantRealms
 
         private void ApplyPaladinSeal(Character caster, PaladinArt art, int rank)
         {
-            int charges = PaladinSealCharges(rank);
             float duration = PaladinSealDuration(rank);
-            paladinSeal = (art, rank, charges, Time.time + duration, 0, caster.gameObject.scene.handle);
-            KeystoneVisuals.Ring(caster.transform.position, 2.2f, PaladinGold);
-            PlayKeystoneAccent(Technique.Grove, caster.transform.position, charge: false);
+            paladinSeal = (caster, art, rank, Time.time + duration, caster.gameObject.scene.handle);
+            if (art != PaladinArt.SealOfTheWellspring)
+                KeystoneVisuals.SealInscription(caster.transform, art == PaladinArt.HallowedChalice, released: false);
         }
 
-        private static int ExpansionAllyCount(int tier) => 2 + tier / 2;
-        private static int PaladinSealCharges(int rank) => 2 + (PaladinTier(rank) + 1) / 2;
-        private static float PaladinSealDuration(int rank) => ExtendBuff(13f + PaladinTier(rank));
+        private static float PaladinSealDuration(int rank) => ExtendBuff(30f + 2f * PaladinTier(rank));
         private static int ConsecrationPulses(int rank) => 4 + PaladinTier(rank) / 2;
         private static int ConsecrationSunderBonus(int rank) => 25 + rank;
         private void ResetPaladinSeals() => paladinSeal = default;
-        private bool PaladinSealActive(Character caster) => caster != null && paladinSeal.Charges > 0
+        private bool PaladinSealActive(Character caster) => caster != null && paladinSeal.Owner == caster && caster.Alive
             && paladinSeal.Expires > Time.time && paladinSeal.Scene == caster.gameObject.scene.handle && OwnPaladinArt(paladinSeal.Art);
 
-        private void SpendPaladinSeal(Character caster, Character target, bool healing)
+        private static int DawnSealMeleeShare(int tier) => 24 + 3 * tier;
+        private static int ChaliceHealShare(int tier) => tier >= 4 ? 12 : tier >= 1 ? 10 : 8;
+
+        private void TriggerPaladinSeal(Character caster, Character target, int landedDamage)
         {
+            if (!PaladinSealActive(caster) || landedDamage <= 0 || !IsCombatNpc(target) || Friendly(target, caster)
+                || PaladinPrimary?.ThisWeaponType is not (Item.WeaponType.OneHandMelee or Item.WeaponType.TwoHandMelee))
+                return;
             var seal = paladinSeal;
-            if (!PaladinSealActive(caster) || seal.Ready > Time.time
-                || target != caster && !Visible(target) || healing && !Friendly(target, caster)
-                || !healing && (!target.Alive || !CanOpenAgainst(target, caster))) return;
-            if (healing != (seal.Art == PaladinArt.HallowedChalice)) return;
             int tier = PaladinTier(seal.Rank);
-            string key = PaladinKey(seal.Art), name = PaladinArtName(seal.Art);
-            paladinSeal = (seal.Art, seal.Rank, seal.Charges - 1, seal.Expires, Time.time + 2.5f, seal.Scene);
-            if (healing)
+            var player = caster.MyStats;
+            if (seal.Art == PaladinArt.SealOfDawn)
             {
-                int restored = RestoreMana(caster.MyStats, Math.Min(Pct(caster.MyStats.GetCurrentMaxMana(), 1 + tier / 2),
-                    35 + 8 * caster.MyStats.Level), name);
-                if (tier >= 3) Ward(target, Pct(target.MyStats.CurrentMaxHP, 2 + tier / 2), 5f, spellName: name);
-                if (tier >= 5 && target != caster) RestoreMana(target.MyStats, restored / 2, name);
-                if (restored > 0) AddMasteryExperience(caster, key);
+                if (!PaladinTargetSurvives(target)) return;
+                int power = ExpansionDamage(player, seal.Art, seal.Rank);
+                int smite = Math.Min(power, Pct(landedDamage, DawnSealMeleeShare(tier)) + Pct(power, 12));
+                ExpansionHit(player, target, seal.Art, smite);
             }
-            else if (ExpansionHit(caster.MyStats, target, seal.Art, ExpansionDamage(caster.MyStats, seal.Art, seal.Rank)) > 0)
+            else if (seal.Art == PaladinArt.SealOfTheWellspring) TryWellspringOnHit(caster, target);
+            else if (seal.Art == PaladinArt.HallowedChalice
+                && ExpansionHeal(caster, seal.Art, SealChaliceHealing(player, seal.Rank, landedDamage)))
+                AddMasteryExperience(caster, PaladinKey(seal.Art));
+        }
+
+        private int SealChaliceHealing(Stats player, int rank, int landed) =>
+            SpellHealingValue(Math.Min(Pct(player.CurrentMaxHP, 4),
+                Pct(landed, ChaliceHealShare(PaladinTier(rank))) + player.Level),
+                MasteryPower(PaladinKey(PaladinArt.HallowedChalice)), rank, player, false);
+
+        private static string JudgmentName(PaladinArt art) =>
+            art == PaladinArt.SealOfDawn ? "Judgment of Dawn" : art == PaladinArt.SealOfTheWellspring ? "Judgment of the Wellspring" : "Judgment of the Chalice";
+
+        private static EnemyDebuff JudgmentMarker(PaladinArt art) =>
+            art == PaladinArt.SealOfDawn ? EnemyDebuff.JudgmentOfDawn : art == PaladinArt.SealOfTheWellspring
+                ? EnemyDebuff.JudgmentOfTheWellspring : EnemyDebuff.JudgmentOfTheChalice;
+
+        private void ClearPaladinJudgment()
+        {
+            if (paladinJudgment.Enemy != null)
+                ClearEnemyDebuff(paladinJudgment.Enemy, JudgmentMarker(paladinJudgment.Art));
+            paladinJudgment = default;
+        }
+
+        private void MarkPaladinJudgment(Character caster, Character target, PaladinArt art, int rank)
+        {
+            if (!PaladinTargetSurvives(target)) return;
+            ClearPaladinJudgment();
+            int tier = PaladinTier(rank);
+            int hits = art == PaladinArt.SealOfDawn ? tier >= 4 ? 2 : 1 : art == PaladinArt.SealOfTheWellspring ? WellspringJudgmentHits(rank) : tier >= 5 ? 4 : 3;
+            float duration = art == PaladinArt.SealOfDawn ? 6f : 8f;
+            paladinJudgment = (caster, target, art, rank, hits, Time.time + duration, 0);
+            MarkEnemyDebuff(target, JudgmentMarker(art), duration, JudgmentName(art), announce: false);
+        }
+
+        private void TriggerPaladinJudgment(Character attacker, Character enemy, int landed, bool melee)
+        {
+            var mark = paladinJudgment;
+            if (mark.Owner == null || !mark.Owner.Alive || mark.Enemy != enemy || mark.Expires <= Time.time
+                || !PaladinTargetSurvives(enemy) || attacker == null || !attacker.Alive || mark.Ready > Time.time) return;
+            if (mark.Art == PaladinArt.SealOfTheWellspring)
             {
-                if (tier >= 3) ArmorCrack(target, 3 + tier / 2, 5f);
-                if (tier >= 5) MarkTierExposure(target, 6);
+                if (attacker != mark.Owner || !melee || !HasWellspringWeapon()
+                    || !RestoreWellspring(attacker, WellspringMana(attacker.MyStats, mark.Rank), JudgmentName(mark.Art))) return;
+                paladinJudgment.Hits--;
+                paladinJudgment.Ready = Time.time + 1.5f;
+                if (paladinJudgment.Hits == 0) ClearPaladinJudgment();
+                return;
             }
+            const PaladinArt dawn = PaladinArt.SealOfDawn;
+            if (mark.Art == dawn ? attacker != mark.Owner || !melee : !Friendly(attacker, mark.Owner)
+                || !Near(attacker, mark.Owner, 24f) || attacker.MyStats.CurrentHP >= attacker.MyStats.CurrentMaxHP) return;
+            paladinJudgment.Hits--;
+            paladinJudgment.Ready = Time.time + .6f;
+            if (paladinJudgment.Hits == 0) ClearPaladinJudgment();
+
+            var player = mark.Owner.MyStats;
+            if (mark.Art == dawn)
+            {
+                KeystoneVisuals.PaladinImpact(PaladinArt.SealOfDawn, enemy.transform.position, .68f, secondary: false);
+                int amount = Pct(ExpansionDamage(player, dawn, mark.Rank), 24 + 3 * PaladinTier(mark.Rank));
+                if (ExpansionHit(player, enemy, dawn, amount) > 0)
+                    ReportSpellResult(JudgmentName(dawn), $"detonates on {enemy.MyStats.MyName}.");
+            }
+            else if (ExpansionHeal(attacker, mark.Art, SealChaliceHealing(player, mark.Rank, landed)))
+            {
+                KeystoneVisuals.PaladinImpact(PaladinArt.HallowedChalice, attacker.transform.position, .68f, secondary: false);
+                AddMasteryExperience(mark.Owner, PaladinKey(mark.Art));
+            }
+        }
+
+        private void ReleaseJudgedSeal(Character caster, Character target)
+        {
+            if (!PaladinSealActive(caster)) return;
+            var seal = paladinSeal;
+            int tier = PaladinTier(seal.Rank);
+            string name = PaladinArtName(seal.Art);
+            ResetPaladinSeals();
+            ClearPaladinJudgment();
+            if (seal.Art == PaladinArt.SealOfDawn)
+            {
+                if (!PaladinTargetSurvives(target)) return;
+                var player = caster.MyStats;
+                int bonus = Pct(ExpansionDamage(player, seal.Art, seal.Rank), 42 + 3 * tier);
+                if (ExpansionHit(player, target, seal.Art, bonus) <= 0) return;
+                KeystoneVisuals.SealInscription(target.transform, chalice: false, released: true);
+                if (tier >= 3 && PaladinTargetSurvives(target)) ArmorCrack(target, 3 + tier / 2, 5f);
+                if (tier >= 5 && PaladinTargetSurvives(target)) MarkTierExposure(target, 6);
+            }
+            else if (seal.Art == PaladinArt.SealOfTheWellspring)
+            {
+                ReleaseWellspringJudgment(caster, target, seal.Rank);
+            }
+            else
+            {
+                ReleaseChaliceJudgment(caster, seal.Rank);
+            }
+            MarkPaladinJudgment(caster, target, seal.Art, seal.Rank);
+            ReportSpellResult(JudgmentName(seal.Art), $"releases {name}.");
         }
 
         private string PaladinExpansionDescription(PaladinArt art, int rank, Stats player)
         {
+            if (art == PaladinArt.SealOfTheWellspring) return WellspringDescription(rank, player);
             int t = PaladinTier(rank);
             int damage = ExpansionDamage(player, art, rank, periodic: PaladinTicks(art));
             int ward = ExpansionWardPercent(art, t);
@@ -364,12 +457,10 @@ namespace AscendantRealms
                     + (t >= 3 ? $"\nRicochets slow enemies by {8 + t}% for 3s." : "")
                     + (t >= 4 ? "\nThe first hit generates 30% more threat." : "")
                     + (t >= 5 ? "\nThe first hit interrupts eligible spells and reduces armor by 6% for 6s." : ""),
-                PaladinArt.StandTheLine => $"Fortify yourself and nearby allies, up to {ExpansionAllyCount(t)} total, for +{5 + t}% and +{ArmorBuffPreview(8 + 2 * t, PaladinKey(art))} flat AC for {7 + t}s."
-                    + (t >= 3 ? $"\nAlso wards each ally for {ward}% maximum HP for 5s." : ""),
                 PaladinArt.MoonlitReach => $"Smite a distant enemy for {damage} magic damage before resistance and apply a lunar mark for {6 + t}s. Syzygy and Eclipse Focus can consume it."
                     + (t >= 3 ? $"\nSlows the target by {8 + t}% for 4s." : "")
                     + (t >= 5 ? "\nHitting an already marked enemy refunds 12% of the mana cost." : ""),
-                PaladinArt.Judgment => $"Deliver a close-range smite for {damage} physical damage and reduce armor by {3 + t}% for {5 + t}s."
+                PaladinArt.Judgment => $"Deliver a close-range smite for {damage} physical damage and reduce armor by {3 + t}% for {5 + t}s. A landed hit releases your active seal."
                     + (t >= 2 ? $"\nSunders a surviving target for {(t >= 4 ? 10 : 8)}s. Soluna’s Verdict +4 or Consecration can spend the mark." : "")
                     + (t >= 4 ? $"\nIf the target survives below 30% health, follow with a strike based on {8 + 2 * t}% of the landed hit." : ""),
                 PaladinArt.FaithAegis => $"Ward one ally for {ward}% maximum HP. Grant +{6 + 2 * t} Magic, +{4 + t} Elemental, and +{2 + t} Poison resistance for {7 + t}s."
@@ -386,25 +477,26 @@ namespace AscendantRealms
                     + (t >= 5 ? "\nPulses also reduce armor by 4% for 3s." : ""),
                 PaladinArt.UnyieldingSentence => $"Smite an enemy for {damage} magic damage before resistance. Interrupt an eligible cast or slow the target by {9 + t * 2}% for {3 + .5f * t:0.#}s."
                     + (t >= 3 ? $"\nThe next group hit against the enemy deals {3 + t}% more damage." : ""),
-                PaladinArt.Daybreak => $"Requires a two-handed melee weapon. Hammer one enemy for {damage} physical damage before armor. Cleave up to {1 + t / 2} engaged neighbors within {4.5f + .3f * t:0.#}m for {44 + 3 * t}% damage."
-                    + (t >= 3 ? $"\nFragments reduce armor by {3 + t / 2}% for 5s." : "")
-                    + (t >= 5 ? "\nThe main hit reduces armor by 6% for 6s." : ""),
-                PaladinArt.SealOfDawn => $"Apply an exclusive seal for {PaladinSealDuration(rank):0.#}s. Up to {PaladinSealCharges(rank)} successful native spell or combat skill hits trigger a {damage}-damage magic smite before resistance. Once every 2.5s."
-                    + (t >= 3 ? $"\nSmite reduces armor by {3 + t / 2}% for 5s." : "")
-                    + (t >= 5 ? "\nThe next group hit against the enemy deals 6% more damage." : ""),
-                _ => $"Apply an exclusive seal for {PaladinSealDuration(rank):0.#}s. Up to {PaladinSealCharges(rank)} effective native direct heals return up to {1 + t / 2}% of your maximum mana. Once every 2.5s."
-                    + (t >= 3 ? $"\nThe healed ally also gains a {2 + t / 2}% maximum-HP ward for 5s." : "")
-                    + (t >= 5 ? "\nWhen you heal someone else, they receive half the mana you recovered." : "")
+
+                PaladinArt.SealOfDawn => $"Seal your melee weapon for {PaladinSealDuration(rank):0.#}s. Each landed melee hit smites for {DawnSealMeleeShare(t)}% of its damage plus {Pct(damage, 12):N0}, up to {damage:N0} magic damage before resistance. Only one seal can be active."
+                    + $"\nJudgment of Dawn releases the seal for a {Pct(damage, 42 + 3 * t):N0}-damage smite and brands the enemy for 6s. Your next {(t >= 4 ? "two melee hits each detonate" : "melee hit detonates")} it for {Pct(damage, 24 + 3 * t):N0} magic damage."
+                    + (t >= 3 ? $" The release reduces armor by {3 + t / 2}% for 5s." : "")
+                    + (t >= 5 ? " The next group hit deals 6% more damage." : ""),
+                _ => $"Seal your melee weapon for {PaladinSealDuration(rank):0.#}s. Each landed melee hit restores HP based on {ChaliceHealShare(t)}% of damage dealt plus caster level, capped at 4% of your max HP before healing bonuses. Only one seal can be active."
+                    + $"\nJudgment of the Chalice heals you, your group, and companions within {ChaliceJudgmentRadius:0}m for {ChaliceJudgmentPercent(rank)}% of each recipient’s max HP before healing bonuses, then marks the enemy for 8s. The next {(t >= 5 ? 4 : 3)} direct hits by injured allies nearby heal their attacker."
+                    + (t >= 3 ? $" The most injured ally in range also gains a {2 + t / 2}% maximum-HP ward for 5s." : "")
             };
             return text;
         }
 
-        internal static string[] PaladinExpansionMilestones(PaladinArt art) => HasPaladinRole(art) ? PaladinRoleMilestones(art)
+        internal static string[] PaladinExpansionMilestones(PaladinArt art) => IsCelestialWeaponArt(art) ? CelestialWeaponMilestones(art)
+            : art == PaladinArt.SealOfTheWellspring ? WellspringMilestones()
+            : IsHolyRework(art) ? HolyArtMilestones(art)
+            : HasPaladinRole(art) ? PaladinRoleMilestones(art)
             : IsPaladinCapstone(art) ? CapstoneMilestones(art) : art switch
         {
             PaladinArt.Verdict => new[] { "Reduce armor and extend Stunning Strike’s Sunder.", "Spend Sunder on hit and deal bonus damage to wounded targets.", "A sundered kill refunds mana.", "Stronger criticals and a refund against sundered higher-level enemies.", "A finishing blow sends a shockwave to nearby engaged enemies." },
             PaladinArt.IronVigil => new[] { "Longer, stronger ricochet.", "Ricochet can reach a third enemy.", "Ricochets slow.", "Ricochet reaches a fourth enemy and the first hit gains threat.", "First hit interrupts eligible spells and breaks armor." },
-            PaladinArt.StandTheLine => new[] { "Stronger and longer armor.", "Protect a third ally.", "Add a ward to protected allies.", "Protect a fourth ally.", "Strongest armor and wards, with the longest duration." },
             PaladinArt.MoonlitReach => new[] { "Extend the lunar mark.", "Extend it again.", "The hit now slows.", "Stronger slow and longer mark.", "Hitting an already marked enemy refunds mana." },
             PaladinArt.Judgment => new[] { "Stronger armor break.", "Extend the armor break and Sunder the target for 8s.", "Armor break reaches 6%.", "Sunder lasts 10s and the smite follows up against survivors below 30% health.", "Stronger finishing hit and armor break." },
             PaladinArt.FaithAegis => new[] { "Stronger ward and resists.", "Protection lasts longer.", "Further bolster resists.", "Shielding an ally shares a resistance buff with you.", "Strongest ward and resistances." },
@@ -412,9 +504,9 @@ namespace AscendantRealms
             PaladinArt.MeasuredMercy => new[] { "Stronger critical-health healing.", "Rescues add magic and elemental resistance.", "Stronger resists and rescue healing.", "Extend the rescue buff.", "Rescues also ward the target." },
             PaladinArt.Consecration => new[] { "Wider field.", "Add a fifth pulse.", "Pulses slow enemies.", "Six pulses and up to four enemies per pulse.", "Pulses also reduce armor." },
             PaladinArt.UnyieldingSentence => new[] { "Stronger fallback slow.", "The slow lasts longer.", "Expose the enemy to the next group hit.", "Stronger exposure and slow.", "Strongest exposure and longest slow." },
-            PaladinArt.Daybreak => new[] { "Wider and stronger fragments.", "Fragments reach a third enemy.", "Fragments reduce armor.", "Fragments reach a fourth enemy.", "The main hammer hit also reduces armor." },
-            PaladinArt.SealOfDawn => new[] { "Add a third charge.", "Extend the seal.", "Add a fourth charge and reduce enemy armor.", "Extend the seal again.", "Add a fifth charge and expose the enemy to the next group hit." },
-            PaladinArt.HallowedChalice => new[] { "Add a third charge.", "Restore more mana.", "Add a fourth charge and ward healed allies.", "Restore more mana and improve the ward.", "Add a fifth charge and share mana with healed allies." },
+
+            PaladinArt.SealOfDawn => new[] { "Increase melee smite damage.", "Extend the seal and strengthen the release smite.", "Judgment releases also reduce armor.", "Judgment of Dawn can detonate twice.", "Judgment exposes the enemy to the next group hit." },
+            PaladinArt.HallowedChalice => new[] { "Raise the group burst to 12% max HP and on-hit healing from 8% to 10% of damage dealt.", "Extend the seal.", "Judgment also wards the healed ally.", "Raise the group burst to 14% max HP and on-hit healing to 12% of damage dealt.", "Judgment gains a fourth mark trigger." },
             _ => Array.Empty<string>()
         };
     }

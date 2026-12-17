@@ -46,12 +46,20 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             var caster = player.Myself;
-            if (damage > 0 && IsCombatNpc(target)) GainConviction(caster, inCombat: true);
+            bool celestialSmite = IsCelestialSmite(skill);
+            if (damage > 0 && IsCombatNpc(target))
+            {
+                if (celestialSmite || skill.SkillName is "Shield Bash" or "Stunning Strike")
+                    GainConviction(caster, inCombat: true);
+                if (celestialSmite && PaladinTargetSurvives(target) && CanApplyNativePaladinMark())
+                    ApplyPaladinMark(target, lunar: false, 8f, skill.SkillName);
+            }
             if (skill.SkillName == "Shield Bash" && HasPaladinShield && PaladinStarReady(PaladinArt.Rampart)
                 && Ward(caster, Math.Min(Pct(player.CurrentMaxHP, 3), damage / 2), 5f, spellName: PaladinStarName(PaladinArt.Rampart)))
                 abilityCooldown[PaladinStarKey(PaladinArt.Rampart)] = Time.time + 12f;
             if (IsCelestialSmite(skill) && target.Alive && HasPaladinTwoHander && PaladinStarReady(PaladinArt.Verdict)
-                && Hit(caster, target, Math.Min(Pct(damage, 8), 4 * player.Level), type: GameData.DamageType.Magic,
+                && Hit(caster, target, Math.Min(Pct(damage + (skill.DmgType == GameData.DamageType.Physical
+                    ? Mathf.RoundToInt(PaladinIntelligenceDamage(player, GameData.DamageType.Magic)) : 0), 8), 4 * player.Level), type: GameData.DamageType.Magic,
                     spellName: PaladinStarName(PaladinArt.Verdict), masteryScaled: false) > 0)
                 abilityCooldown[PaladinStarKey(PaladinArt.Verdict)] = Time.time + 8f;
         }
@@ -59,9 +67,7 @@ namespace AscendantRealms
         private void ObservePaladinStarterHeal(ResolveFrame frame, Character recipient, int restored)
         {
             if (restored > 0 && frame.IsPlayerCast && frame.UsesMana && !frame.Spell.WornEffect
-                && Friendly(recipient, frame.Caster)) GainConviction(frame.Caster, GameData.InCombat);
-            if (restored > 0 && frame.IsPlayerCast && frame.UsesMana)
-                SpendPaladinSeal(frame.Caster, recipient, healing: true);
+                && Friendly(recipient, frame.Caster)) GainConviction(frame.Caster, GameData.InCombat, CelestialMark.Moon);
             if (restored <= 0 || !frame.IsPlayerCast || !frame.UsesMana || frame.Spell.SpellName != "Minor Healing"
                 || recipient == null || !Friendly(recipient, frame.Caster) || !OwnPaladinStar(PaladinArt.Dawnseal)
                 || paladinGraceReady.TryGetValue(recipient, out float ready) && ready > Time.time) return;

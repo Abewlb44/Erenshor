@@ -202,20 +202,6 @@ namespace AscendantRealms
 
     internal sealed partial class FusionGameplay
     {
-        private static readonly Dictionary<(Spell, float), Spell> TrainedProcBuffs = new Dictionary<(Spell, float), Spell>();
-
-        private static Spell TrainedProcBuff(Spell spell, Stats wearer)
-        {
-            float progress = ItemEffectProgress(spell, wearer);
-            if (progress == 1f) return spell;
-            var key = (spell, progress);
-            if (TrainedProcBuffs.TryGetValue(key, out var trained) && trained) return trained;
-            trained = UnityEngine.Object.Instantiate(spell);
-            trained.hideFlags = HideFlags.HideAndDontSave;
-            trained.StatusEffectToApply = trained;
-            return TrainedProcBuffs[key] = EquipmentEffectScaling.ScaleBuff(trained, progress);
-        }
-
         private static bool ResolveDungeonSupportProc(ResolveFrame frame)
         {
             if (!frame.ItemProc || !DungeonWeaponProcs.TryGet(frame.Spell, out var effect)) return false;
@@ -226,12 +212,8 @@ namespace AscendantRealms
                 return true;
             }
             if (effect.Kind is not DungeonWeaponProcs.Effect.Rally and not DungeonWeaponProcs.Effect.Protection) return false;
-            var buff = TrainedProcBuff(frame.Spell, wearer);
-            for (int i = wearer.StatusEffects.Length - 1; i >= 0; i--)
-                if (wearer.StatusEffects[i]?.Effect is Spell existing && existing.Id == buff.Id && existing != buff)
-                    wearer.RemoveStatusEffect(i);
-            if (wearer.AddStatusEffect(buff, true, buff.SpellDurationInTicks, frame.Caster) >= 0)
-                frame.MasteryEvents++;
+            var buff = frame.Spell;
+            wearer.AddStatusEffect(buff, true, buff.SpellDurationInTicks, frame.Caster);
             return true;
         }
 
@@ -253,7 +235,7 @@ namespace AscendantRealms
                         {
                             if (!caster.Alive) return;
                             int dealt = Hit(caster, next, hit.Amount / 2, type: GameData.DamageType.Elemental,
-                                masteryScaled: false, itemProc: frame.Spell);
+                                masteryScaled: false, spellSource: frame.Spell);
                             if (dealt > 0) ReportSpellResult(frame.Spell.SpellName, $"arcs to {next.MyStats.MyName} for {dealt} damage.");
                         });
                     }

@@ -12,6 +12,72 @@ namespace AscendantRealms
 {
     internal sealed partial class FusionGameplay
     {
+        private IEnumerable<object> VerifyPaladinClassProgression(Stats player)
+        {
+            void Log(string text) => File.AppendAllText(PaladinReadyOutput, text + Environment.NewLine);
+            void Check(bool success, string detail)
+            {
+                if (!success) throw new InvalidOperationException(detail);
+                Log("PASS " + detail);
+            }
+
+            var atlas = new GrandAtlas(paladin: true);
+            atlas.SetBudget(GrandAtlas.Cap);
+            foreach (var art in PaladinAvailableArts.Where(art => !IsPaladinCapstone(art)))
+            {
+                atlas.Reset();
+                int branch = PaladinConstellations.ArtBranch(art);
+                var artPath = atlas.PurchasePath(branch, PaladinConstellations.ArtNode);
+                Check(artPath.Length == 10 && atlas.BuyPath(branch, PaladinConstellations.ArtNode)
+                    && atlas.Spent == artPath.Length, $"{PaladinArtName(art)} used a connected ten-point path.");
+                var capstonePath = atlas.PurchasePath(branch, 19);
+                Check(capstonePath.Length > 0 && atlas.BuyPath(branch, 19)
+                    && PaladinConstellations.TryArt(branch, 19, out var second) && second != art,
+                    $"{PaladinConstellations.NodeName(branch, 19)} unlocks a second active skill.");
+                Check(atlas.Refund(branch, 19) && !atlas.Owned[branch, 19] && atlas.Owned[branch, PaladinConstellations.ArtNode],
+                    $"Refunding the second keystone kept {PaladinArtName(art)} unlocked.");
+            }
+            atlas.Reset();
+            for (int branch = 0; branch < GrandAtlas.Specs.Length; branch++)
+                atlas.BuyPath(branch, 0);
+            for (int order = 0; order < 4; order++)
+            {
+                int family = atlas.FamilyAt(order);
+                Check(family >= 0 && atlas.FamilyBudget(family) == new[] { 96, 64, 64, 32 }[order],
+                    $"Paladin family {order + 1} has the expected point budget.");
+            }
+
+            var profile = HeroicProgression.Connect(out string status);
+            if (profile == null || !profile.EnsureProfile(player))
+                throw new InvalidOperationException("The Paladin AA profile did not load. " + status);
+            var layOnHands = profile.Abilities(player, true).Single(aa => aa.Name == "Lay on Hands");
+            var instance = AccessTools.Property(profile.Provider, "Instance").GetValue(null);
+            var state = AccessTools.Method(profile.Provider, "GetActivatedAAState", new[] { typeof(string) })
+                .Invoke(instance, new object[] { layOnHands.Name });
+            var fields = state.GetType().GetProperties().Where(property => property.CanRead && property.CanWrite)
+                .Select(property => (Property: property, Value: property.GetValue(state))).ToArray();
+            int hp = player.CurrentHP;
+            var target = GameData.PlayerControl.CurrentTarget;
+            try
+            {
+                AccessTools.Property(state.GetType(), "PurchasedRank").SetValue(state, layOnHands.MaxRank);
+                layOnHands = profile.Abilities(player, true).Single(aa => aa.Name == layOnHands.Name);
+                GameData.PlayerControl.CurrentTarget = player.Myself;
+                player.CurrentHP = Math.Max(1, player.CurrentMaxHP / 4);
+                int injured = player.CurrentHP;
+                Check(profile.Activate(player, layOnHands), "Paladin Lay on Hands activated on the injured test character.");
+                Check(player.CurrentHP > injured, $"Lay on Hands immediately restored {player.CurrentHP - injured} HP.");
+                Check(!profile.Activate(player, layOnHands), "Lay on Hands rejected immediate reuse on cooldown.");
+                yield return null;
+            }
+            finally
+            {
+                foreach (var field in fields) field.Property.SetValue(state, field.Value);
+                player.CurrentHP = hp;
+                GameData.PlayerControl.CurrentTarget = target;
+            }
+        }
+
         private IEnumerable<object> VerifyPaladinExpansion(Stats player)
         {
             void Log(string text) => File.AppendAllText(PaladinReadyOutput, text + Environment.NewLine);
@@ -139,17 +205,17 @@ namespace AscendantRealms
                             Check(player.CurrentHP > beforeHealth, $"{spell.SpellName} +{rank} restored real HP.");
                         if (art is PaladinArt.FaithAegis or PaladinArt.EnduringWard or PaladinArt.GraceUnderPressure)
                             Check(barriers.TryGetValue(caster, out var ward) && ward.Amount > 0, $"{spell.SpellName} +{rank} created a ward.");
-                        if (art == PaladinArt.StandTheLine)
-                            Check(RankArmor(player).Flat > 0, $"{spell.SpellName} +{rank} granted actual AC.");
+
                         if (art is PaladinArt.SealOfDawn or PaladinArt.HallowedChalice)
                         {
-                            int charges = paladinSeal.Charges;
-                            Check(charges == PaladinSealCharges(rank), $"{spell.SpellName} +{rank} armed the correct number of seal charges.");
+                            Check(PaladinSealActive(caster) && PaladinRecharge(art, player) <= 8,
+                                $"{spell.SpellName} +{rank} armed the timed seal and short cooldown.");
                             player.CurrentMana = player.GetCurrentMaxMana() / 4;
-                            SpendPaladinSeal(caster, art == PaladinArt.SealOfDawn ? foe : caster, art == PaladinArt.HallowedChalice);
-                            Check(paladinSeal.Charges == charges - 1
-                                && (art == PaladinArt.SealOfDawn ? recentSpellDamage.ContainsKey(key) : player.CurrentMana > player.GetCurrentMaxMana() / 4),
-                                $"{spell.SpellName} +{rank} spent one charge and applied its effect.");
+                            int health = player.CurrentHP;
+                            TriggerPaladinSeal(caster, foe, 400);
+                            Check(PaladinSealActive(caster)
+                                && (art == PaladinArt.SealOfDawn ? recentSpellDamage.ContainsKey(key) : player.CurrentHP > health && player.CurrentMana == player.GetCurrentMaxMana() / 4),
+                                $"{spell.SpellName} +{rank} applied its melee effect while leaving the seal active.");
                         }
                         if (IsPaladinAttack(art))
                             Log($"BALANCE {spell.SpellName} +{rank} · {ExpansionDamage(player, art, rank, periodic: PaladinTicks(art))} pre-resist · {PaladinMana(art, rank, player)} mana · {PaladinRecharge(art, player):0.#}s recharge");

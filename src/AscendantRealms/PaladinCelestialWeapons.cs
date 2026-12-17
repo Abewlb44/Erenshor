@@ -127,7 +127,7 @@ namespace AscendantRealms
         private static void TriggerSlashAndBashShieldProc(Character caster, Character target)
         {
             var shield = caster.MyStats.MyInv?.OH?.MyItem;
-            if (shield == null || !shield.Shield || shield.WeaponProcOnHit == null || !PaladinTargetSurvives(target)) return;
+            if (shield == null || !shield.Shield || shield.WeaponProcOnHit == null || target == null || target.MyStats == null) return;
             bool started = caster.MySpells.StartSpellFromProc(shield.WeaponProcOnHit, target.MyStats, .1f, false, 1f);
 #if PALADIN_FIXTURE
             observeSlashAndBashProc?.Invoke(shield.WeaponProcOnHit, target, started);

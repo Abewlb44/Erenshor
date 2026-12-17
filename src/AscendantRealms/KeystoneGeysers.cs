@@ -125,16 +125,16 @@ namespace AscendantRealms
             bool moonwell = branch == MoonwellBranch;
             float radius = moonwell ? MoonwellRadius : GeyserRadius;
             var form = moonwell ? KeystoneAreaEffect.Form.MoonGeyser : KeystoneAreaEffect.Form.IceGeyser;
-            var tint = moonwell ? KeystoneVisuals.ColorFor("Geyser") : new Color(.52f, .83f, 1f);
+            var tint = moonwell ? KeystoneVisuals.ColorFor("Geyser") : new Color(.26f, .67f, .96f);
             KeystoneAreaEffect.Spawn(center, radius, .55f, form, pulse: false, tint: tint);
             Schedule(player, GeyserDelay, () =>
             {
                 if (!NearField(caster, center)) return;
                 KeystoneAreaEffect.Spawn(center, radius, 1.55f, form, tint);
-                KeystoneVisuals.WaterEruption(center, tint);
-                PlayKeystoneAccent(Technique.Geyser, center);
                 if (moonwell)
                 {
+                    KeystoneVisuals.WaterEruption(center, tint);
+                    PlayKeystoneAccent(Technique.Geyser, center);
                     bool landed = false;
                     AreaHit(caster, center, radius, MoonwellTargets(rank), hit, GameData.DamageType.Elemental, enemy,
                         afterHit: target =>
@@ -146,6 +146,8 @@ namespace AscendantRealms
                     return;
                 }
 
+                KeystoneSpellEffects.Spray(center, Vector3.up, tint, 38, .72f, .72f, 6.1f, .22f, gravity: .55f);
+                KeystoneImpactLight.At(center, tint, 2.5f);
                 var exposed = new HashSet<Stats>();
                 var targets = EnemiesNear(caster, center, GeyserRadius).OrderByDescending(target => target == enemy)
                     .Take(GlacialTargets(rank)).ToArray();
@@ -156,7 +158,7 @@ namespace AscendantRealms
                 glacialField = (caster, center, Time.time + duration, GlacialSlow(rank), exposed);
                 foreach (var target in exposed)
                     ReportSpellResult("Glacial Geyser", $"slows {target.MyName}'s casts by {GlacialSlow(rank)}% while they stay in the field.");
-                KeystoneAreaEffect.Spawn(center, GeyserRadius, duration, KeystoneAreaEffect.Form.Hail, tint, pulse: false);
+                KeystoneAreaEffect.Spawn(center, GeyserRadius, duration, KeystoneAreaEffect.Form.IceGeyser, tint, pulse: false);
             });
         }
 

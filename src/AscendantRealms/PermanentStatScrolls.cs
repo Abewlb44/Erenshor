@@ -14,9 +14,11 @@ namespace AscendantRealms
         private const string StatScrollPrefix = "ar_stat_scroll_";
         internal const float StatScrollBaseChance = .0224f;
         private const int CoreStatCount = (int)AtlasStat.Charisma - (int)AtlasStat.Strength + 1;
+        private const int MaxStatScrollTier = 10;
+        private static readonly int[] StatScrollAwards = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20 };
         // Strength, Endurance, Dexterity, Agility, Intelligence, Wisdom, Charisma.
         private static readonly float[] StatScrollHues = { .015f, .115f, .34f, .49f, .61f, .77f, .91f };
-        private readonly Item[] statScrolls = new Item[CoreStatCount];
+        private readonly Item[] statScrolls = new Item[CoreStatCount * (MaxStatScrollTier + 1)];
         private Color32[] statScrollArt;
         private string statScrollProfile;
         private int[] statScrollTotals;
@@ -25,31 +27,53 @@ namespace AscendantRealms
 
         internal static bool TryStatScroll(string id, out int index)
         {
-            index = id != null && id.Length == StatScrollPrefix.Length + 1
-                && id.StartsWith(StatScrollPrefix, StringComparison.Ordinal) ? id[id.Length - 1] - '0' : -1;
-            return index >= 0 && index < CoreStatCount;
+            return TryStatScroll(id, out index, out _);
         }
+
+        internal static bool TryStatScroll(string id, out int index, out int tier)
+        {
+            index = tier = -1;
+            if (id == null || !id.StartsWith(StatScrollPrefix, StringComparison.Ordinal)) return false;
+            string key = id.Substring(StatScrollPrefix.Length);
+            int tierSeparator = key.IndexOf("_t", StringComparison.Ordinal);
+            string statText = tierSeparator < 0 ? key : key.Substring(0, tierSeparator);
+            if (!int.TryParse(statText, NumberStyles.None, CultureInfo.InvariantCulture, out index)
+                || index < 0 || index >= CoreStatCount) return false;
+            if (tierSeparator < 0) { tier = 0; return true; } // Existing scroll IDs remain Tier 0.
+            string tierText = key.Substring(tierSeparator + 2);
+            if (!int.TryParse(tierText, NumberStyles.None, CultureInfo.InvariantCulture, out tier)
+                || tier < 1 || tier > MaxStatScrollTier) { index = tier = -1; return false; }
+            return true;
+        }
+
+        internal static int StatScrollAward(int tier) => StatScrollAwards[Mathf.Clamp(tier, 0, MaxStatScrollTier)];
 
         private static AtlasStat ScrollStat(int index) => AtlasStat.Strength + index;
 
-        private Item StatScroll(int index)
+        private Item StatScroll(int index, int tier = 0)
         {
-            if (statScrolls[index] != null)
+            tier = Mathf.Clamp(tier, 0, MaxStatScrollTier);
+            int cacheIndex = tier * CoreStatCount + index;
+            if (statScrolls[cacheIndex] != null)
             {
-                if (statScrolls[index].ItemIcon == null)
-                    statScrolls[index].ItemIcon = MakeStatScrollIcon(index, statScrolls[index].ItemName);
-                return statScrolls[index];
+                if (statScrolls[cacheIndex].ItemIcon == null)
+                    statScrolls[cacheIndex].ItemIcon = MakeStatScrollIcon(index, statScrolls[cacheIndex].ItemName);
+                return statScrolls[cacheIndex];
             }
             var item = ScriptableObject.CreateInstance<Item>();
             item.hideFlags = HideFlags.HideAndDontSave;
-            item.name = item.ItemName = $"Stat Scroll: {ScrollStat(index)}";
-            item.Id = StatScrollPrefix + index.ToString(CultureInfo.InvariantCulture);
+            int award = StatScrollAward(tier);
+            string tierLabel = tier == 0 ? "" : $" (T{tier})";
+            item.name = item.ItemName = $"Stat Scroll: {ScrollStat(index)} +{award}{tierLabel}";
+            item.Id = StatScrollPrefix + index.ToString(CultureInfo.InvariantCulture)
+                + (tier == 0 ? "" : "_t" + tier.ToString(CultureInfo.InvariantCulture));
             item.ItemIcon = MakeStatScrollIcon(index, item.ItemName);
             item.Classes = new List<Class>();
             item.Stackable = true;
             item.PlayerCannotSell = true;
-            item.Lore = $"Right-click in your inventory to permanently gain +1 {ScrollStat(index)}.";
-            return statScrolls[index] = item;
+            item.Lore = $"Right-click in your inventory to permanently gain +{award} {ScrollStat(index)}."
+                + (tier == 0 ? " Normal mode scroll." : $" Dropped at Heroic Tier {tier}.");
+            return statScrolls[cacheIndex] = item;
         }
 
         private const int StatScrollIconSize = 64;
@@ -128,8 +152,9 @@ namespace AscendantRealms
 
         private static void ReadStatScrollClick(ItemIcon __instance, Item __state)
         {
-            if (__state != null && __instance.MyItem == __state && TryStatScroll(__state.Id, out int index))
-                active?.ReadStatScroll(GameData.PlayerStats, __instance, index);
+            if (__state != null && __instance.MyItem == __state
+                && TryStatScroll(__state.Id, out int index, out int tier))
+                active?.ReadStatScroll(GameData.PlayerStats, __instance, index, tier);
         }
 
         private static void ObserveStatScrollSave(bool __result)
@@ -151,7 +176,8 @@ namespace AscendantRealms
         internal bool TryDropStatScroll(LootTable loot, Inventory inventory, int slots, int tier, float roll)
         {
             if (!StatScrollDrops(tier, roll) || loot.ActualDrops.Count != loot.ActualDropsQual.Count) return false;
-            var item = StatScroll(UnityEngine.Random.Range(0, statScrolls.Length));
+            int stat = UnityEngine.Random.Range(0, CoreStatCount);
+            var item = StatScroll(stat, tier);
             if (loot.ActualDrops.Count < slots)
             {
                 AddLoot(loot, item);
@@ -225,7 +251,7 @@ namespace AscendantRealms
         private static bool ReadyForStatScroll(Stats player) =>
             ReadyForSkillRebirth(player) && player.Myself.MySpells?.isCasting() != true;
 
-        private void ReadStatScroll(Stats player, ItemIcon slot, int index)
+        private void ReadStatScroll(Stats player, ItemIcon slot, int index, int tier)
         {
             if (!ReadyForStatScroll(player))
             {
@@ -246,10 +272,11 @@ namespace AscendantRealms
                         return;
                     }
                     int prior = LoadStatScrollTotals(path)[index];
-                    if (prior == int.MaxValue) throw new OverflowException("Stat scroll total overflow.");
-                    int count = StatScrollStacks(GameData.PlayerInv, index).Sum(stack => stack.Quantity);
+                    int award = StatScrollAward(tier);
+                    if (prior > int.MaxValue - award) throw new OverflowException("Stat scroll total overflow.");
+                    int count = StatScrollStacks(GameData.PlayerInv, index, tier).Sum(stack => stack.Quantity);
                     if (count < 1 || slot.Quantity < 1) return;
-                    WriteStatScrollFields(receipt, index, prior, count);
+                    WriteStatScrollFields(receipt, index, tier, award, prior, count);
                     CompleteStatScroll(player, path, receipt, slot);
                 }
             }
@@ -260,22 +287,36 @@ namespace AscendantRealms
             }
         }
 
-        private static IEnumerable<ItemIcon> StatScrollStacks(Inventory inventory, int index) =>
+        private static IEnumerable<ItemIcon> StatScrollStacks(Inventory inventory, int index, int tier) =>
             inventory.StoredSlots.Where(slot => slot != null && slot.Quantity > 0
-                && TryStatScroll(slot.MyItem?.Id, out int found) && found == index);
+                && TryStatScroll(slot.MyItem?.Id, out int found, out int foundTier)
+                && found == index && foundTier == tier);
 
         private void CompleteStatScroll(Stats player, string path, string receipt, ItemIcon chosen = null)
         {
-            int[] record = ReadStatScrollFields(receipt, 3);
-            int index = record[0], prior = record[1], originalCount = record[2];
-            if (index >= CoreStatCount || originalCount < 1) throw new InvalidDataException("Invalid stat scroll receipt.");
-            int next = checked(prior + 1);
+            string[] fields = File.ReadAllText(receipt).TrimEnd('\r', '\n').Split('\t');
+            int index, tier, award, prior, originalCount;
+            if (fields.Length == 3) // Recover receipts written by earlier builds.
+            {
+                int[] legacy = ReadStatScrollFields(receipt, 3);
+                index = legacy[0]; tier = 0; award = 1; prior = legacy[1]; originalCount = legacy[2];
+            }
+            else if (fields.Length == 5)
+            {
+                int[] record = ReadStatScrollFields(receipt, 5);
+                index = record[0]; tier = record[1]; award = record[2]; prior = record[3]; originalCount = record[4];
+            }
+            else throw new InvalidDataException("Invalid stat scroll receipt.");
+            if (index < 0 || index >= CoreStatCount || tier < 0 || tier > MaxStatScrollTier
+                || award != StatScrollAward(tier) || prior < 0 || originalCount < 1)
+                throw new InvalidDataException("Invalid stat scroll receipt.");
+            int next = checked(prior + award);
             int[] totals = LoadStatScrollTotals(path);
             if (totals[index] != next)
             {
                 if (totals[index] != prior) throw new InvalidDataException("Saved stats do not match the stat scroll receipt.");
                 var inventory = GameData.PlayerInv;
-                var stacks = StatScrollStacks(inventory, index).ToArray();
+                var stacks = StatScrollStacks(inventory, index, tier).ToArray();
                 int count = stacks.Sum(stack => stack.Quantity);
                 if (count == originalCount) SaveStatScrollDebit(inventory, chosen ?? stacks[0]);
                 else if (count != originalCount - 1) throw new InvalidDataException("Saved scrolls do not match the stat scroll receipt.");
@@ -287,7 +328,7 @@ namespace AscendantRealms
             File.Delete(receipt);
             if (GameData.PlayerStatDisp != null) GameData.PlayerStatDisp.UpdateDisplayStats();
             else player.CalcStats();
-            LogSpellProgress($"{ScrollStat(index)} permanently increased by 1. Total from stat scrolls: +{next}.");
+            LogSpellProgress($"{ScrollStat(index)} permanently increased by {award}. Total from stat scrolls: +{next}.");
         }
 
         private void SaveStatScrollDebit(Inventory inventory, ItemIcon slot)

@@ -29,10 +29,15 @@ namespace AscendantRealms
             var animator = caster.GetMyAnim();
             if (animator != null) animator.SetTrigger("CastAtk");
             var release = focused ?? caster;
-            KeystoneVisuals.NamedRelease(branch, node, release.transform.position, caster.transform.forward);
-            if (release == caster)
-                KeystoneSpellEffects.Impact(KeystoneSpellEffects.DruidFamily(branch, node), caster.transform.position,
-                    caster.transform.forward, .72f, light: false);
+            if (!WorldrootGameplay.IsDruid(GameData.PlayerStats))
+            {
+                KeystoneVisuals.NamedRelease(branch, node, release.transform.position, caster.transform.forward);
+                if (release == caster)
+                    KeystoneSpellEffects.Impact(KeystoneSpellEffects.DruidFamily(branch, node), caster.transform.position,
+                        caster.transform.forward, .72f, light: false);
+                return;
+            }
+            KeystoneVisuals.DruidKeystoneRelease(branch, node, caster, release);
         }
 
         private static int TechniqueDamage(int damage, int percent, int rank) =>

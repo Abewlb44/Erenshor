@@ -12,6 +12,12 @@ namespace AscendantRealms
     {
         private const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic |
             BindingFlags.Static | BindingFlags.Instance;
+        private const int UncappedRankExtension = 32;
+        private static readonly HashSet<string> UncappedAAs = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Innate Strength", "Innate Endurance", "Innate Dexterity", "Innate Agility",
+            "Innate Intelligence", "Innate Wisdom", "Innate Charisma", "Braxonian Power"
+        };
         internal const int ExperiencePerPoint = 2500;
         private readonly MonoBehaviour plugin;
         private readonly Type type;
@@ -162,17 +168,20 @@ namespace AscendantRealms
                 if (getRank == null || buy == null || prerequisite == null) continue;
                 int rank = companion == null ? (int)Invoke(getRank, entry)
                     : ranks == null ? 0 : (int)(Invoke(Find(rankMethod, definition, ranks.GetType()), entry, ranks) ?? 0);
+                string name = Read<string>(entry, "Name");
+                bool uncapped = !activated && UncappedAAs.Contains(name);
+                if (uncapped) EnsureUncappedAARankArrays(entry, rank);
                 var costs = Read<int[]>(entry, "CostPerRank");
                 var tiers = Read<int[]>(entry, "TierRequiredPerRank");
                 if (costs == null || tiers == null || costs.Length != tiers.Length || rank < 0 || rank > costs.Length) continue;
-                bool complete = rank == costs.Length;
+                bool complete = !uncapped && rank == costs.Length;
                 bool qualified = complete || (companion == null
                     ? (bool)(activated ? Invoke(prerequisite, entry, rank) : Invoke(prerequisite, entry))
                     : !activated && Invoke(Find("ArePrerequisitesMetForSimRanks", definition, typeof(Dictionary<string, int>)),
                         entry, ranks) is bool met && met);
                 int[] prerequisiteRanks = Read<int[]>(entry, "PrerequisiteRankPerRank");
-                string name = Read<string>(entry, "Name");
                 string description = Read<string>(entry, "Description")?.Replace("%%", "%");
+                if (uncapped) description = UncappedAADescription(name);
                 if (name == HeroicCombatCaps.Aegis && Slots)
                     description = $"Adds {HeroicCombatCaps.AegisResistancePerRank} raw points per rank to each resistance. " +
                         "AAs, gear and Atlas bonuses share the same diminishing returns starting at 50 effective resistance.";
@@ -197,7 +206,7 @@ namespace AscendantRealms
                     activated ? "Activated" : Read<object>(entry, "Category")?.ToString() ?? "General", rank, costs.Length,
                     complete ? 0 : costs[rank], complete ? 0 : tiers[rank], qualified, Read<string>(entry, "PrerequisiteAA"),
                     !complete && prerequisiteRanks != null && rank < prerequisiteRanks.Length ? prerequisiteRanks[rank] : 0,
-                    companion, state == null ? 0 : Read<int>(state, "AscensionPoints"), activated);
+                    companion, state == null ? 0 : Read<int>(state, "AscensionPoints"), activated, uncapped);
             }
         }
 
@@ -218,8 +227,36 @@ namespace AscendantRealms
                         ability.Companion, ability.Definition) is bool bought && bought;
             }
             if ((int)Invoke(ability.GetRank, ability.Definition) != ability.Rank) return false;
+            if (ability.Uncapped) EnsureUncappedAARankArrays(ability.Definition, ability.Rank);
             Invoke(ability.Purchase, ability.Definition);
             return (int)Invoke(ability.GetRank, ability.Definition) == ability.Rank + 1;
+        }
+
+        private static void EnsureUncappedAARankArrays(object definition, int rank)
+        {
+            if (definition == null || rank < 0 || rank >= int.MaxValue - UncappedRankExtension) return;
+            var costField = definition.GetType().GetField("CostPerRank", Members);
+            if (!(costField?.GetValue(definition) is int[] costs) || rank < costs.Length) return;
+            int targetLength = Math.Max(rank + UncappedRankExtension, costs.Length + UncappedRankExtension);
+            foreach (string fieldName in new[] { "CostPerRank", "TierRequiredPerRank", "BonusPerRank", "PrerequisiteRankPerRank" })
+            {
+                var field = definition.GetType().GetField(fieldName, Members);
+                if (field == null || !(field.GetValue(definition) is int[] values) || values.Length == 0
+                    || values.Length >= targetLength) continue;
+                int last = values[values.Length - 1];
+                var extended = new int[targetLength];
+                Array.Copy(values, extended, values.Length);
+                for (int i = values.Length; i < extended.Length; i++) extended[i] = last;
+                field.SetValue(definition, extended);
+            }
+        }
+
+        private static string UncappedAADescription(string name)
+        {
+            if (name == "Braxonian Power")
+                return "Raises the ceiling for Strength, Endurance, Dexterity, Agility, Intelligence, Wisdom, and Charisma by 50 per rank above the base 800 ceiling. Unlimited ranks; each added rank continues the final configured cost and tier requirement.";
+            string stat = name.Substring("Innate ".Length);
+            return $"Adds +1 {stat} per rank. Unlimited ranks; each added rank continues the final configured cost and tier requirement.";
         }
 
         internal bool Activate(Stats player, Ability ability) => ProfileReady(player) && !GameData.Zoning
@@ -253,11 +290,11 @@ namespace AscendantRealms
             internal readonly MethodInfo Purchase, GetRank;
             internal readonly string Name, Description, Category, Prerequisite, Companion;
             internal readonly int Rank, MaxRank, Cost, Tier, PrerequisiteRank, CompanionPoints;
-            internal readonly bool Qualified, Activated;
+            internal readonly bool Qualified, Activated, Uncapped;
 
             internal Ability(object definition, MethodInfo purchase, MethodInfo getRank, string name, string description,
                 string category, int rank, int maxRank, int cost, int tier, bool qualified, string prerequisite,
-                int prerequisiteRank, string companion, int companionPoints, bool activated)
+                int prerequisiteRank, string companion, int companionPoints, bool activated, bool uncapped)
             {
                 Definition = definition;
                 Purchase = purchase;
@@ -266,7 +303,7 @@ namespace AscendantRealms
                 Description = description;
                 Category = category;
                 Rank = rank;
-                MaxRank = maxRank;
+                MaxRank = uncapped ? int.MaxValue : maxRank;
                 Cost = cost;
                 Tier = tier;
                 Qualified = qualified;
@@ -275,6 +312,7 @@ namespace AscendantRealms
                 Companion = companion;
                 CompanionPoints = companionPoints;
                 Activated = activated;
+                Uncapped = uncapped;
             }
         }
     }

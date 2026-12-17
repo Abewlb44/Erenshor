@@ -565,6 +565,7 @@ namespace AscendantRealms
                 IsPlayerCast = playerCast,
                 UsesMana = ___UseMana,
                 ItemProc = ___isProc && !___resonating,
+                IsResonance = ___resonating,
                 SolunasTouchPassive = IsSolunasTouchPassive(caster, ___spell, ___UseMana, ___isProc, ___resonating),
                 MasteryPower = playerCast ? game.MasteryPower(MasteryKey(___spell)) : 0f,
                 LunarCast = lunarCast,
@@ -620,6 +621,7 @@ namespace AscendantRealms
             }
             if (!__state.LunarCast) game.RefundStarlight(__state);
             var result = __state.Best ?? __state.FallbackEvent();
+            game.ObserveNativeDruidResource(__state, result);
             if (result != null) game.Queue(result);
             if (__state.MasteryEvents > 0)
                 AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell), __state.MasteryEvents);
@@ -703,19 +705,20 @@ namespace AscendantRealms
 #endif
             if (__0 > 0 && __5 && __2 == GameData.DamageType.Physical)
                 __0 = Scale(__0, RebirthBonuses.CriticalDamagePercent(RebirthBonuses.OwnerStats(__3)));
-            ApplyIncomingHit(__instance, ref __0, __3, out __state, physical: __2 == GameData.DamageType.Physical);
+            ApplyIncomingHit(__instance, ref __0, __3, out __state, physical: __2 == GameData.DamageType.Physical, damageType: __2);
         }
 
-        private static void BeforeHit(Character __instance, ref int __0, Character __3, ref float __4, out int __state)
+        private static void BeforeHit(Character __instance, ref int __0, GameData.DamageType __2, Character __3, ref float __4, out int __state)
         {
 #if PALADIN_FIXTURE
             BeforeLiveVeilHit(__instance, __0, __3, nameof(Character.MagicDamageMe));
 #endif
             if (__0 > 0) __4 += RebirthBonuses.SpellPenetration(RebirthBonuses.OwnerStats(__3));
-            ApplyIncomingHit(__instance, ref __0, __3, out __state, physical: false);
+            ApplyIncomingHit(__instance, ref __0, __3, out __state, physical: false, damageType: __2);
         }
 
-        private static void ApplyIncomingHit(Character __instance, ref int __0, Character __3, out int __state, bool physical)
+        private static void ApplyIncomingHit(Character __instance, ref int __0, Character __3, out int __state,
+            bool physical, GameData.DamageType damageType)
         {
             __state = 0;
             var game = active;
@@ -768,6 +771,8 @@ namespace AscendantRealms
                     ? atlas.Passive(isPlayer ? AtlasStat.Guard : AtlasStat.CompanionGuard)
                         + EquipmentEnchantments.RawBonus(player, EquipmentEnchantments.Kind.Guardian)
                     : 0f;
+                bonus += game.NaturalAdaptationGuard(__instance, damageType);
+                bonus += game.AscensionFormGuard();
                 if (barkskin) bonus += StrengthenBuff(10);
                 bonus += fortressGuard + veilGuard + heroicGuard;
                 __0 = Math.Max(1, Scale(__0, -RebirthBonuses.SharedGuard(bonus,
@@ -862,6 +867,8 @@ namespace AscendantRealms
             if (__instance.MyStats == GameData.PlayerStats) game.ObserveRebirthHealth(__instance.MyStats, __state);
             if (__3 == null) return;
             var owner = GameData.PlayerStats?.Myself;
+            if (!Friendly(__instance, __3)) game.RecordDruidCompanionHit(__3, __state - after);
+            if (__instance == owner) game.AddAscensionThornDamage(__instance, __state - after);
             if (!game.addedDamage && game.periodicHitDepth == 0 && game.paladinJudgment.Enemy == __instance)
                 game.TriggerPaladinJudgment(__3, __instance, __state - after, game.weaponHit && game.resolver == null);
             if (!game.addedDamage && game.periodicHitDepth == 0 && !game.periodicKeystoneHit
@@ -1063,7 +1070,7 @@ namespace AscendantRealms
             internal FlameCrownCharge FlameCrown;
             internal bool IsPlayerCast, LunarCast;
             internal int StartingCasterMana;
-            internal bool UsesMana, ItemProc;
+            internal bool UsesMana, ItemProc, IsResonance;
             internal bool PaladinOrbCredited, SolunasTouchPassive, PaladinGlareResolved;
             internal float MasteryPower;
             internal int MasteryEvents;
@@ -1321,13 +1328,18 @@ namespace AscendantRealms
             (13, 18) or              // Crimson Harvest
             (15, 18) or (15, 19);    // Dream Prison, Lucid Mind
 
-        private static int KeystoneDirectMasteryParts(int branch, int node, int rank) => (branch, node) switch
+        private static int KeystoneDirectMasteryParts(int branch, int node, int rank)
         {
-            (2, 18) => 1 + AlphaExtraStrikes(rank),
-            (3, 19) => BrambleVolleys(rank),
-            (3, 18) or (10, 19) or (11, 19) or (12, 18) or (16, 19) => 2,
-            _ => 1
-        };
+            if (IsDruidAscensionPrimary(branch, node) && !IsPaladin(GameData.PlayerStats))
+                return branch is 1 or 8 ? AscensionPulses(rank) : 1;
+            return (branch, node) switch
+            {
+                (2, 18) => 1 + AlphaExtraStrikes(rank),
+                (3, 19) => BrambleVolleys(rank),
+                (3, 18) or (10, 19) or (11, 19) or (12, 18) or (16, 19) => 2,
+                _ => 1
+            };
+        }
 
         private int ScaleKeystonePayload(int amount, float flat, int branch, int node, int rank, Stats player, bool periodic,
             float companionBonus = 0f, GameData.DamageType? damageType = null)
@@ -1580,6 +1592,14 @@ namespace AscendantRealms
                 : role == Ability.Field ? DescribeTechnique(technique, damage, rank)
                 : AbilityCore(role, damage, rank) + " " + DescribeTechnique(technique, damage, rank);
             var sections = new List<AtlasTextSection> { new AtlasTextSection("Spell effects", AtlasTextSection.Sentences(core)) };
+            if (!IsPaladin(GameData.PlayerStats) && IsDruidAscensionPrimary(branch, node))
+            {
+                sections.Add(new AtlasTextSection("Ascension signature",
+                    AtlasTextSection.Sentences(DruidAscensionCore(branch, rank, power.Direct))));
+                sections.Add(DruidAscensionMilestones(branch, rank));
+            }
+            if (GrandAtlas.IsKeystone(node) && (GameData.PlayerStats == null || WorldrootGameplay.IsDruid(GameData.PlayerStats)))
+                sections.Add(new AtlasTextSection("Ascension resource", AscensionResourceDescription(branch, node)));
             var perks = new List<string>();
             int masteryParts = KeystoneDirectMasteryParts(branch, node, rank);
             if (masteryParts > 1)
@@ -1680,6 +1700,11 @@ namespace AscendantRealms
             {
                 if (!IsRebirthRescue(branch, node)) ReportSpellCast(damageSpellName);
                 ReleaseKeystoneCore(player, branch, node, rank, manaCost, hostile, ally, pet, convergenceCombo);
+                if (IsDruidAscensionPrimary(branch, node) && !IsRebirthRescue(branch, node))
+                    ReleaseDruidAscension(player, branch, rank, hostile, ally,
+                        SelectedCompanion(player.Myself, hostile), KeystoneDamageForRecharge(branch, node, player.Level, 0));
+                else if (node == 19)
+                    GenerateAscensionResource(player, branch);
                 ApplyKeystoneCastRank(player, branch, node, rank, ally, hostile, pet);
                 if (MasteryOnKeystoneCast(branch, node)) AddMasteryExperience(player.Myself, AbilityKey(branch, node));
             }
@@ -1828,6 +1853,7 @@ namespace AscendantRealms
             TrimUnconfirmedBlightDeaths();
             TrimArmorCracks();
             var player = GameData.PlayerStats;
+            if (player != null && WorldrootGameplay.IsDruid(player)) ResetDruidAscensionResources(player);
             TrimBramblePoison(player);
             bool summonsInTransit = UpdateSummonZoneTravel(player);
             if (!summonsInTransit) UpdateBonusSummon(player);
@@ -1933,8 +1959,12 @@ namespace AscendantRealms
         private static bool Heal(Character ally, int amount, bool periodic = false, string masteryKey = null,
             int effectivenessPercent = 100, int cap = int.MaxValue, bool fromDamage = false, string damageHealLabel = "Lifesteal", Action<int> onOverheal = null)
         {
-            if (ally == null || !ally.Alive || ally.MyStats == null || amount <= 0
-                || onOverheal == null && ally.MyStats.CurrentHP >= ally.MyStats.CurrentMaxHP) return false;
+            if (ally == null || !ally.Alive || ally.MyStats == null || amount <= 0) return false;
+            if (onOverheal == null && ally.MyStats.CurrentHP >= ally.MyStats.CurrentMaxHP)
+            {
+                if (!fromDamage) active?.StoreNatureMemory(ally, amount);
+                return false;
+            }
             int before = ally.MyStats.CurrentHP;
             var origin = active?.keystoneRankSource;
             if (masteryKey == null && origin.HasValue)
@@ -1953,6 +1983,7 @@ namespace AscendantRealms
                     : SpellHealingValue(amount, power, rank, GameData.PlayerStats, periodic);
             }
             if (effectivenessPercent != 100) amount = (int)((long)amount * effectivenessPercent / 100);
+            if (!fromDamage && active != null) amount = Scale(amount, active.AscensionFormHealingPercent());
             var caster = GameData.PlayerStats?.Myself;
             float critical = amount > 0 && origin.HasValue && !fromDamage && !rescuePulse
                 ? HealingCriticals.Roll(caster, nativeHealingAscension: !periodic) : 1f;
@@ -1962,6 +1993,7 @@ namespace AscendantRealms
             if (amount <= 0) return false;
             int missing = Math.Max(0, ally.MyStats.CurrentMaxHP - before);
             if (missing > 0) ally.MyStats.HealMe(amount);
+            if (onOverheal == null && !fromDamage && amount > missing) active?.StoreNatureMemory(ally, amount - missing);
             if (onOverheal != null && amount > missing) onOverheal(amount - missing);
             if (ally.MyStats.CurrentHP <= before) return false;
             int restored = ally.MyStats.CurrentHP - before;
@@ -2036,6 +2068,8 @@ namespace AscendantRealms
             if (keystoneRankSource?.Branch == 1 || owner != null && GroveState(source)?.Guardian == false
                 && type == GameData.DamageType.Elemental)
                 amount = Mathf.RoundToInt(amount * ThunderDamageMultiplier(target));
+            if (owner != null || engagement == GameData.PlayerStats?.Myself)
+                amount = Scale(amount, AscensionFormDamagePercent(type));
             int health = target.MyStats.CurrentHP;
             int ownerDamage = owner == null ? 0 : RollingDamage(owner);
             int petDamage = owner == null ? 0 : RollingDamage(source);
@@ -2092,7 +2126,8 @@ namespace AscendantRealms
             {
                 if (keystoneRankSource is { } origin)
                     PresentKeystoneHit(target, AccentForHit(origin.Branch, KeystoneTechniques[origin.Branch, origin.Node - 18], type),
-                        periodic, critical > 1f, KeystoneSpellEffects.DruidFamily(origin.Branch, origin.Node));
+                        periodic, critical > 1f, WorldrootGameplay.IsDruid(GameData.PlayerStats)
+                            ? (KeystoneSpellEffects.Family?)null : KeystoneSpellEffects.DruidFamily(origin.Branch, origin.Node));
                 else if (owner != null && GroveState(source) is GroveSummon companion)
                     PresentKeystoneHit(target, AccentForHit(18, companion.Guardian ? Technique.Guardian : Technique.SpiritMage, type), periodic, critical > 1f);
             }
@@ -2214,6 +2249,7 @@ namespace AscendantRealms
             DisposeKeystoneAssets();
             DisposePaladinIcons();
             DisposeConvictionIcons();
+            DisposeAscensionIcons();
             DisposeKeystoneAudio();
             DisposeAutoImpactAudio();
             if (masteryChime != null) UnityEngine.Object.Destroy(masteryChime);

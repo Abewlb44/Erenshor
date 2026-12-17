@@ -145,9 +145,11 @@ namespace AscendantRealms
             bool holyGuardActive = holyGuard.Target != null && holyGuard.Until > Time.time && holyGuard.Charges > 0;
             bool absolutionActive = absolutionGrace.Target == player.Myself && absolutionGrace.Until > Time.time;
             bool showConviction = PaladinPrototypeActive;
+            var ascensionRows = WorldrootGameplay.IsDruid(player) && FusionTestSession.IsActive(player)
+                ? AscensionResources.Where(ResourceUnlocked).ToArray() : Array.Empty<AscensionResource>();
             if (boons.Count == 0 && barriers.Count == 0 && !wardVisible && !fortressed && !covered && !eclipsed && !sentinelReady
                 && !alphaActive && !bondHealing && !hasArmor && stonebreakBonus == 0 && !sealActive
-                && !showConviction && !holyGuardActive && !absolutionActive) return;
+                && !showConviction && ascensionRows.Length == 0 && !holyGuardActive && !absolutionActive) return;
 
             var health = druidVitals.Healthbar.rectTransform;
             var canvas = druidVitals.Healthbar.canvas;
@@ -338,6 +340,8 @@ namespace AscendantRealms
                 if (DrawConvictionOrbs(left, top + 20f * scale, scale, moon, sun, lunar: true).Contains(mouse))
                     tooltip = $"Moon Conviction {moon} · {sun + moon}/{MaxConviction} total\nLunar spells and effective combat heals build Moon orbs. Spenders use both types.";
             }
+            if (ascensionRows.Length > 0)
+                tooltip = DrawAscensionResources(player, ascensionRows, hp, statusBottom, scale, mouse) ?? tooltip;
             if (tooltip == null) return;
             if (druidTooltip == null)
                 druidTooltip = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleLeft, wordWrap = true, padding = new RectOffset(8, 8, 4, 4) };

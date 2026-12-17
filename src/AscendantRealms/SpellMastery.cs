@@ -593,6 +593,10 @@ namespace AscendantRealms
             string key = MasteryKey(spell);
             var (level, progress, next) = game.currentMastery?.Progress(key) ?? SpellMasteryBook.ProgressAt(0);
             yield return next > 0 ? $"Spell Lv {level}/50 · {progress:N0}/{next:N0} XP" : $"Spell Lv {level}/50";
+            if (WorldrootGameplay.IsDruid(player) && !spell.WornEffect && NativeDruidResource(spell) is { } resource)
+                yield return game.ResourceUnlocked(resource)
+                    ? $"Builds {ResourceName(resource)} on a successful cast · {NativeGeneratorInterval:0}s shared per resource"
+                    : $"Builds {ResourceName(resource)} once unlocked in the Atlas";
             foreach (string line in MasteryBreakdownLabels(spell, MasteryBreakdown(spell, player))) yield return line;
         }
     }

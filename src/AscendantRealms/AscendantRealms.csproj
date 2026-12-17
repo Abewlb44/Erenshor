@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><TargetFramework>net48</TargetFramework><AssemblyName>AscendantRealms</AssemblyName><Version>0.7.88</Version><LangVersion>latest</LangVersion><GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Erenshor</GameDir></PropertyGroup>
+<PropertyGroup><TargetFramework>net48</TargetFramework><AssemblyName>AscendantRealms</AssemblyName><Version>0.7.93</Version><LangVersion>latest</LangVersion><GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Erenshor</GameDir></PropertyGroup>
 <PropertyGroup>
 <FrameworkPathOverride>$(GameDir)\Erenshor_Data\Managed</FrameworkPathOverride>
 <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+<LunarisPath Condition="'$(LunarisPath)' == ''">$(GameDir)\Lunaris.dll</LunarisPath>
 <HarmonyPath Condition="'$(HarmonyPath)' == ''">$(MSBuildProjectDirectory)\obj\0Harmony.dll</HarmonyPath>
 </PropertyGroup>
 <ItemGroup>
@@ -37,7 +38,7 @@
 <Reference Include="netstandard"><HintPath>$(FrameworkPathOverride)\netstandard.dll</HintPath><Private>false</Private></Reference>
 <Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\Erenshor_Data\Managed\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
 <Reference Include="0Harmony"><HintPath>$(HarmonyPath)</HintPath><Private>false</Private></Reference>
-<Reference Include="Lunaris"><HintPath>$(GameDir)\Lunaris.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="Lunaris"><HintPath>$(LunarisPath)</HintPath><Private>false</Private></Reference>
 <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
 <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
 <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
@@ -48,7 +49,7 @@
 </ItemGroup>
 <Target Name="ValidateLocalReferences" BeforeTargets="ResolveReferences">
   <Error Condition="!Exists('$(GameDir)\Erenshor_Data\Managed\Assembly-CSharp.dll')" Text="GameDir must point to a local Erenshor installation." />
-  <Error Condition="!Exists('$(GameDir)\Lunaris.dll')" Text="Install Lunaris in the local Erenshor installation before building." />
+  <Error Condition="!Exists('$(LunarisPath)')" Text="Install Lunaris in the local Erenshor installation or supply LunarisPath before building." />
   <Error Condition="!Exists('$(HarmonyPath)')" Text="Set HarmonyPath to a local copy of 0Harmony.dll." />
   <Error Condition="'$(HeroicEnginePath)' != '' and !Exists('$(HeroicEnginePath)')" Text="HeroicEnginePath must point to the local Heroic Evolution Slots engine." />
 </Target>

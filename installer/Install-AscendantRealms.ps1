@@ -52,7 +52,13 @@ if (!$GameDirectory) {
     } finally { $picker.Dispose() }
 }
 
-$game = (Resolve-Path -LiteralPath $GameDirectory).Path
+$game = (Resolve-Path -LiteralPath $GameDirectory).ProviderPath
+if (!(Test-Path -LiteralPath (Join-Path $game 'Erenshor.exe') -PathType Leaf)) {
+    $nested = Join-Path $game 'Erenshor'
+    if (Test-Path -LiteralPath (Join-Path $nested 'Erenshor.exe') -PathType Leaf) {
+        $game = (Resolve-Path -LiteralPath $nested).ProviderPath
+    }
+}
 $executable = Join-Path $game 'Erenshor.exe'
 $gameAssembly = Join-Path $game 'Erenshor_Data\Managed\Assembly-CSharp.dll'
 foreach ($file in @($executable, $gameAssembly)) {

@@ -47,6 +47,21 @@ namespace AscendantRealms
                             $"Slash and Bash +{rank} landed both hits and {(hasProc ? "triggered a 0% shield proc once" : "added no proc with a plain shield")}.");
                     }
                 }
+                int fatalProcs = 0;
+                observeSlashAndBashProc = (spell, target, started) =>
+                { if (spell == proc && target == enemy && started) fatalProcs++; };
+                int hitsBeforeBash = 0;
+                observeExpansionHit = (source, target) =>
+                { if (source == art && target == enemy && ++hitsBeforeBash == 1) enemy.MyStats.CurrentHP = 1; };
+                for (int attempt = 0; attempt < 8 && enemy.Alive; attempt++)
+                {
+                    hitsBeforeBash = fatalProcs = 0;
+                    enemy.MyStats.CurrentMaxHP = enemy.MyStats.CurrentHP = 100000;
+                    foreach (var step in cast(art, enemy)) yield return step;
+                    yield return new WaitForSecondsRealtime(.8f);
+                }
+                check(hitsBeforeBash > 0 && !enemy.Alive && fatalProcs == 1,
+                    $"A killing bash still starts the equipped shield proc. Hits {hitsBeforeBash}, alive {enemy.Alive}, HP {enemy.MyStats.CurrentHP}, procs {fatalProcs}.");
             }
             finally
             {

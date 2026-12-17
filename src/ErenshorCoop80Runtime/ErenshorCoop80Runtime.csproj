@@ -3,6 +3,7 @@
 <PropertyGroup>
 <FrameworkPathOverride>$(GameDir)\Erenshor_Data\Managed</FrameworkPathOverride>
 <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+<LunarisPath Condition="'$(LunarisPath)' == ''">$(GameDir)\Lunaris.dll</LunarisPath>
 </PropertyGroup>
 <ItemGroup>
 <Reference Include="UnityEngine.ScreenCaptureModule"><HintPath>$(FrameworkPathOverride)\UnityEngine.ScreenCaptureModule.dll</HintPath><Private>false</Private></Reference>
@@ -14,7 +15,7 @@
 <Reference Include="netstandard"><HintPath>$(FrameworkPathOverride)\netstandard.dll</HintPath><Private>false</Private></Reference>
 <Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\Erenshor_Data\Managed\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
 <Reference Include="0Harmony"><HintPath>$(HarmonyPath)</HintPath><Private>false</Private></Reference>
-<Reference Include="Lunaris"><HintPath>$(GameDir)\Lunaris.dll</HintPath><Private>false</Private></Reference>
+<Reference Include="Lunaris"><HintPath>$(LunarisPath)</HintPath><Private>false</Private></Reference>
 <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
 <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
 <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(GameDir)\Erenshor_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>

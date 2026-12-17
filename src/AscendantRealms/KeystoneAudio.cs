@@ -12,6 +12,13 @@ namespace AscendantRealms
         private void PlayKeystoneAudio(int branch, int node)
         {
             if (GameData.PlayerAud == null) return;
+            bool druid = WorldrootGameplay.IsDruid(GameData.PlayerStats);
+            if (druid)
+            {
+                var source = KeystoneSpellEffects.NativeSource(branch, node);
+                if (source) KeystoneSpellEffects.PlayNativeSound(source.CompleteSound,
+                    GameData.PlayerStats.Myself.transform.position, .24f);
+            }
             int slot = node - 18;
             var clip = keystoneAudio[branch, slot];
             if (clip == null)
@@ -22,7 +29,7 @@ namespace AscendantRealms
                 clip.SetData(samples, 0);
                 keystoneAudio[branch, slot] = clip;
             }
-            GameData.PlayerAud.PlayOneShot(clip, Mathf.Clamp01(GameData.MasterVol * GameData.SFXVol * .50f));
+            GameData.PlayerAud.PlayOneShot(clip, Mathf.Clamp01(GameData.MasterVol * GameData.SFXVol * (druid ? .38f : .50f)));
         }
 
         private void PlayKeystoneAccent(Technique technique, Vector3 position, bool charge = false, float gain = 1f)

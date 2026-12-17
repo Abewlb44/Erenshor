@@ -179,7 +179,8 @@ public partial class AscendantRealmsPlugin
             bool active = entry == selected;
             Color ink = active ? new Color32(45, 28, 12, 255) : AtlasBoardSkin.Light;
             Text(new Rect(12, row.y + 2, 478, row.height - 4), entry.Name, rowName, ink);
-            Text(new Rect(497, row.y, 99, row.height), $"{entry.Rank} / {entry.MaxRank}", rowRank, active ? ink : AtlasBoardSkin.Gold);
+            Text(new Rect(497, row.y, 99, row.height), entry.Uncapped ? $"{entry.Rank} / ∞" : $"{entry.Rank} / {entry.MaxRank}",
+                rowRank, active ? ink : AtlasBoardSkin.Gold);
         }
         GUI.EndScrollView();
         if (selected == null)
@@ -195,6 +196,7 @@ public partial class AscendantRealmsPlugin
         if (selected.Rank == selected.MaxRank) requirements.Add("Fully trained.");
         else
         {
+            if (selected.Uncapped) requirements.Add("No rank limit.");
             requirements.Add($"Cost: {selected.Cost:N0} AA");
             requirements.Add($"AA progression: Tier {selected.Tier}");
             if (!string.IsNullOrEmpty(selected.Prerequisite))

@@ -108,6 +108,18 @@ namespace AscendantRealms
             if (!pulse)
             {
                 Breaker(radius * (.37f + .22f * age), .55f, .19f, age, Alpha(foam, .66f * opacity));
+                if (ice && duration >= 2f)
+                    for (int i = 0; i < 9; i++)
+                    {
+                        var grain = grains[i];
+                        Vector3 direction = Radial(i * 2f * Mathf.PI / 9f);
+                        float heightFactor = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(age * 7f));
+                        float crystalHeight = (1.3f + grain.Height * .85f) * heightFactor;
+                        Vector3 root = direction * (radius * (.62f + grain.Spread * .28f));
+                        Shard(root + Vector3.up * (crystalHeight * .42f),
+                            Vector3.up * crystalHeight + direction * .27f, .15f + grain.Height * .13f,
+                            Alpha(Color.Lerp(tint, foam, grain.Height * .75f), opacity * .85f));
+                    }
                 return;
             }
             float height = Mathf.Sin(Mathf.PI * Mathf.Pow(age, .64f));

@@ -129,7 +129,38 @@ namespace AscendantRealms
             int sequence = ++rebirthRescueSequence;
             ReportSpellResult("Rebirth", $"triggers a critical rescue for {player.MyName}, restoring up to {budget} HP over {RebirthDuration}s.");
             Grant(caster, Boon.RebirthRecovery, RebirthDuration);
+            StartAscensionForm(player, DruidAscensionForm.Phoenix, rank);
+            KeystoneVisuals.DruidKeystoneRelease(RebirthBranch, RebirthNode, caster, caster);
+            PlayKeystoneAudio(RebirthBranch, RebirthNode);
             KeystoneVisuals.GroundPulse(caster.transform.position, AtlasNodeArt.Tint(RebirthBranch), 1.65f, KeystoneParticles.Motion.Embers);
+            int phoenixDamage = KeystoneDamageForRecharge(RebirthBranch, RebirthNode, player.Level, rank);
+            var phoenixTargets = EnemiesNear(caster, caster.transform.position, 5f).Take(rank >= 8 ? 4 : 2).ToArray();
+            if (phoenixTargets.Length > 0 && WorldrootGameplay.IsDruid(player))
+            {
+                ResetDruidAscensionResources(player);
+                phoenixDamage = Scale(phoenixDamage,
+                    6 * SpendAscensionResource(AscensionResource.Solar, "Phoenix Ascension", AscensionChargeCap));
+            }
+            foreach (var enemy in phoenixTargets)
+            {
+                KeystoneVisuals.FlameCrownBurst(enemy.transform, followUp: true);
+                int flare = Mathf.Max(1, Pct(phoenixDamage, rank >= 10 ? 22 : rank >= 4 ? 16 : 12));
+                Hit(caster, enemy, flare, canOpen: true, type: GameData.DamageType.Elemental,
+                    spellName: "Phoenix Ascension");
+                MarkEnemyDebuff(enemy, EnemyDebuff.Ignition, 5f, "Phoenix Ascension");
+                if (rank >= 4)
+                    for (int tick = 1; tick <= (rank >= 10 ? 3 : 2); tick++)
+                    {
+                        int index = tick;
+                        Schedule(player, tick * 1.25f, () =>
+                        {
+                            if (enemy != null && enemy.Alive)
+                                Hit(caster, enemy, Mathf.Max(1, flare / 2), canOpen: true,
+                                    type: GameData.DamageType.Elemental, periodic: true,
+                                    spellName: "Phoenix Ascension ember");
+                        });
+                    }
+            }
             if (rank >= 2) FortifyRank(caster, 0, rank >= 6 ? 13f : 10f, RebirthRescueArmor(rank));
             if (rank >= 4) GrantTierWard(caster, rank >= 10 ? 6 : 3, 10f);
             else GrantDefensiveMasteryWard(caster, RebirthRescueKey, ExtendBuff(rank >= 6 ? 13f : 10f));

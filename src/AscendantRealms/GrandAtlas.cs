@@ -252,6 +252,7 @@ namespace AscendantRealms {
 
  public static string Name(int branch, int node)
  {
+     if (FusionGameplay.IsDruidAscensionPrimary(branch, node)) return FusionGameplay.DruidAscensionName(branch);
      switch ((branch, node))
      {
          case (1, 18): return "Thunderhead";

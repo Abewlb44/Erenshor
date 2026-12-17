@@ -3,7 +3,9 @@ param(
     [string] $GameDirectory,
     [string] $HarmonyPath = $env:HarmonyPath,
     [string] $HeroicEnginePath = $env:HeroicEnginePath,
-    [switch] $Force
+    [switch] $Force,
+    [switch] $Launch,
+    [switch] $DetectOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,20 +76,39 @@ function Install-UpdateFiles($Files, [string] $BackupDirectory) {
     }
 }
 
-if (!$GameDirectory) {
-    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Erenshor.exe') -PathType Leaf) {
-        $GameDirectory = $PSScriptRoot
-    } else {
-        $GameDirectory = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Steam\steamapps\common\Erenshor'
+function Resolve-ErenshorFolder([string] $Folder) {
+    foreach ($candidate in @($Folder, (Join-Path $Folder 'Erenshor'))) {
+        if ((Test-Path -LiteralPath (Join-Path $candidate 'Erenshor.exe') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $candidate 'Erenshor_Data\Managed\Assembly-CSharp.dll') -PathType Leaf)) {
+            return (Resolve-Path -LiteralPath $candidate).ProviderPath
+        }
     }
 }
 
-$game = (Resolve-Path -LiteralPath $GameDirectory).Path
+if ($GameDirectory) {
+    $game = Resolve-ErenshorFolder $GameDirectory
+    if (!$game) { throw "No Erenshor installation found in '$GameDirectory' or its Erenshor subfolder." }
+} else {
+    $game = Resolve-ErenshorFolder $PSScriptRoot
+    if (!$game) {
+        Add-Type -AssemblyName System.Windows.Forms
+        $picker = New-Object Windows.Forms.FolderBrowserDialog
+        try {
+            $picker.Description = 'Select the Erenshor game folder or the folder containing it'
+            $picker.ShowNewFolderButton = $false
+            if ($picker.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { return }
+            $game = Resolve-ErenshorFolder $picker.SelectedPath
+        } finally { $picker.Dispose() }
+        if (!$game) { throw 'Neither the selected folder nor its Erenshor subfolder contains the game.' }
+    }
+}
+Write-Host "Erenshor folder: $game"
+if ($DetectOnly) { return }
 $executable = Join-Path $game 'Erenshor.exe'
 $gameAssembly = Join-Path $game 'Erenshor_Data\Managed\Assembly-CSharp.dll'
 foreach ($required in @($executable, $gameAssembly, (Join-Path $game 'Lunaris.dll'))) {
     if (!(Test-Path -LiteralPath $required -PathType Leaf)) {
-        throw "Missing $required. Point the updater at an Erenshor installation with Lunaris."
+        throw "Missing $required. Run the Ascendant Realms Co-op Setup for this folder first."
     }
 }
 
@@ -109,6 +130,7 @@ $gameHash = Get-Sha256 $gameAssembly
 $state = $null
 $lock = [IO.File]::Open((Join-Path $plugins '.ascendant-realms-update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
+    & {
     if (Test-Path -LiteralPath $stateFile -PathType Leaf) {
         try {
             $state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
@@ -130,6 +152,23 @@ try {
         (!$coopDestination -or $state.coopSha256 -eq (Get-Sha256 $coopDestination))) {
         Write-Host "Ascendant Realms $($state.version) is already current for this game copy."
         return
+    }
+
+    if (Test-Path -LiteralPath $destination -PathType Leaf) {
+        $installed = [Reflection.AssemblyName]::GetAssemblyName($destination)
+        $projectInfo = Invoke-RestMethod -Uri "$api/contents/src/AscendantRealms/AscendantRealms.csproj?ref=$commit" -Headers $headers -TimeoutSec 30
+        if ($projectInfo.encoding -eq 'base64') {
+            $projectText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($projectInfo.content))
+            if ($projectText -match '<Version>([0-9]+(?:\.[0-9]+){1,3})</Version>') {
+                $publishedVersion = [version]$Matches[1]
+                $publishedVersion = [version]::new($publishedVersion.Major, $publishedVersion.Minor,
+                    [Math]::Max(0, $publishedVersion.Build), [Math]::Max(0, $publishedVersion.Revision))
+                if ($installed.Name -eq 'AscendantRealms' -and $installed.Version -gt $publishedVersion) {
+                    Write-Host "Keeping Ascendant Realms $($installed.Version). GitHub currently publishes $publishedVersion."
+                    return
+                }
+            }
+        }
     }
 
     Assert-GameClosed $executable
@@ -220,6 +259,11 @@ try {
             catch { Write-Warning "Could not remove temporary build files at $resolvedScratch." }
         }
     }
+    }
 } finally {
     $lock.Dispose()
+}
+if ($Launch) {
+    Assert-GameClosed $executable
+    Start-Process -FilePath $executable -WorkingDirectory $game -WindowStyle Normal
 }

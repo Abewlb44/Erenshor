@@ -107,9 +107,9 @@ namespace AscendantRealms
                 __result = active.NativeFusionScroll(spell);
                 return false;
             }
-            if (TryStatScroll(__0, out int statIndex))
+            if (TryStatScroll(__0, out int statIndex, out int statTier))
             {
-                __result = active.StatScroll(statIndex);
+                __result = active.StatScroll(statIndex, statTier);
                 return false;
             }
             if (__0 == RebirthScrollId)

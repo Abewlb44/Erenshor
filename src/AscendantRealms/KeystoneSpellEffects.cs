@@ -39,6 +39,11 @@ namespace AscendantRealms
 
         internal static Color Tint(Family family) => Colors[(int)family];
 
+        // Druid keystones use native spell assets as the presentation source, just as the
+        // Paladin cues do. Keeping the resolved spell available lets the cast and impact
+        // use the matching vanilla audio as well as its charge/resolve prefabs.
+        internal static Spell NativeSource(int branch, int node) => Reference(DruidFamily(branch, node));
+
         internal static Family DruidFamily(int branch, int node) => branch switch
         {
             0 => node == 18 ? Family.Grove : Family.Water,
@@ -119,8 +124,18 @@ namespace AscendantRealms
         internal static void Charge(Family family, Transform caster, float seconds, Transform parent = null)
         {
             Vector3 position = caster.position;
+            var source = Reference(family);
             NativeLayer(family, position, caster.rotation, .83f, seconds, charge: true, parent);
             Spray(position + Vector3.up * .32f, Vector3.up, Tint(family), 14, .48f, Mathf.Min(.85f, seconds), .68f, .13f, parent: parent);
+            PlayNativeSound(source ? source.ChargeSound : null, position, .52f);
+        }
+
+        internal static bool PlayNativeSound(AudioClip clip, Vector3 point, float gain)
+        {
+            float volume = Mathf.Clamp01(GameData.MasterVol * GameData.SFXVol * gain);
+            if (!clip || volume <= .001f) return false;
+            AudioSource.PlayClipAtPoint(clip, point + Vector3.up * .8f, volume);
+            return true;
         }
 
         internal static void Impact(Family family, Vector3 ground, Vector3 axis, float scale, bool native = true, bool light = true)

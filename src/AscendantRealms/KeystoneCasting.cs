@@ -30,6 +30,8 @@ namespace AscendantRealms
                 End = Start + seconds;
                 ConvergenceCombo = convergenceCombo;
                 Visual = KeystoneVisuals.NamedCharge(branch, node, Position, player.transform.forward, seconds);
+                if (Visual)
+                    KeystoneSpellEffects.Charge(KeystoneSpellEffects.DruidFamily(branch, node), player.Myself.transform, seconds, Visual.transform);
             }
         }
 

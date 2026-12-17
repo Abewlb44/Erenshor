@@ -170,9 +170,9 @@ namespace AscendantRealms
                 {
                     "The stream can heal a second ally, including your companion.",
                     "Spawn a second totem. It extends coverage and adds 25% of base pulse healing.",
-                    "Each pulse gains another 20% of base healing.",
+                    "Each pulse gains another 20% of base healing. Excess healing becomes a ward capped at the ally’s max HP.",
                     "Spawn a third totem. It extends coverage and adds another 25% of base pulse healing.",
-                    "The final pulse heals for 50% more."
+                    "The final pulse heals for 50% more of the max-HP component."
                 }, rank, nodeOwned);
             if (IsLivingFortress(branch, node))
                 return new AtlasTextSection("Fusion ranks",

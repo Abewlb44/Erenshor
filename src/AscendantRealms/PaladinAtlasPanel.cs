@@ -30,7 +30,9 @@ public partial class AscendantRealmsPlugin
             showSpellCatalog = false;
             showPaladinSkills = true;
         }
-        Text(new Rect(665, 67, 133, 24), $"Conviction {fusion.ConvictionStacks}/{FusionGameplay.MaxConviction}", detail, AtlasBoardSkin.Gold);
+        var (sun, moon) = fusion.ConvictionOrbs;
+        Text(new Rect(665, 67, 143, 24), $"Sun {sun} · Moon {moon} · {sun + moon}/{FusionGameplay.MaxConviction}",
+            detail, AtlasBoardSkin.Gold);
         Text(new Rect(809, 66, 372, 25), worldroot.StorageStatus ?? status, centered, AtlasBoardSkin.Gold);
         if (showSpellCatalog) { DrawSpellCatalog(); return; }
         if (showPaladinSkills) { DrawPaladinCombatSkills(); return; }

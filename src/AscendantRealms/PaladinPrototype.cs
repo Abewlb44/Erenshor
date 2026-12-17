@@ -13,13 +13,13 @@ namespace AscendantRealms
     {
         internal enum PaladinArt
         {
-            Rampart, Verdict, Syzygy, Dawnseal, IronVigil, StandTheLine, MoonlitReach, Judgment,
+            Rampart, Verdict, Syzygy, Dawnseal, IronVigil, SlashAndBash, MoonlitReach, Judgment,
             FaithAegis, EclipseFocus, MeasuredMercy, Consecration, EnduringWard, UnyieldingSentence,
             DawnsBlessing, GraceUnderPressure, AstralOrder, Daybreak, SealOfDawn, HallowedChalice,
-            BulwarkUnbroken, BladeOfConviction, GuardiansResolve, MarchOfTheResolute, PatientOrbit,
+            CrescentRiposte, MoonfallCleave, GuardiansResolve, MarchOfTheResolute, PatientOrbit,
             VowOfSteel, ShelterOfSoluna, KeepTheCandle, SilverSanctuary, RestoringVow, SolarReserve,
             CircleOfStone, PiercingLight, LightForTheWounded, SharedSanctuary, MindOfTheFirmament,
-            RadiantArsenal, UnbrokenPromise, EverlastingLight, BalancedOrbit
+            RadiantArsenal, SealOfTheWellspring, EverlastingLight, BalancedOrbit
         }
 
         private sealed class PaladinArtInfo
@@ -37,16 +37,16 @@ namespace AscendantRealms
         private static readonly PaladinArtInfo[] PaladinArts =
         {
             new PaladinArtInfo("Last Rampart", "Bastion of Soluna", "Shield Bash", 58, 45, 0, 0),
-            new PaladinArtInfo("Soluna’s Verdict", "Oathblade", "Celestial Smite", 60, 40, 0, 4),
+            new PaladinArtInfo("Judgment of Reckoning", "Oathblade", "Celestial Smite", 60, 38, 0, 4),
             new PaladinArtInfo("Syzygy", "Twin Lights", "Moon Bolt", 45, 35, .65f, 30),
-            new PaladinArtInfo("Dawnseal", "Solunarian Covenant", "Minor Healing", 70, 50, .45f, 60),
-            new PaladinArtInfo("Iron Vigil", "Shieldbearer", "Shield Bash", 58, 42, .25f, 24),
-            new PaladinArtInfo("Stand the Line", "Vanguard", "Shield Bash", 64, 46, .35f, 0),
+            new PaladinArtInfo("Dawnseal", "Faithguard", "Minor Healing", 70, 50, .45f, 60),
+            new PaladinArtInfo("Judgment of the Bulwark", "Shieldbearer", "Shield Bash", 58, 36, .25f, 24),
+            new PaladinArtInfo("Slash and Bash", "Vanguard", "Shield Bash", 54, 35, .22f, 4.5f),
             new PaladinArtInfo("Moonlit Reach", "Moon Sentinel", "Moon Bolt", 60, 42, .55f, 30),
             new PaladinArtInfo("Weight of Judgment", "Templar", "Celestial Smite", 63, 43, .30f, 6),
-            new PaladinArtInfo("Faith’s Aegis", "Faithguard", "Minor Healing", 67, 45, .4f, 28),
+            new PaladinArtInfo("Judgment of the Twin Lights", "Solunarian Covenant", "Moon Bolt", 66, 38, .55f, 30),
             new PaladinArtInfo("Eclipse Focus", "Eclipse Watch", "Moon Bolt", 59, 40, .65f, 26),
-            new PaladinArtInfo("Measured Mercy", "Merciful Hand", "Major Healing", 64, 42, .5f, 32),
+            new PaladinArtInfo("Judgment of Mercy", "Merciful Hand", "Major Healing", 58, 32, .35f, 30),
             new PaladinArtInfo("Consecration", "Sun Herald", "Sunburst", 65, 45, .65f, 22),
             new PaladinArtInfo("Enduring Ward", "Wardkeeper", "Minor Healing", 67, 48, .55f, 27),
             new PaladinArtInfo("Unyielding Sentence", "Inquisitor", "Moon Bolt II", 61, 43, .40f, 24),
@@ -54,18 +54,18 @@ namespace AscendantRealms
             new PaladinArtInfo("Grace Under Pressure", "Sanctuary", "Minor Healing", 66, 45, .35f, 0),
             new PaladinArtInfo("Order of the Stars", "Astral Litany", "Moon Bolt", 55, 42, .55f, 24),
             new PaladinArtInfo("Hammer of Daybreak", "Sunforged", "Sunburst", 65, 45, .55f, 6),
-            new PaladinArtInfo("Seal of the Dawn", "Oathsworn", "Celestial Smite", 56, 42, .25f, 0),
-            new PaladinArtInfo("Hallowed Chalice", "Chalice Keeper", "Minor Healing", 58, 44, .45f, 24),
-            new PaladinArtInfo("Bulwark Unbroken", "Bastion of Soluna", "Shield Bash", 66, 49, 0, 0),
-            new PaladinArtInfo("Blade of Conviction", "Oathblade", "Celestial Smite", 66, 42, .30f, 4),
-            new PaladinArtInfo("Guardian’s Resolve", "Shieldbearer", "Shield Bash", 63, 43, .25f, 0),
+            new PaladinArtInfo("Seal of the Dawn", "Oathsworn", "Celestial Smite", 30, 8, 0, 0),
+            new PaladinArtInfo("Hallowed Chalice", "Chalice Keeper", "Minor Healing", 32, 8, 0, 0),
+            new PaladinArtInfo("Crescent Riposte", "Bastion of Soluna", "Shield Bash", 57, 38, .25f, 4.5f),
+            new PaladinArtInfo("Moonfall Cleave", "Templar", "Celestial Smite", 66, 42, .30f, 5),
+            new PaladinArtInfo("Intercession", "Shieldbearer", "Shield Bash", 48, 34, .25f, 14),
             new PaladinArtInfo("March of the Resolute", "Vanguard", "Minor Protection", 63, 46, .30f, 15),
             new PaladinArtInfo("Patient Orbit", "Moon Sentinel", "Moonburst", 59, 39, .60f, 29),
-            new PaladinArtInfo("Vow of Steel", "Templar", "Stunning Strike", 61, 43, .30f, 5),
+            new PaladinArtInfo("Vow of Steel", "Oathblade", "Stunning Strike", 47, 32, .15f, 0),
             new PaladinArtInfo("Shelter of Soluna", "Faithguard", "Major Healing", 66, 46, .40f, 30),
-            new PaladinArtInfo("Keep the Candle", "Solunarian Covenant", "Minor Healing", 68, 47, .45f, 32),
+            new PaladinArtInfo("Sunspire", "Solunarian Covenant", "Sunburst", 68, 45, .65f, 28),
             new PaladinArtInfo("Silver Sanctuary", "Eclipse Watch", "Minor Protection", 65, 45, .35f, 22),
-            new PaladinArtInfo("Restoring Vow", "Merciful Hand", "Major Healing", 67, 45, .50f, 30),
+            new PaladinArtInfo("Absolution", "Merciful Hand", "Major Healing", 57, 34, .45f, 30),
             new PaladinArtInfo("Solar Reserve", "Sun Herald", "Sunburst", 62, 44, .50f, 30),
             new PaladinArtInfo("Circle of Stone", "Wardkeeper", "Minor Protection", 69, 48, .55f, 25),
             new PaladinArtInfo("Piercing Light", "Inquisitor", "Moon Bolt II", 61, 42, .45f, 25),
@@ -73,20 +73,21 @@ namespace AscendantRealms
             new PaladinArtInfo("Shared Sanctuary", "Sanctuary", "Minor Protection", 66, 47, .45f, 30),
             new PaladinArtInfo("Mind of the Firmament", "Astral Litany", "Moon Bolt", 60, 42, .55f, 28),
             new PaladinArtInfo("Radiant Arsenal", "Sunforged", "Sunburst", 64, 44, .25f, 0),
-            new PaladinArtInfo("Unbroken Promise", "Oathsworn", "Shield Bash", 65, 47, .25f, 25),
+            new PaladinArtInfo("Seal of the Wellspring", "Oathsworn", "Minor Healing", 32, 8, 0, 0),
             new PaladinArtInfo("Everlasting Light", "Chalice Keeper", "Minor Healing", 67, 45, .45f, 27),
             new PaladinArtInfo("Balanced Orbit", "Twin Lights", "Moon Bolt", 64, 41, .55f, 29)
         };
         private const string PaladinSpellPrefix = "ar_paladin_";
         private const string PaladinScrollPrefix = "ar_paladin_scroll_";
         private static readonly Color PaladinGold = new Color(1f, .78f, .33f);
-        private static readonly Color PaladinSilver = new Color(.73f, .77f, 1f);
         private readonly Spell[] paladinSpells = new Spell[PaladinArts.Length];
         private readonly Item[] paladinScrolls = new Item[PaladinArts.Length];
         private readonly Dictionary<Character, (float Until, bool Lunar)> paladinMarks =
             new Dictionary<Character, (float, bool)>();
         private readonly Dictionary<Character, float> paladinSunders = new Dictionary<Character, float>();
         private (Stats Player, Character Target, PaladinArt Art, int Rank, float Start, float End, Vector3 Position, int Scene, Vector3? Ground)? paladinCast;
+        private GameObject paladinChargeVisual;
+        private int paladinAnimationSequence;
         private (Character Owner, float End, int Charges, int Remaining, int Rank, bool Flank) rampart;
         private (Character Owner, float End) rampartRiposte;
         private (Character Ally, int Rank, bool ResistsGranted, bool ConvictionGranted) dawnseal;
@@ -102,7 +103,7 @@ namespace AscendantRealms
 
         internal static IReadOnlyList<PaladinArt> PaladinAvailableArts { get; } =
             Enum.GetValues(typeof(PaladinArt)).Cast<PaladinArt>().ToArray();
-        internal static bool IsPaladinCapstone(PaladinArt art) => art >= PaladinArt.BulwarkUnbroken;
+        internal static bool IsPaladinCapstone(PaladinArt art) => art >= PaladinArt.CrescentRiposte;
 
         internal static string PaladinArtName(PaladinArt art) => PaladinArts[(int)art].Name;
         internal static string PaladinBranchName(PaladinArt art) => PaladinArts[(int)art].Branch;
@@ -228,19 +229,20 @@ namespace AscendantRealms
         }
 
         private static bool IsPaladinAttack(PaladinArt art) =>
-            art is PaladinArt.Verdict or PaladinArt.Syzygy or PaladinArt.IronVigil or PaladinArt.MoonlitReach
+            art == PaladinArt.SealOfDawn || IsCelestialWeaponArt(art) || (!IsPaladinSeal(art) && (IsHolyRework(art) ? IsHolyJudgment(art) || art == PaladinArt.KeepTheCandle
+                : art is PaladinArt.Verdict or PaladinArt.Syzygy or PaladinArt.IronVigil or PaladinArt.MoonlitReach
                 or PaladinArt.Judgment or PaladinArt.EclipseFocus or PaladinArt.Consecration or PaladinArt.UnyieldingSentence
-                or PaladinArt.Daybreak or PaladinArt.SealOfDawn || HasPaladinRole(art) || IsPaladinCapstone(art) && CapstoneAttack(art);
+                || HasPaladinRole(art) || IsPaladinCapstone(art) && CapstoneAttack(art)));
 
         private static bool IsPaladinWard(Spell spell) =>
             DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art)
-            && (art is PaladinArt.Dawnseal or PaladinArt.FaithAegis or PaladinArt.EnduringWard or PaladinArt.StandTheLine
+            && !IsHolyRework(art) && (art is PaladinArt.Dawnseal or PaladinArt.EnduringWard
                 || !HasPaladinRole(art) && IsPaladinCapstone(art) && CapstoneWard(art));
 
         private static bool HasPaladinFlatArmor(Spell spell) =>
             DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art)
-            && (art is PaladinArt.Rampart or PaladinArt.StandTheLine or PaladinArt.VowOfSteel
-                || !HasPaladinRole(art) && IsPaladinCapstone(art) && CapstoneBonus(art, active?.PaladinRank(art) ?? 0, CapstonePerk.Armor) > 0
+            && !IsHolyRework(art) && (art == PaladinArt.Rampart
+                || PaladinCapstones.ContainsKey(art) && CapstoneBonus(art, active?.PaladinRank(art) ?? 0, CapstonePerk.Armor) > 0
                 || art == PaladinArt.Dawnseal && (active?.PaladinRank(art) ?? 0) >= 10);
         private static Item PaladinPrimary => HeroicSlots.EffectiveItem(GameData.PlayerInv?.EquipmentSlots?.FirstOrDefault(slot =>
             slot != null && EquipmentSlotType(slot) == Item.SlotType.Primary));
@@ -251,6 +253,8 @@ namespace AscendantRealms
 
         private static int PaladinMana(PaladinArt art, int rank, Stats player)
         {
+            if (IsPaladinSeal(art))
+                return WorldrootGameplay.KeystoneMana(PaladinArts[(int)art].Mana, rank, 95, player?.Level ?? 35, player);
             bool attack = IsPaladinAttack(art);
             int rankTenMana = art switch
             {
@@ -287,6 +291,13 @@ namespace AscendantRealms
         {
             target = player.Myself;
             if (!HasPaladinWeaponFor(art)) return false;
+            if (IsPaladinSeal(art)) return true;
+            if (IsCelestialWeaponArt(art))
+            {
+                target = choice;
+                return CanOpenAgainst(target, player.Myself) && Near(player.Myself, target, PaladinRange(art, player)) && Visible(target);
+            }
+            if (IsHolyRework(art)) return HolyArtTarget(player, art, choice, out target);
             if (HasPaladinRole(art)) return PaladinRoleTarget(player, art, choice, out target);
             if (IsPaladinCapstone(art)) return CapstoneTarget(player, art, choice, out target);
             if (ExtendedPaladinArt(art)) return ExpansionTarget(player, art, choice, out target);
@@ -307,7 +318,7 @@ namespace AscendantRealms
             Status = null;
             var player = GameData.PlayerStats;
             if (!OwnPaladinArt(art)) { Status = "Unlock this Paladin keystone in the Grand Atlas."; return false; }
-            if (!CanCastKeystone(player) || paladinCast.HasValue || pendingKeystoneCast.HasValue)
+            if (!CanCastKeystone(player) || paladinCast.HasValue || pendingKeystoneCast.HasValue || paladinMarch)
             { Status = "Wait until you can cast again."; return false; }
             if (PaladinCooldownRemaining(art) > 0) { Status = "Ability is cooling down."; return false; }
             if (!HasPaladinWeaponFor(art)) { Status = $"{PaladinArtName(art)} requires {PaladinWeaponRequirement(art)}."; return false; }
@@ -321,9 +332,15 @@ namespace AscendantRealms
             float seconds = PaladinCastTime(art, player);
             if (seconds > 0f)
             {
+                paladinAnimationSequence++;
                 paladinCast = (player, target, art, rank, Time.time, Time.time + seconds, player.transform.position,
                     player.gameObject.scene.handle, ground);
-                PlayKeystoneAccent(art == PaladinArt.Syzygy ? Technique.Comet : Technique.Grove, player.transform.position, charge: true);
+                var animator = player.Myself.GetMyAnim();
+                animator?.ResetTrigger("CastAtkEnd");
+                animator?.SetTrigger("CastAtk");
+                paladinChargeVisual = new GameObject("Paladin keystone charge") { hideFlags = HideFlags.DontSave };
+                paladinChargeVisual.transform.SetParent(player.Myself.transform, false);
+                KeystoneVisuals.PaladinBuildup(art, player.Myself.transform, seconds, paladinChargeVisual.transform);
             }
             else ReleasePaladinArt(player, target, art, rank, mana, ground);
             return true;
@@ -350,16 +367,33 @@ namespace AscendantRealms
             if (player != cast.Player || !CanCastKeystone(player) || player.gameObject.scene.handle != cast.Scene
                 || CastMoved(player, cast.Position) || !OwnPaladinArt(cast.Art))
             {
-                paladinCast = null;
+                ClearPaladinCast();
                 if (player == cast.Player) ShowCastFailure(PaladinArtName(cast.Art) + " was interrupted.");
                 return;
             }
             if (Time.time < cast.End) return;
-            paladinCast = null;
+            ClearPaladinCast();
             int mana = PaladinMana(cast.Art, cast.Rank, player);
             if (!PaladinTarget(player, cast.Art, cast.Target, out var target) || player.CurrentMana < mana)
             { ShowCastFailure("The target or casting cost is no longer valid."); return; }
             ReleasePaladinArt(player, target, cast.Art, cast.Rank, mana, cast.Ground);
+        }
+
+        private void ClearPaladinCast()
+        {
+            if (paladinCast is { } cast && cast.Player && cast.Player.Myself)
+                cast.Player.Myself.GetMyAnim()?.SetTrigger("CastAtkEnd");
+            if (paladinChargeVisual) UnityEngine.Object.Destroy(paladinChargeVisual);
+            paladinChargeVisual = null;
+            paladinCast = null;
+        }
+
+        // Use the Intelligence portion of the native direct and periodic spell formulas.
+        private static float PaladinIntelligenceDamage(Stats player, GameData.DamageType school, bool periodic = false)
+        {
+            if (!IsPaladin(player) || school == GameData.DamageType.Physical) return 0f;
+            float coefficient = periodic ? player.Level / 4 : 3f * player.Level / 8f;
+            return coefficient * (player.IntScaleMod / 100f) * player.GetCurrentInt();
         }
 
         private int PaladinDamage(Stats player, PaladinArt art, int rank, bool marked)
@@ -369,6 +403,7 @@ namespace AscendantRealms
             float amount = art == PaladinArt.Verdict ? 6000 * level + PhysicalSpellFlat(player, false)
                 : 3200 * level;
             amount += MasteryBonus(MasteryPower(key), healing: false, periodic: false);
+            amount += PaladinIntelligenceDamage(player, art == PaladinArt.Verdict ? GameData.DamageType.Physical : PaladinElement(art));
             float school = art == PaladinArt.Verdict ? WorldrootGameplay.PhysicalDamagePercent(player) : 0f;
             var (spellBonus, specific) = WorldrootGameplay.SpellDamageModifiers(player, PaladinSpell(art), periodic: false);
             float payoff = !marked ? 1f : art == PaladinArt.Syzygy ? (rank >= 10 ? 1.35f : 1.25f)
@@ -392,6 +427,17 @@ namespace AscendantRealms
         private void ReleasePaladinArt(Stats player, Character target, PaladinArt art, int rank, int mana, Vector3? ground = null)
         {
             var caster = player.Myself;
+            int animation = ++paladinAnimationSequence;
+            if (!KeystoneVisuals.PlayPaladinWeaponAnimation(art, caster) && PaladinCastTime(art, player) <= 0f)
+            {
+                var animator = caster.GetMyAnim();
+                animator?.ResetTrigger("CastAtkEnd");
+                animator?.SetTrigger("CastAtk");
+                Schedule(player, .28f, () =>
+                {
+                    if (animation == paladinAnimationSequence && animator) animator.SetTrigger("CastAtkEnd");
+                });
+            }
             var info = PaladinArts[(int)art];
             player.CurrentMana -= mana;
 #if PALADIN_FIXTURE
@@ -400,6 +446,22 @@ namespace AscendantRealms
             nextAbility = Time.time + WorldrootGameplay.KeystoneSharedRecovery(player, 0);
             abilityCooldown[PaladinKey(art)] = Time.time + PaladinRecharge(art, player);
             ReportSpellCast(info.Name);
+            KeystoneVisuals.PaladinRelease(art, caster.transform, (target ?? caster).transform, ground);
+            if (IsPaladinSeal(art))
+            {
+                ApplyPaladinSeal(caster, art, rank);
+                return;
+            }
+            if (IsCelestialWeaponArt(art))
+            {
+                ReleaseCelestialWeaponArt(player, target, art, rank);
+                return;
+            }
+            if (IsHolyRework(art))
+            {
+                ReleaseHolyArt(player, target, art, rank);
+                return;
+            }
             if (HasPaladinRole(art))
             {
                 ReleasePaladinRole(player, target, art, rank, mana);
@@ -420,8 +482,6 @@ namespace AscendantRealms
                 float duration = rank >= 2 ? 6f : 5f;
                 rampart = (caster, Time.time + ExtendBuff(duration), 2, RampartBudget(player.CurrentMaxHP, rank), rank, false);
                 FortifyRank(caster, 0, duration, 16, armorMasteryKey: PaladinKey(art));
-                KeystoneVisuals.AncientShellCast(caster.transform);
-                PlayKeystoneAccent(Technique.Quake, caster.transform.position, charge: false);
                 return;
             }
             if (art == PaladinArt.Dawnseal)
@@ -430,8 +490,6 @@ namespace AscendantRealms
                     scaleBuff: false, defenseKey: PaladinKey(art), spellName: info.Name))
                 {
                     dawnseal = (target, rank, false, false);
-                    KeystoneVisuals.RecipientBloom(target.transform);
-                    PlayKeystoneAccent(Technique.Grove, target.transform.position, charge: false);
                 }
                 return;
             }
@@ -449,10 +507,6 @@ namespace AscendantRealms
             if (critical > 1f && art == PaladinArt.Verdict && rank >= 8) critical += .15f + .05f * spent;
             if (critical > 1f) amount = Mathf.RoundToInt(amount * critical);
             if (art == PaladinArt.Verdict) player.ResetMHAtkDelay(false, 0f);
-            var technique = art == PaladinArt.Verdict ? Technique.Quake : Technique.Comet;
-            PlayKeystoneAccent(technique, target.transform.position, charge: false);
-            KeystoneVisuals.Wave(target.transform.position, art == PaladinArt.Verdict ? 1.6f : 1.2f,
-                art == PaladinArt.Verdict ? PaladinGold : PaladinSilver, .09f, .36f);
             int dealt = Hit(caster, target, amount, canOpen: true, type: element, spellName: info.Name, masteryScaled: false);
             ConsiderKeystoneResonance(resonance, caster, target, dealt, element);
             bool survived = PaladinTargetSurvives(target);
@@ -460,16 +514,16 @@ namespace AscendantRealms
             {
                 RecordSpellDamage(PaladinKey(art), target, dealt, false);
                 AddMasteryExperience(caster, PaladinKey(art));
-                PresentKeystoneHit(target, AccentForHit(art == PaladinArt.Verdict ? 14 : 8, technique, element), false, critical > 1f);
+                KeystoneVisuals.PaladinLanded(art, caster.transform, target.transform, periodic: false, critical: critical > 1f);
                 if (art == PaladinArt.Verdict && rank >= 2 && survived) ArmorCrack(target, 5, 6f);
             }
-            if (art == PaladinArt.Verdict && rank >= 10 && dealt > 0 && (!survived || marked && spent == 3))
+            if (art == PaladinArt.Verdict && rank >= 10 && dealt > 0 && (!survived || marked && spent >= 3))
                 CapstoneSplash(player, target, art, Pct(dealt, 25), 2, GameData.DamageType.Magic);
             if (!marked) return;
             if (art == PaladinArt.Syzygy)
             {
                 if (dealt > 0 && rank >= 6 && spent >= 2)
-                    EchoSyzygy(player, target, Math.Max(1, Pct(dealt, 25)), rank >= 10 && spent == 3 ? 2 : 1);
+                    EchoSyzygy(player, target, Math.Max(1, Pct(dealt, 25)), rank >= 10 && spent >= 3 ? 2 : 1);
                 if (dealt > 0 || rank < 8)
                 {
                     if (paladinMarks.TryGetValue(target, out var mark))
@@ -488,25 +542,38 @@ namespace AscendantRealms
 
         private void ObservePaladinNativeHit(ResolveFrame frame, Character target, int damage)
         {
-            if (frame == null || frame.Caster != GameData.PlayerStats?.Myself || !frame.UsesMana || frame.Spell.WornEffect
-                || frame.Target.Myself != target || periodicHitDepth != 0 || addedDamage) return;
-            if (damage > 0 && IsCombatNpc(target)) GainConviction(frame.Caster, inCombat: true);
-            SpendPaladinSeal(frame.Caster, target, healing: false);
+            if (frame == null || frame.Caster != GameData.PlayerStats?.Myself || frame.Spell.WornEffect
+                || !frame.SolunasTouchPassive && (!frame.UsesMana || frame.ItemProc || frame.EquipmentSource.HasValue)
+                || (frame.Target.Myself != target && !IsNativeAreaDamage(frame.Spell)) || periodicHitDepth != 0 || addedDamage) return;
             string name = frame.Spell.SpellName;
+            if (damage <= 0 || !IsCombatNpc(target)) return;
             bool moonBolt = name == "Moon Bolt" || name == "Moon Bolt II";
-            bool lunar = moonBolt || name == "Moonburst";
             if (moonBolt && PaladinStarReady(PaladinArt.Syzygy))
             {
                 var player = frame.Caster.MyStats;
                 abilityCooldown[PaladinStarKey(PaladinArt.Syzygy)] = Time.time + 8f;
                 RestoreMana(player, Math.Min(Pct(player.GetCurrentMaxMana(), 1), Pct(damage, 4)), PaladinStarName(PaladinArt.Syzygy));
             }
-            if (!target.Alive || (!OwnPaladinArt(PaladinArt.Syzygy) && !OwnPaladinArt(PaladinArt.EclipseFocus))
-                || !lunar && name != "Sunburst") return;
+            CreditNativePaladinAspect(frame, target, NativePaladinAspect(name));
+        }
+
+        private bool CanApplyNativePaladinMark() => OwnPaladinArt(PaladinArt.Syzygy)
+            || OwnPaladinArt(PaladinArt.EclipseFocus) || OwnPaladinArt(PaladinArt.FaithAegis);
+
+        private void CreditNativePaladinAspect(ResolveFrame frame, Character target, CelestialMark aspect)
+        {
+            if (aspect == CelestialMark.None) return;
+            if (!frame.PaladinOrbCredited)
+            {
+                GainConviction(frame.Caster, inCombat: true, aspect);
+                frame.PaladinOrbCredited = true;
+            }
+            if (!PaladinTargetSurvives(target) || !CanApplyNativePaladinMark()) return;
+            string name = frame.Spell.SpellName;
             int rank = PaladinRank(PaladinArt.Syzygy);
             float duration = rank >= 6 ? 10f : rank >= 2 ? 9f : 8f;
-            if (moonBolt && OwnPaladinStar(PaladinArt.Syzygy)) duration += 3f;
-            ApplyPaladinMark(target, lunar, duration, name);
+            if ((name == "Moon Bolt" || name == "Moon Bolt II") && OwnPaladinStar(PaladinArt.Syzygy)) duration += 3f;
+            ApplyPaladinMark(target, aspect == CelestialMark.Moon, duration, name);
         }
 
         private void ApplyPaladinSunder(Character target, float duration, string source)
@@ -545,7 +612,7 @@ namespace AscendantRealms
             int beforeHealth = __state.BeforeHealth;
             if (!__result || beforeHealth <= 0 || game == null || __1 == null || __1.MyStats.CurrentHP >= beforeHealth) return;
             game.ObservePaladinStarterSkill(__0, __1, beforeHealth - Math.Max(0, __1.MyStats.CurrentHP));
-            game.SpendPaladinSeal(GameData.PlayerStats.Myself, __1, healing: false);
+            game.TriggerPaladinSeal(GameData.PlayerStats.Myself, __1, beforeHealth - Math.Max(0, __1.MyStats.CurrentHP));
             if (!__1.Alive) return;
             if (__0.SkillName == "Stunning Strike" && game.OwnPaladinArt(PaladinArt.Verdict))
             {
@@ -575,6 +642,16 @@ namespace AscendantRealms
         private static IEnumerable<CodeInstruction> RoutePaladinDamage(IEnumerable<CodeInstruction> instructions, MethodBase original)
         {
             var code = instructions.ToList();
+            if (original.Name == nameof(Character.DamageMe))
+            {
+                var mitigate = AccessTools.DeclaredMethod(typeof(Stats), "MitigatePhysical", new[] { typeof(int), typeof(float), typeof(Stats) });
+                var physical = code.FirstOrDefault(instruction => instruction.Calls(mitigate));
+                if (physical != null)
+                {
+                    physical.opcode = OpCodes.Call;
+                    physical.operand = AccessTools.DeclaredMethod(typeof(FusionGameplay), nameof(MitigatePaladinPhysicalHit));
+                }
+            }
             var reduce = AccessTools.DeclaredMethod(typeof(Stats), "ReduceHP", new[] { typeof(int), typeof(GameData.DamageType), typeof(bool), typeof(bool) });
             int index = code.FindIndex(instruction => instruction.Calls(reduce));
             if (index < 0 || code.Count(instruction => instruction.Calls(reduce)) != 1)
@@ -589,6 +666,13 @@ namespace AscendantRealms
             return code;
         }
 
+        private static int MitigatePaladinPhysicalHit(Stats defender, int damage, float accuracy, Stats attacker)
+        {
+            // Intercession redirects part of the ally's already-mitigated hit.
+            if (active?.redirectingIntercession == true && defender == GameData.PlayerStats) return damage;
+            return defender.MitigatePhysical(damage, accuracy, attacker);
+        }
+
         private static bool ApplyPaladinFinalDamage(Stats defender, int damage, GameData.DamageType type, bool flag1, bool flag2,
             Character attacker, bool physical)
         {
@@ -601,6 +685,7 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             if (defender == attacker || Friendly(attacker, player.Myself)) return damage;
+            damage = ResolveHolyGuard(defender, attacker, damage, physical);
             if (physical && periodicHitDepth == 0 && !periodicKeystoneHit
                 && rampart.Owner == defender && rampart.End > Time.time && rampart.Charges > 0 && HasPaladinShield)
             {
@@ -618,7 +703,7 @@ namespace AscendantRealms
                         damage -= prevented;
                         string key = PaladinKey(PaladinArt.Rampart);
                         ReportSpellResult("Last Rampart", $"braces {prevented} damage ({rampart.Charges} hits left).");
-                        KeystoneVisuals.AncientShellImpact(defender.transform, rampart.Charges == 0 || rampart.Remaining == 0);
+                        KeystoneVisuals.PaladinImpact(PaladinArt.Rampart, defender.transform.position, .78f, secondary: false);
                         AddMasteryExperience(player.Myself, key);
                         if (IsCombatNpc(attacker)) GainConviction(player.Myself, inCombat: true);
                         if (rampart.Rank >= 6 && (rampart.Charges == 0 || rampart.Remaining == 0))
@@ -677,7 +762,7 @@ namespace AscendantRealms
             HealDawnsealShare(player, recipient, amount - secondShare, key);
             if (second != null && secondShare > 0) HealDawnsealShare(player, second, secondShare, key);
             if (rank >= 10) FortifyRank(recipient, 0, 8f, 12, armorMasteryKey: key);
-            KeystoneVisuals.RecipientBloom(recipient.transform);
+            KeystoneVisuals.PaladinImpact(PaladinArt.Dawnseal, recipient.transform.position, .74f, secondary: false);
         }
 
         private int DawnsealHealing(Stats player, Character recipient, int rank) =>
@@ -709,13 +794,20 @@ namespace AscendantRealms
         private void ResetPaladinRuntime()
         {
             ResetPaladinSeals();
+            ClearPaladinJudgment();
+            ClearHolyMercy();
+            holyGuard = default;
+            if (paladinMarch) UnityEngine.Object.Destroy(paladinMarch);
+            paladinMarch = null;
+            absolutionGrace = default;
             capstoneStance = default;
             conviction = default;
             candleConvictionSpent = 0;
             paladinMarks.Clear();
             paladinSunders.Clear();
             paladinGraceReady.Clear();
-            paladinCast = null;
+            ClearPaladinCast();
+            paladinAnimationSequence++;
             rampart = default;
             rampartRiposte = default;
             dawnseal = default;
@@ -723,6 +815,12 @@ namespace AscendantRealms
 
         internal string PaladinDescription(PaladinArt art, int rank, Stats player, Character target = null)
         {
+            if (IsCelestialWeaponArt(art) || art == PaladinArt.SealOfTheWellspring)
+                return (IsCelestialWeaponArt(art) ? CelestialWeaponDescription(art, rank, player) : WellspringDescription(rank, player))
+                    + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.#}s recharge";
+            if (IsHolyRework(art))
+                return HolyArtDescription(art, rank, player)
+                    + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.##}s recharge";
             if (HasPaladinRole(art))
                 return PaladinRoleDescription(art, rank, player)
                     + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.##}s recharge";

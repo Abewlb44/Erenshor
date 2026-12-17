@@ -41,8 +41,9 @@ namespace AscendantRealms
             bool rescue = keystone && IsRebirthRescue(branch, node);
             bool pact = key == BloodPactKey;
             bool spiritReturn = key == SpiritReturnMasteryKey;
+            bool totem = key == TotemMasteryKey;
             const float retention = SpellMasteryBook.RebirthRetention / 100f;
-            int power = bond || mountain || fortress || rescue || pact || spiritReturn ? game.LinearSpellMastery(key).Current
+            int power = bond || mountain || fortress || rescue || pact || spiritReturn || totem ? game.LinearSpellMastery(key).Current
                 : utility ? game.currentMastery.UtilityRunPower(key) : game.currentMastery.RunPower(key);
             if (key == CosmicBalanceMasteryKey)
             {
@@ -53,7 +54,8 @@ namespace AscendantRealms
             if (pact && power > 0)
                 yield return $"+{power * PactDamagePerMastery * retention:0.###} burst damage · +{power * PactHealPerMastery * retention:0.###} burst healing";
             if (spiritReturn && power > 0) yield return $"+{power * retention:0.###} flat healing on Spirit Return";
-            if (!rescue && !pact && !spiritReturn && power > 0)
+            if (totem && power > 0) yield return $"+{power * retention:0.###} flat healing per pulse";
+            if (!rescue && !pact && !spiritReturn && !totem && power > 0)
                 foreach (string line in MasteryGainLines(summon ? power : power * retention, hit, dots, healing, hots, utility, summon)) yield return line;
             if (summon)
                 yield return $"+{SpellMasteryBook.CompanionStatRetention}% of original pet HP, armor, resistances, and mana if used";

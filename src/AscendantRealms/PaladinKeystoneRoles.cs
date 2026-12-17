@@ -15,7 +15,7 @@ namespace AscendantRealms
             PaladinArt.GraceUnderPressure => 2250,
             PaladinArt.DawnsBlessing => 2650,
             PaladinArt.AstralOrder => 3050,
-            PaladinArt.BladeOfConviction => 3650,
+
             PaladinArt.MarchOfTheResolute => 2800,
             PaladinArt.PatientOrbit => 3240,
             PaladinArt.VowOfSteel => 3100,
@@ -38,12 +38,13 @@ namespace AscendantRealms
             if (art == PaladinArt.EnduringWard && !Friendly(choice, caster)) return true;
             target = choice;
             return (art == PaladinArt.EnduringWard ? target != null && target.Alive : CanOpenAgainst(target, caster))
-                && Near(caster, target, PaladinRange(art, player)) && Visible(target);
+                && Near(caster, target, PaladinRange(art, player)) && Visible(target)
+                && (art != PaladinArt.MarchOfTheResolute || TryPaladinMarchLanding(caster, target, out _));
         }
 
         private static School PaladinRoleSchool(PaladinArt art) => art switch
         {
-            PaladinArt.CircleOfStone or PaladinArt.MarchOfTheResolute or PaladinArt.VowOfSteel or PaladinArt.BladeOfConviction => School.Physical,
+            PaladinArt.CircleOfStone or PaladinArt.MarchOfTheResolute or PaladinArt.VowOfSteel => School.Physical,
             PaladinArt.SolarReserve => School.Elemental,
             PaladinArt.SilverSanctuary => School.Void,
             _ => School.Magic
@@ -65,8 +66,9 @@ namespace AscendantRealms
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, PaladinSpell(art), periodic);
             float flat = MasteryBonus(MasteryPower(PaladinKey(art)), healing: false, periodic: periodic);
             if (physical) flat += PhysicalSpellFlat(player, periodic);
+            flat += PaladinIntelligenceDamage(player, PaladinRoleSchool(art), periodic);
             float physicalBonus = physical ? WorldrootGameplay.PhysicalDamagePercent(player) : 0f;
-            float baseDamage = PaladinRolePower(art) * Mathf.Clamp(player.Level, 1, 35) / 35f;
+            float baseDamage = PaladinRolePower(art) * (physical ? 1.08f : 1f) * Mathf.Clamp(player.Level, 1, 35) / 35f;
             baseDamage += flat;
             return Mathf.Max(1, Mathf.RoundToInt(RankedDamage(baseDamage, rank) * share * (1f + general / 100f)
                 * (1f + specific / 100f) * (1f + physicalBonus / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
@@ -79,8 +81,6 @@ namespace AscendantRealms
             int tier = PaladinTier(rank);
             int power = PaladinRoleDamage(player, art, rank);
             var resonance = BeginKeystoneResonance(player, key, name);
-            PlayKeystoneAccent(art is PaladinArt.SolarReserve or PaladinArt.SilverSanctuary
-                ? Technique.Comet : Technique.Quake, target.transform.position, charge: false);
             bool credited = false;
             bool tetherBroken = false;
             int Strike(Character foe, float share = 1f, bool pulse = false, bool newPulse = false)
@@ -99,14 +99,12 @@ namespace AscendantRealms
                 EnemiesNear(caster, center, radius).Where(Visible).OrderBy(foe => (foe.transform.position - center).sqrMagnitude)
                     .Take(limit).ToArray();
             var center = target.transform.position;
-            var color = PaladinRoleSchool(art) == School.Void ? PaladinSilver : PaladinGold;
-            void Wave(Vector3 point, float radius) => KeystoneVisuals.Wave(point, radius, color, .10f, .65f);
+            void Wave(Vector3 point, float radius) => KeystoneVisuals.PaladinPulse(art, point, radius);
 
             switch (art)
             {
                 case PaladinArt.EnduringWard:
                     Ward(target, Pct(target.MyStats.CurrentMaxHP, tier >= 3 ? 11 : 7), 5f, defenseKey: key, spellName: name);
-                    KeystoneVisuals.RecipientBloom(target.transform);
                     Later(tier >= 1 ? 1.2f : 1.8f, () =>
                     {
                         if (!target.Alive || !Near(caster, target, 34f)) return;
@@ -132,14 +130,17 @@ namespace AscendantRealms
                     }
                     return;
                 case PaladinArt.MarchOfTheResolute:
-                    var start = caster.transform.position;
-                    var line = Vector3.ProjectOnPlane(center - start, Vector3.up);
-                    KeystoneVisuals.Bolt(Elevated(caster), Elevated(target), color, .20f);
-                    HitMarch(target, 1f);
-                    foreach (var foe in EnemiesNear(caster, start + line * .5f, line.magnitude * .5f + MarchWidth(tier))
-                        .Where(foe => foe != target && InPaladinMarch(start, line, foe.transform.position, MarchWidth(tier)))
-                        .OrderBy(foe => (foe.transform.position - start).sqrMagnitude).Take(PaladinRoleLimit(tier) - 1))
-                        HitMarch(foe, .55f);
+                    BeginPaladinMarch(caster, target, (start, end) =>
+                    {
+                        if (!OwnPaladinArt(art) || !PaladinTargetSurvives(target) || !Near(caster, target, 4f)) return;
+                        var line = Vector3.ProjectOnPlane(end - start, Vector3.up);
+                        KeystoneVisuals.PaladinMarchStrike(caster);
+                        HitMarch(target, 1f);
+                        foreach (var foe in EnemiesNear(caster, start + line * .5f, line.magnitude * .5f + MarchWidth(tier))
+                            .Where(foe => foe != target && InPaladinMarch(start, line, foe.transform.position, MarchWidth(tier)))
+                            .OrderBy(foe => (foe.transform.position - start).sqrMagnitude).Take(PaladinRoleLimit(tier) - 1))
+                            HitMarch(foe, .55f);
+                    });
                     void HitMarch(Character foe, float share)
                     {
                         int landed = Strike(foe, share);
@@ -150,7 +151,7 @@ namespace AscendantRealms
                     return;
                 case PaladinArt.SilverSanctuary:
                     float radius = tier >= 1 ? 5.5f : 4.5f;
-                    KeystoneVisuals.PaladinGroundSeal(center, radius, color, 1.6f);
+                    KeystoneVisuals.PaladinField(art, center, radius, 1.6f);
                     Later(1.6f, () =>
                     {
                         Wave(center, radius);
@@ -167,7 +168,7 @@ namespace AscendantRealms
                     bool vow = art == PaladinArt.RestoringVow;
                     int pulses = PaladinRolePulseCount(art, tier);
                     float circle = CircleRadius(tier);
-                    if (!vow) KeystoneVisuals.PaladinGroundSeal(center, circle, color, pulses);
+                    if (!vow) KeystoneVisuals.PaladinField(art, center, circle, pulses);
                     for (int i = 0; i < pulses; i++)
                     {
                         bool last = i == pulses - 1;
@@ -178,7 +179,7 @@ namespace AscendantRealms
                                 if (!PaladinTargetSurvives(target) || !Near(caster, target, tier >= 2 ? 16f : 12f)
                                     || !Visible(target)) { tetherBroken = true; return; }
                                 if (tetherBroken) return;
-                                KeystoneVisuals.Bolt(Elevated(caster), Elevated(target), color, .09f);
+                                KeystoneVisuals.PaladinTransfer(art, caster.transform, target.transform);
                                 int landed = Strike(target, last && tier >= 4 ? 1.20f : 1f, pulse: true, newPulse: true);
                                 if (last && landed > 0)
                                 {
@@ -203,7 +204,6 @@ namespace AscendantRealms
                     }
                     return;
                 case PaladinArt.SolarReserve:
-                    KeystoneVisuals.RecipientBloom(target.transform);
                     Later(tier >= 1 ? 1.4f : 2f, () =>
                     {
                         if (!PaladinTargetSurvives(target) || !Near(caster, target, 34f)) return;
@@ -231,30 +231,17 @@ namespace AscendantRealms
             float direct = art switch
             {
                 PaladinArt.PatientOrbit => .65f,
-                PaladinArt.BladeOfConviction => .72f,
+
                 PaladinArt.PiercingLight when casting => tier >= 3 ? 1.38f : 1.25f,
                 PaladinArt.LightForTheWounded when rescue => 1f + (WoundedLightDamageBonus(tier) + 6 * spent) / 100f,
                 PaladinArt.MindOfTheFirmament => .55f,
                 _ => 1f
             };
-            KeystoneVisuals.Bolt(Elevated(caster), Elevated(target), color, .14f);
             int dealt = Strike(target, direct);
             if (dealt <= 0) return;
             switch (art)
             {
-                case PaladinArt.BladeOfConviction:
-                    GainConviction(caster, inCombat: true);
-                    if (tier >= 1) ArmorCrack(target, 5, 6f);
-                    Later(.65f, () =>
-                    {
-                        if (!PaladinTargetSurvives(target) || !HasPaladinTwoHander
-                            || !Near(caster, target, tier >= 2 ? 5.5f : 4f)) return;
-                        int followThrough = Strike(target, tier >= 4 ? .35f : .28f);
-                        if (followThrough <= 0) return;
-                        if (tier >= 3) ApplyPaladinSunder(target, 8f, name);
-                        if (tier >= 5) MarkTierExposure(target, 6);
-                    });
-                    break;
+
                 case PaladinArt.PatientOrbit:
                     Later(tier >= 1 ? 1.3f : 1.8f, () =>
                     {
@@ -309,7 +296,7 @@ namespace AscendantRealms
                     {
                         var recipient = index < prisms.Length ? prisms[index] : target;
                         float share = recipient == target ? .225f : tier >= 4 ? .35f : .28f;
-                        KeystoneVisuals.Bolt(Elevated(target), Elevated(recipient), color, .12f);
+                        KeystoneVisuals.PaladinTransfer(art, target.transform, recipient.transform);
                         if (Strike(recipient, share) > 0 && recipient != target && tier >= 3)
                             ApplyPaladinMark(recipient, true, 5f, name);
                     }
@@ -322,7 +309,7 @@ namespace AscendantRealms
                         .FirstOrDefault(HasPaladinMark);
                     if (partner != null)
                     {
-                        KeystoneVisuals.Bolt(Elevated(target), Elevated(partner), color, .14f);
+                        KeystoneVisuals.PaladinTransfer(art, target.transform, partner.transform);
                         if (Strike(partner, tier >= 3 ? .49f : .36f) > 0 && tier >= 5)
                             ApplyPaladinOppositeMark(partner, name, 9f);
                     }
@@ -359,19 +346,19 @@ namespace AscendantRealms
             string effect = art switch
             {
                 PaladinArt.EnduringWard => $"Ward a chosen ally or yourself for {(tier >= 3 ? 11 : 7)}% of maximum HP. After {(tier >= 1 ? 1.2 : 1.8):0.0}s, the ward flares around the ally’s current position for {hit} to the nearest enemy and 52% to the others.",
-                PaladinArt.BladeOfConviction => $"Requires a two-handed melee weapon. Carve the target for {Pct(power, 72):N0} physical damage before armor and build 1 Conviction when a spender is unlocked. Keep your weapon and stay in reach to follow through after 0.65s for {Pct(power, tier >= 4 ? 35 : 28):N0} more.",
+
                 PaladinArt.GraceUnderPressure => $"Send out a shockwave for {hit} to the closest enemy and 55% to the others. Missing health raises damage by up to {(tier >= 3 ? 55 : 40)}%, peaking at 35% health.",
                 PaladinArt.DawnsBlessing => $"Smite a selected enemy for {hit}. Heal the lowest-health injured ally in range for {DawnDamageHealingPercent(tier)}% of landed damage before healing modifiers, with a base limit of 12% of the ally’s maximum HP.",
                 PaladinArt.AstralOrder => $"Strike for {hit}. Drain up to {7 + tier}% of the enemy’s maximum mana, limited to {12 + tier}% of yours. Recover {(tier >= 3 ? 60 : 50)}% of mana drained, up to 45% of this cast’s cost.",
-                PaladinArt.MarchOfTheResolute => $"Drive a line from yourself to the target, striking it for {hit}. Up to {PaladinRoleLimit(tier) - 1} enemies in the line take 55% damage. Hits generate {(tier >= 5 ? 75 : 40)}% extra threat.",
+                PaladinArt.MarchOfTheResolute => $"Charge along a clear path to your target and strike on arrival for {hit}. Up to {PaladinRoleLimit(tier) - 1} enemies in the line take 55% damage. Hits generate {(tier >= 5 ? 75 : 40)}% extra threat.",
                 PaladinArt.PatientOrbit => $"Send a moving crescent for {Pct(power, 65):N0} magic damage. It returns after {(tier >= 1 ? 1.3 : 1.8):0.0}s for {Pct(power, 35):N0} before resistance. The return is {OrbitMovementBonus(tier)}% stronger if the target has moved at least {(tier >= 2 ? 1.8 : 2.7):0.0}m.",
-                PaladinArt.VowOfSteel => $"Strike for {hit}, then Sunder the enemy, gain +{ArmorBuffPreview(tier >= 2 ? 16 : 10, PaladinKey(art))} AC and build 1 Conviction when a spender is unlocked.",
+                PaladinArt.VowOfSteel => $"Strike for {hit}, then Sunder the enemy, gain +{ArmorBuffPreview(tier >= 2 ? 16 : 10, PaladinKey(art))} AC and build 1 Conviction.",
                 PaladinArt.SilverSanctuary => $"Mark the ground beneath the target. After 1.6s, deal {hit} to the nearest enemy and 58% to others in range. Solar and lunar marks amplify the damage by {(tier >= 3 ? 25 : 15)}% and remain active.",
                 PaladinArt.RestoringVow => $"Tether the target for three ticks of {hit}. Keep it within {(tier >= 2 ? 16 : 12)}m and line of sight. The final landed tick heals you for {(tier >= 3 ? 22 : 14)}% of its damage before healing modifiers, with a base limit of 8% of your maximum HP.",
                 PaladinArt.SolarReserve => $"After {(tier >= 1 ? 1.4 : 2):0.0}s, erupt on the selected enemy for {power:N0} fire damage before resistance. Sunder increases the damage by {(tier >= 3 ? 28 : 15)}% and is consumed on a landed hit.",
                 PaladinArt.CircleOfStone => $"Draw a fixed ring around the selected enemy. It pulses {PaladinRolePulseCount(art, tier)} times. Each pulse hits for {Pct(power, 125):N0} physical damage at the rim or {Pct(power, 85):N0} toward the center before armor.",
                 PaladinArt.PiercingLight => $"Strike for {hit}, with {(tier >= 3 ? 38 : 25)}% bonus damage if the enemy is casting.",
-                PaladinArt.LightForTheWounded => $"Strike for {hit}. If an ally within range is below {WoundedLightHealthThreshold(tier)}% HP, deal {WoundedLightDamageBonus(tier)}% bonus damage and spend up to 3 Conviction for 6% more damage per stack.",
+                PaladinArt.LightForTheWounded => $"Strike for {hit}. If an ally within range is below {WoundedLightHealthThreshold(tier)}% HP, deal {WoundedLightDamageBonus(tier)}% bonus damage and spend your Conviction for 6% more damage per orb, up to 5 orbs.",
                 PaladinArt.MindOfTheFirmament => $"Strike for {Pct(power, 55):N0} magic damage before resistance, then release two prisms. A prism hits a different nearby engaged enemy for {(tier >= 4 ? 35 : 28)}% of the damage budget, or returns to the first target for 22.5%.",
                 PaladinArt.BalancedOrbit => $"Strike for {hit} and flip the enemy’s solar or lunar mark. If the first target was already marked, the hit can arc to one other marked enemy for {(tier >= 3 ? 49 : 36)}% damage.",
                 _ => throw new ArgumentOutOfRangeException(nameof(art))
@@ -382,7 +369,7 @@ namespace AscendantRealms
         private static string[] PaladinRoleMilestones(PaladinArt art) => art switch
         {
             PaladinArt.EnduringWard => new[] { "The ward flares after 1.2s.", "The flare can hit a third enemy.", "The ward rises to 11% maximum HP.", "The flare reaches 6m.", "Landed flares slow enemies by 22% for 4s." },
-            PaladinArt.BladeOfConviction => new[] { "The opening hit cuts armor by 5% for 6s.", "Follow through from up to 5.5m away.", "The landed follow-through Sunders for 8s.", "The follow-through rises from 28% to 35% of the spell’s damage budget.", "The follow-through exposes the enemy to 6% more damage from the next group hit." },
+
             PaladinArt.GraceUnderPressure => new[] { "The shockwave reaches 6m.", "The shockwave can hit a third enemy.", "The missing-health bonus reaches 55%.", "The shockwave can hit a fourth enemy.", "Casting at half health or lower reduces struck enemies’ armor by 7% for 5s." },
             PaladinArt.DawnsBlessing => new[] { "Reach injured allies within 14m. Base healing share rises to 18%.", "Base healing share rises to 20%.", "Healing someone else also heals you for 8% of the landed damage before modifiers.", "The ally’s base healing share rises to 24%.", "The ally also gains +7 Elemental and +5 Poison resistance for 7s. Base healing share reaches 26%." },
             PaladinArt.AstralOrder => new[] { "Drain up to 8% of enemy maximum mana, limited to 13% of your own.", "Raise the drain and caster limit to 9% and 14%.", "Recover 60% of drained mana.", "A successful drain slows the enemy by 16% for 3s.", "Hitting a dry target exposes it to 6% more damage on the next group hit." },

@@ -21,16 +21,16 @@ namespace AscendantRealms
 
         private static readonly Branch[] Branches =
         {
-            new Branch("Bastion of Soluna", "Last Rampart", "Bulwark Unbroken", AtlasStat.Armor, AtlasStat.Endurance, AtlasStat.BuffPotency, AtlasStat.Health),
-            new Branch("Oathblade", "Soluna’s Verdict", "Blade of Conviction", AtlasStat.MeleeDamage, AtlasStat.Strength, AtlasStat.Recovery, AtlasStat.Health),
-            new Branch("Shieldbearer", "Iron Vigil", "Guardian’s Resolve", AtlasStat.Armor, AtlasStat.Strength, AtlasStat.BuffDuration, AtlasStat.Endurance),
-            new Branch("Vanguard", "Stand the Line", "March of the Resolute", AtlasStat.Health, AtlasStat.Endurance, AtlasStat.Regeneration, AtlasStat.Armor),
+            new Branch("Bastion of Soluna", "Last Rampart", "Crescent Riposte", AtlasStat.Armor, AtlasStat.Endurance, AtlasStat.BuffPotency, AtlasStat.Health),
+            new Branch("Oathblade", "Judgment of Reckoning", "Vow of Steel", AtlasStat.MeleeDamage, AtlasStat.Strength, AtlasStat.MagicDamage, AtlasStat.Health),
+            new Branch("Shieldbearer", "Judgment of the Bulwark", "Intercession", AtlasStat.Armor, AtlasStat.Endurance, AtlasStat.MagicDamage, AtlasStat.Health),
+            new Branch("Vanguard", "Slash and Bash", "March of the Resolute", AtlasStat.Health, AtlasStat.Endurance, AtlasStat.Regeneration, AtlasStat.Armor),
             new Branch("Moon Sentinel", "Moonlit Reach", "Patient Orbit", AtlasStat.MagicDamage, AtlasStat.Intelligence, AtlasStat.ManaEfficiency, AtlasStat.MagicResistance),
-            new Branch("Templar", "Weight of Judgment", "Vow of Steel", AtlasStat.MeleeDamage, AtlasStat.Dexterity, AtlasStat.Armor, AtlasStat.Endurance),
-            new Branch("Faithguard", "Faith’s Aegis", "Shelter of Soluna", AtlasStat.BuffPotency, AtlasStat.Endurance, AtlasStat.AuraPotency, AtlasStat.MagicResistance),
-            new Branch("Solunarian Covenant", "Dawnseal", "Keep the Candle", AtlasStat.Healing, AtlasStat.Wisdom, AtlasStat.BuffDuration, AtlasStat.Health),
+            new Branch("Templar", "Weight of Judgment", "Moonfall Cleave", AtlasStat.MeleeDamage, AtlasStat.Dexterity, AtlasStat.Armor, AtlasStat.Endurance),
+            new Branch("Faithguard", "Dawnseal", "Shelter of Soluna", AtlasStat.BuffPotency, AtlasStat.Endurance, AtlasStat.AuraPotency, AtlasStat.MagicResistance),
+            new Branch("Solunarian Covenant", "Judgment of the Twin Lights", "Sunspire", AtlasStat.MagicDamage, AtlasStat.Intelligence, AtlasStat.CastSpeed, AtlasStat.MagicResistance),
             new Branch("Eclipse Watch", "Eclipse Focus", "Silver Sanctuary", AtlasStat.SpellCriticalChance, AtlasStat.Intelligence, AtlasStat.CastSpeed, AtlasStat.VoidResistance),
-            new Branch("Merciful Hand", "Measured Mercy", "Restoring Vow", AtlasStat.Healing, AtlasStat.Wisdom, AtlasStat.Regeneration, AtlasStat.PoisonResistance),
+            new Branch("Merciful Hand", "Judgment of Mercy", "Absolution", AtlasStat.Healing, AtlasStat.Wisdom, AtlasStat.MagicDamage, AtlasStat.PoisonResistance),
             new Branch("Sun Herald", "Consecration", "Solar Reserve", AtlasStat.FireDamage, AtlasStat.Charisma, AtlasStat.ManaRegeneration, AtlasStat.ElementalResistance),
             new Branch("Wardkeeper", "Enduring Ward", "Circle of Stone", AtlasStat.BuffDuration, AtlasStat.Endurance, AtlasStat.BuffPotency, AtlasStat.Armor),
             new Branch("Inquisitor", "Unyielding Sentence", "Piercing Light", AtlasStat.MeleeDamage, AtlasStat.Strength, AtlasStat.MagicDamage, AtlasStat.VoidResistance),
@@ -38,17 +38,18 @@ namespace AscendantRealms
             new Branch("Sanctuary", "Grace Under Pressure", "Shared Sanctuary", AtlasStat.Health, AtlasStat.Wisdom, AtlasStat.BuffPotency, AtlasStat.MagicResistance),
             new Branch("Astral Litany", "Order of the Stars", "Mind of the Firmament", AtlasStat.Mana, AtlasStat.Intelligence, AtlasStat.SpellDamage, AtlasStat.BuffDuration),
             new Branch("Sunforged", "Hammer of Daybreak", "Radiant Arsenal", AtlasStat.MeleeDamage, AtlasStat.Strength, AtlasStat.FireDamage, AtlasStat.ElementalResistance),
-            new Branch("Oathsworn", "Seal of the Dawn", "Unbroken Promise", AtlasStat.Armor, AtlasStat.Dexterity, AtlasStat.MeleeDamage, AtlasStat.Health),
+            new Branch("Oathsworn", "Seal of the Dawn", "Seal of the Wellspring", AtlasStat.Armor, AtlasStat.Dexterity, AtlasStat.MeleeDamage, AtlasStat.Health),
             new Branch("Chalice Keeper", "Hallowed Chalice", "Everlasting Light", AtlasStat.ManaRegeneration, AtlasStat.Wisdom, AtlasStat.Healing, AtlasStat.Mana),
             new Branch("Twin Lights", "Syzygy", "Balanced Orbit", AtlasStat.MagicDamage, AtlasStat.Intelligence, AtlasStat.ManaEfficiency, AtlasStat.Mana)
         };
-        private static readonly int[] ArtBranches = { 0, 1, 19, 7, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 };
+        private static readonly int[] ArtBranches = { 0, 1, 19, 6, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 };
+        private static int CapstoneBranch(int branch) => branch == 1 ? 5 : branch == 5 ? 1 : branch;
         private static readonly Reward[,][] NodeRewards = BuildRewards();
 
         internal const int StarterNode = 0;
         internal const int ArtNode = 18;
         internal static int ArtBranch(Art art) => FusionGameplay.IsPaladinCapstone(art)
-            ? (int)art - (int)Art.BulwarkUnbroken : ArtBranches[(int)art];
+            ? CapstoneBranch((int)art - (int)Art.CrescentRiposte) : ArtBranches[(int)art];
         internal static int ArtNodeOf(Art art) => FusionGameplay.IsPaladinCapstone(art) ? 19 : ArtNode;
         internal static bool HasStarter(Art art) => art <= Art.Dawnseal;
         internal static bool TryArt(int branch, out Art art)
@@ -61,7 +62,7 @@ namespace AscendantRealms
         {
             if (node == 19 && (uint)branch < (uint)Branches.Length)
             {
-                art = Art.BulwarkUnbroken + branch;
+                art = Art.CrescentRiposte + CapstoneBranch(branch);
                 return true;
             }
             if (node == ArtNode) return TryArt(branch, out art);

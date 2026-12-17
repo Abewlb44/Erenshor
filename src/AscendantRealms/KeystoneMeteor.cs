@@ -71,23 +71,28 @@ namespace AscendantRealms
 
     internal sealed class KeystoneImpactLight : MonoBehaviour
     {
+        private static int active;
         private Light flash;
         private float start, intensity, duration;
+        private bool signature;
 
-        internal static void At(Vector3 center, Color color, float radius, float intensity = 2.8f, float duration = .32f)
+        internal static void At(Vector3 center, Color color, float radius, float intensity = 2.8f, float duration = .32f, bool signature = false)
         {
+            if (signature && active >= 10) return;
             var source = new GameObject("Grand Atlas impact light") { hideFlags = HideFlags.DontSave };
             source.transform.position = center + Vector3.up * .8f;
             var effect = source.AddComponent<KeystoneImpactLight>();
             effect.flash = source.AddComponent<Light>();
             effect.flash.type = LightType.Point;
             effect.flash.shadows = LightShadows.None;
-            effect.flash.color = Color.Lerp(color, new Color(1f, .8f, .55f), .45f);
+            effect.flash.color = signature ? Color.Lerp(color, Color.white, .18f) : Color.Lerp(color, new Color(1f, .8f, .55f), .45f);
             effect.flash.range = Mathf.Min(8f, radius + 1.5f);
             effect.flash.intensity = intensity;
             effect.start = Time.time;
             effect.intensity = intensity;
             effect.duration = duration;
+            effect.signature = signature;
+            if (signature) active++;
         }
 
         private void Update()
@@ -96,5 +101,7 @@ namespace AscendantRealms
             if (t >= 1f) { Destroy(gameObject); return; }
             flash.intensity = intensity * (1f - t) * (1f - t);
         }
+
+        private void OnDestroy() { if (signature && flash != null) active--; }
     }
 }

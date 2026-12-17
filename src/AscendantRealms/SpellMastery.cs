@@ -414,7 +414,8 @@ namespace AscendantRealms
             Spell spell, bool keystone, int branch, int node)
         {
             if (DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art))
-                return (IsPaladinAttack(art) && !PaladinTicks(art), PaladinTicks(art), PaladinHeals(art), PaladinHealTicks(art));
+                return (art is PaladinArt.VowOfSteel or PaladinArt.GuardiansResolve or PaladinArt.SealOfTheWellspring || IsPaladinAttack(art) && !PaladinTicks(art),
+                    PaladinTicks(art), PaladinHeals(art) || art == PaladinArt.HallowedChalice, PaladinHealTicks(art));
             if (keystone)
             {
                 var storm = KeystoneStormStyle(branch, node);
@@ -438,7 +439,7 @@ namespace AscendantRealms
             var attached = AttachedEffect(spell);
             bool damageOverTime = TargetDamageTicks(spell);
             bool timedEffect = attached?.SpellDurationInTicks > 0;
-            return (IsNativeSummon(spell) || spell.Lifetap || spell.TargetDamage > 0 && spell.Type != Spell.SpellType.StatusEffect,
+            return (IsNativeSummon(spell) || IsGlareOfSoluna(spell) || spell.Lifetap || spell.TargetDamage > 0 && spell.Type != Spell.SpellType.StatusEffect,
                 spell.BleedDamagePercent > 0 || spell.TargetDamage > 0 && damageOverTime
                     || timedEffect && (attached.TargetDamage > 0 || attached.BleedDamagePercent > 0),
                 NativeDirectHealing(spell) > 0,
@@ -493,6 +494,7 @@ namespace AscendantRealms
                 if (keystone && IsAncientShell(branch, node))
                     effects.Add("Earn XP when a protected target takes an enemy hit. Mastery does not change the ward HP.");
             }
+            if (key == TotemMasteryKey) effects.Add("Effective pulses earn XP. Each earned mastery level adds 1 base HP per pulse.");
             if (bond) effects.Add("Each earned mastery level adds 1 HP per healing tick.");
             else if (mountain) effects.Add("Each earned mastery level adds 1 damage per reflection tick once +4 is unlocked.");
             else if (fortress) effects.Add("Each earned mastery level adds 1 base physical damage per shockwave tick.");
@@ -519,7 +521,7 @@ namespace AscendantRealms
             bool pact = key == BloodPactKey;
             bool spiritReturn = key == SpiritReturnMasteryKey;
             bool linear = key == PackBondMasteryKey || keystone && (IsMountainHeart(branch, node) || IsLivingFortress(branch, node))
-                || rescue || pact || spiritReturn;
+                || rescue || pact || spiritReturn || key == TotemMasteryKey;
             var mastery = game.currentMastery;
             var (run, permanent) = linear ? game.LinearSpellMastery(key)
                 : utility ? (mastery.UtilityRunPower(key), mastery.BankedUtilityPower(key))
@@ -538,6 +540,7 @@ namespace AscendantRealms
             }
             else if (rescue) Pair(run, permanent, " healing per rescue");
             else if (spiritReturn) Pair(run, permanent, " HP per heal");
+            else if (key == TotemMasteryKey) Pair(run, permanent, " HP per pulse");
             else
             {
                 var (hit, dots, heal, hots) = MasteryEffects(spell, keystone, branch, node);

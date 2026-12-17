@@ -8,44 +8,58 @@ namespace AscendantRealms
     internal sealed partial class FusionGameplay
     {
         internal const int MaxConviction = 5;
-        private const int ConvictionSpendLimit = 3;
-        private const float ConvictionLifetime = 15f;
-        private const float ConvictionGainInterval = 1.5f;
+        private const float ConvictionLifetime = 30f;
+        private const float ConvictionGainInterval = .6f;
         private static readonly PaladinArt[] ConvictionSpenders =
         {
-            PaladinArt.Verdict, PaladinArt.Syzygy, PaladinArt.GuardiansResolve,
-            PaladinArt.RadiantArsenal, PaladinArt.KeepTheCandle, PaladinArt.LightForTheWounded
+            PaladinArt.Verdict, PaladinArt.IronVigil, PaladinArt.FaithAegis, PaladinArt.MeasuredMercy,
+            PaladinArt.Syzygy, PaladinArt.RadiantArsenal, PaladinArt.LightForTheWounded
         };
-        private (Character Owner, int Scene, int Stacks, float Expires, float NextGain) conviction;
+        private enum CelestialMark { None, Sun, Moon }
+        private (Character Owner, int Scene, int Sun, int Moon, float Expires, float NextGain) conviction;
         private int candleConvictionSpent;
-
-        private bool OwnConvictionSpender() => ConvictionSpenders.Any(OwnPaladinArt);
 
         private bool CurrentConvictionOwner(Character owner) => conviction.Owner == owner && owner != null
             && owner.Alive && conviction.Scene == SceneManager.GetActiveScene().handle;
 
-        internal int ConvictionStacks => CurrentConvictionOwner(GameData.PlayerStats?.Myself) && conviction.Expires > Time.time
-            ? conviction.Stacks : 0;
+        internal (int Sun, int Moon) ConvictionOrbs => CurrentConvictionOwner(GameData.PlayerStats?.Myself) && conviction.Expires > Time.time
+            ? (conviction.Sun, conviction.Moon) : (0, 0);
 
-        private void GainConviction(Character owner, bool inCombat)
+        internal int ConvictionStacks => ConvictionOrbs.Sun + ConvictionOrbs.Moon;
+
+        private void GainConviction(Character owner, bool inCombat, CelestialMark aspect = CelestialMark.Sun, int gained = 1)
         {
             if (!inCombat || owner != GameData.PlayerStats?.Myself || owner == null || !owner.Alive
-                || GameData.Zoning || !PaladinPrototypeActive || !OwnConvictionSpender()) return;
+                || GameData.Zoning || !PaladinPrototypeActive) return;
             bool sameOwner = CurrentConvictionOwner(owner);
             if (sameOwner && conviction.NextGain > Time.time) return;
-            int current = sameOwner && conviction.Expires > Time.time ? conviction.Stacks : 0;
-            conviction = (owner, SceneManager.GetActiveScene().handle, Math.Min(MaxConviction, current + 1),
+            var (sun, moon) = sameOwner && conviction.Expires > Time.time ? (conviction.Sun, conviction.Moon) : (0, 0);
+            if (sun + moon < MaxConviction)
+            {
+                gained = Math.Min(gained, MaxConviction - sun - moon);
+                if (aspect == CelestialMark.Moon) moon += gained;
+                else sun += gained;
+            }
+            conviction = (owner, SceneManager.GetActiveScene().handle, sun, moon,
                 Time.time + ConvictionLifetime, Time.time + ConvictionGainInterval);
         }
 
         private int SpendConviction(Character owner, PaladinArt art)
         {
             if (!ConvictionSpenders.Contains(art) || !CurrentConvictionOwner(owner) || conviction.Expires <= Time.time) return 0;
-            int spent = Math.Min(ConvictionSpendLimit, conviction.Stacks);
-            conviction.Stacks -= spent;
-            if (spent > 0) ReportSpellResult(PaladinArtName(art), $"spends {spent} Conviction. {conviction.Stacks} remaining.");
+            int spent = conviction.Sun + conviction.Moon;
+            conviction.Sun = conviction.Moon = 0;
+            if (spent > 0) ReportSpellResult(PaladinArtName(art), $"spends {spent} Conviction.");
             return spent;
         }
+
+        private static CelestialMark NativePaladinAspect(string name) => name switch
+        {
+            "Moon Bolt" or "Moon Bolt II" or "Moonburst" or "Lunar Madness" => CelestialMark.Moon,
+            "Sunburst" or "Glare of Soluna" or "Soluna's Touch" or "Solar Winds" => CelestialMark.Sun,
+            _ => CelestialMark.None
+        };
+
 
         private static AtlasTextSection PaladinNativeSpellMilestones(SpellNature nature, int rank, bool nodeOwned)
         {
@@ -53,15 +67,15 @@ namespace AscendantRealms
             {
                 SpellNature.Direct => new[]
                 {
-                    "In combat, refresh your Conviction timer to 18s.",
+                    "A successful hit refreshes stored Conviction. Eligible Paladin strikes build it at Base.",
                     "A landed hit echoes for 8% of its damage before the echo’s mitigation.",
-                    "Moon and Sun spells mark for Syzygy. Other hits Sunder for Verdict. Both last 10s.",
+                    "Lunar and solar spells mark for judgment. Other hits Sunder for Verdict. Both last 10s.",
                     "Echo rises to 12%. The mark or Sunder lasts 12s.",
                     "Echo rises to 16% and jumps to a nearby marked or Sundered enemy when available."
                 },
                 SpellNature.Heal or SpellNature.GroupHeal => new[]
                 {
-                    "An effective combat heal refreshes your Conviction timer to 18s.",
+                    "An effective combat heal refreshes your Conviction timer. Heals build it at Base.",
                     "Ward the healed ally for 12% of the health restored for 5s.",
                     "The ward lasts 7s and grants +5 Magic, Elemental and Poison resistance.",
                     "Ward rises to 18% of the health restored.",
@@ -82,7 +96,7 @@ namespace AscendantRealms
             if (healing ? !GameData.InCombat || !Friendly(target, caster) || Time.time < nextSupportTier
                 : !Engaged(target, caster) || !PaladinTargetSurvives(target) || Time.time < nextOffensiveTier) return true;
 
-            if (ConvictionStacks > 0) conviction.Expires = Mathf.Max(conviction.Expires, Time.time + 18f);
+            if (ConvictionStacks > 0) conviction.Expires = Mathf.Max(conviction.Expires, Time.time + ConvictionLifetime);
             string name = effect.Spell.SpellName;
             if (healing)
             {
@@ -102,8 +116,8 @@ namespace AscendantRealms
             if (rank >= 6)
             {
                 float duration = rank >= 8 ? 12f : 10f;
-                bool lunar = name.StartsWith("Moon", StringComparison.OrdinalIgnoreCase);
-                if (lunar || name.StartsWith("Sun", StringComparison.OrdinalIgnoreCase)) ApplyPaladinMark(target, lunar, duration, name);
+                var aspect = NativePaladinAspect(name);
+                if (aspect != CelestialMark.None) ApplyPaladinMark(target, aspect == CelestialMark.Moon, duration, name);
                 else ApplyPaladinSunder(target, duration, name);
             }
             if (rank >= 4)
@@ -124,25 +138,25 @@ namespace AscendantRealms
         {
             string spend = art switch
             {
-                PaladinArt.Verdict => $"Spends up to 3 Conviction for {ConvictionDamagePercent(art, 1)}% more damage per stack."
+                PaladinArt.Verdict => $"Spends your Conviction for {ConvictionDamagePercent(art, 1)}% more damage per orb, up to 5 orbs."
                     + (rank >= 8 ? " Each spent stack also adds 5 percentage points to critical damage." : "")
-                    + (rank >= 10 ? " Spending 3 on a sundered target releases the shockwave even if it survives." : ""),
-                PaladinArt.Syzygy => $"Spends up to 3 Conviction for {ConvictionDamagePercent(art, 1)}% more damage per stack."
+                    + (rank >= 10 ? " Spending at least 3 on a sundered target releases the shockwave even if it survives." : ""),
+                PaladinArt.Syzygy => $"Spends your Conviction for {ConvictionDamagePercent(art, 1)}% more damage per orb, up to 5 orbs."
                     + (rank >= 6 ? " Spending at least 2 on a marked target echoes to one nearby marked enemy." : "")
-                    + (rank >= 10 ? " Spending 3 allows the echo to reach two marked enemies." : ""),
-                PaladinArt.GuardiansResolve => "Spends up to 3 Conviction for a 12% larger initial ward per stack."
+                    + (rank >= 10 ? " Spending at least 3 allows the echo to reach two marked enemies." : ""),
+                PaladinArt.GuardiansResolve => "Spends your Conviction for a 12% larger initial ward per orb, up to 5 orbs."
                     + (rank >= 4 ? " Spending at least 2 adds a counterattack." : "")
-                    + (rank >= 10 ? " Spending 3 exposes enemies struck by your counters." : ""),
-                PaladinArt.RadiantArsenal => "Spends up to 3 Conviction for 8% more fire damage per stack."
+                    + (rank >= 10 ? " Spending at least 3 exposes enemies struck by your counters." : ""),
+                PaladinArt.RadiantArsenal => "Spends your Conviction for 8% more fire damage per orb, up to 5 orbs."
                     + (rank >= 6 ? " Spending at least 2 adds one fire charge." : "")
-                    + (rank >= 10 ? " Spending 3 gives its final charge a second target for the cinder." : ""),
-                PaladinArt.KeepTheCandle => "Spends up to 3 Conviction for 8% more direct healing per stack."
+                    + (rank >= 10 ? " Spending at least 3 gives its final charge a second target for the cinder." : ""),
+                PaladinArt.KeepTheCandle => "Spends your Conviction for 8% more direct healing per orb, up to 5 orbs."
                     + (rank >= 4 ? " Spending at least 2 adds a healing tick after 2 seconds, based on 25% of the spell’s base heal." : "")
-                    + (rank >= 10 ? " Spending 3 sends the echo to the most injured nearby ally if one needs healing." : ""),
-                PaladinArt.BladeOfConviction or PaladinArt.IronVigil or PaladinArt.Daybreak or PaladinArt.MoonlitReach or PaladinArt.Judgment
-                    => "A landed opening hit builds 1 Conviction when a spender is unlocked.",
-                PaladinArt.Rampart => "Bracing a hit builds 1 Conviction when a spender is unlocked.",
-                PaladinArt.Dawnseal => "Its first absorption builds 1 Conviction when a spender is unlocked.",
+                    + (rank >= 10 ? " Spending at least 3 sends the echo to the most injured nearby ally if one needs healing." : ""),
+                PaladinArt.MoonfallCleave or PaladinArt.IronVigil or PaladinArt.Daybreak or PaladinArt.MoonlitReach or PaladinArt.Judgment
+                    => "A landed opening hit builds 1 Conviction.",
+                PaladinArt.Rampart => "Bracing a hit builds 1 Conviction.",
+                PaladinArt.Dawnseal => "Its first absorption builds 1 Conviction.",
                 _ => ""
             };
             return spend.Length == 0 ? "" : "\n\n" + spend;
@@ -154,7 +168,7 @@ namespace AscendantRealms
             foreach (var target in EnemiesNear(caster, primary.transform.position, 7f)
                 .Where(enemy => enemy != primary && HasPaladinMark(enemy)).Take(targets))
             {
-                KeystoneVisuals.Bolt(Elevated(primary), Elevated(target), PaladinSilver, .13f);
+                KeystoneVisuals.PaladinTransfer(PaladinArt.Syzygy, primary.transform, target.transform);
                 ExpansionHit(player, target, PaladinArt.Syzygy, amount, award: false);
             }
         }
@@ -169,7 +183,6 @@ namespace AscendantRealms
                 var target = spent >= 3 && rank >= 10 ? Allies(player.Myself).Where(other => other != ally
                     && Friendly(other, player.Myself) && Near(ally, other, 8f) && other.MyStats.CurrentHP < other.MyStats.CurrentMaxHP)
                     .OrderBy(other => (float)other.MyStats.CurrentHP / other.MyStats.CurrentMaxHP).FirstOrDefault() ?? ally : ally;
-                KeystoneVisuals.RecipientBloom(target.transform);
                 const PaladinArt art = PaladinArt.KeepTheCandle;
                 string key = PaladinKey(art);
                 int amount = SpellHealingValue(Pct(CapstoneHealBase(player, target, art, rank), 25), MasteryPower(key), rank, player, true);

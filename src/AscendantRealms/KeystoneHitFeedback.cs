@@ -38,7 +38,8 @@ namespace AscendantRealms
             _ => (new Color(.34f, .84f, 1f), KeystoneParticles.Motion.Water)
         };
 
-        private void PresentKeystoneHit(Character target, HitAccent accent, bool periodic, bool critical)
+        private void PresentKeystoneHit(Character target, HitAccent accent, bool periodic, bool critical,
+            KeystoneSpellEffects.Family? family = null)
         {
             if (target == null) return;
             float now = Time.unscaledTime;
@@ -50,6 +51,15 @@ namespace AscendantRealms
             var (tint, motion) = HitPalette(accent);
             var center = target.transform.position;
             float radius = critical ? 1.65f : periodic ? .68f : 1.15f;
+            if (family is { } visualFamily)
+            {
+                if (!periodic)
+                    KeystoneSpellEffects.Impact(visualFamily, center, Vector3.up, critical ? 1.15f : .91f, light: false);
+                else
+                    KeystoneSpellEffects.Spray(center + Vector3.up * .32f, Vector3.up, KeystoneSpellEffects.Tint(visualFamily),
+                        critical ? 16 : 9, radius, .54f, 1.7f, .16f,
+                        soft: visualFamily is KeystoneSpellEffects.Family.Venom or KeystoneSpellEffects.Family.Shadow);
+            }
             KeystoneParticles.Emit(center + Vector3.up * .74f, tint, motion,
                 critical ? 22 : periodic ? 8 : 15, radius, critical ? .51f : .37f);
             bool foreground = now >= nextHitSound;

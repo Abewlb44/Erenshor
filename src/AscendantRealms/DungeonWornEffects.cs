@@ -21,6 +21,7 @@ namespace AscendantRealms
             new Dictionary<(Effect, int), Spell>();
         private static readonly Dictionary<(Spell Base, int Rank, float Power), Spell> TrainedVariants =
             new Dictionary<(Spell, int, float), Spell>();
+        private static readonly HashSet<Spell> NativeSources = new HashSet<Spell>();
         private static bool refreshing;
 
         internal static void Install(Harmony harmony)
@@ -167,31 +168,63 @@ namespace AscendantRealms
 
         internal static bool IsMasteryKey(string key) => key?.StartsWith(MasteryPrefix, StringComparison.Ordinal) == true;
 
-        internal static string MasteryKey(Spell spell) =>
-            Decode(spell?.Id, out var kind, out _) ? MasteryPrefix + (int)kind : null;
+        internal static string MasteryKey(Spell spell)
+        {
+            if (Decode(spell?.Id, out var kind, out _)) return MasteryPrefix + (int)kind;
+            return spell != null && NativeSources.Contains(spell) ? MasteryPrefix + "native_" + spell.Id : null;
+        }
+
+        internal static void Register(Spell spell)
+        {
+            if (spell != null && !string.IsNullOrEmpty(spell.Id) && WornValue(spell) > 0
+                && !Decode(spell.Id, out _, out _)) NativeSources.Add(spell);
+        }
+
+        private static int WornValue(Spell spell) => spell.Str + spell.End + spell.Dex + spell.Agi + spell.Int
+            + spell.Wis + spell.Cha + spell.HP + spell.Mana + spell.AC + spell.MR + spell.ER + spell.PR + spell.VR
+            + spell.TargetHealing + spell.DamageShield + spell.AtkRollModifier;
+
+        internal static IEnumerable<string> Values(Spell spell)
+        {
+            var stats = new (string Label, int Amount)[]
+            {
+                ("Strength", spell.Str), ("Endurance", spell.End), ("Dexterity", spell.Dex), ("Agility", spell.Agi),
+                ("Intelligence", spell.Int), ("Wisdom", spell.Wis), ("Charisma", spell.Cha), ("max HP", spell.HP),
+                ("max mana", spell.Mana), ("AC", spell.AC), ("magic resist", spell.MR), ("elemental resist", spell.ER),
+                ("poison resist", spell.PR), ("void resist", spell.VR), ("attack bonus", spell.AtkRollModifier),
+                ("healing per tick", spell.TargetHealing), ("damage to melee attackers", spell.DamageShield)
+            };
+            foreach (var (label, amount) in stats)
+                if (amount != 0) yield return $"{amount:+0;-0} {label}";
+        }
 
         internal static Spell Effective(Spell source, int rank, Stats player)
         {
-            if (!Decode(source?.Id, out var kind, out _)) return source;
-            float power = FusionGameplay.ItemEffectMasteryPower(MasteryKey(source), player);
+            string mastery = MasteryKey(source);
+            if (mastery == null) return source;
+            float power = FusionGameplay.ItemEffectMasteryPower(mastery, player);
             rank = Math.Max(0, rank);
             if (rank == 0 && power == 0f) return source;
             var key = (source, rank, power);
             if (TrainedVariants.TryGetValue(key, out var variant) && variant) return variant;
             variant = UnityEngine.Object.Instantiate(source);
             variant.hideFlags = HideFlags.HideAndDontSave;
+            variant.WornEffect = true;
+            if (NativeSources.Contains(source)) NativeSources.Add(variant);
             if (source.StatusEffectToApply == source) variant.StatusEffectToApply = variant;
             EquipmentEffectScaling.ScaleBuff(variant, EquipmentEffectScaling.ProgressMultiplier(rank, power));
-            variant.SpellDesc = Description(variant, kind);
+            variant.SpellDesc = Decode(source.Id, out var kind, out _) ? Description(variant, kind)
+                : string.Join(" · ", Values(variant));
             return TrainedVariants[key] = variant;
         }
 
         internal static void Train(Character wearer, bool offensive)
         {
             if (wearer != GameData.PlayerStats?.Myself || wearer.MyStats?.MyInv?.WornEffects == null) return;
-            var worn = wearer.MyStats.MyInv.WornEffects
-                .Where(spell => Decode(spell?.Id, out var kind, out _) && (kind == Effect.Bloodbane) == offensive).ToArray();
-            foreach (var spell in worn) FusionGameplay.TrainItemEffect(wearer, spell);
+            var trained = wearer.MyStats.MyInv.WornEffects.Where(spell => spell != null
+                && (spell.AtkRollModifier > 0) == offensive).Select(MasteryKey)
+                .Where(key => key != null).Distinct(StringComparer.Ordinal).ToArray();
+            foreach (string key in trained) FusionGameplay.TrainItemEffect(wearer, key);
         }
 
         private static Spell NativeSource(Effect kind, SpellDB database)
@@ -239,20 +272,21 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             var worn = inventory?.WornEffects;
             if (refreshing || player?.MyInv != inventory || player?.Myself == null || worn == null || GameData.InCharSelect) return;
-            var strongest = new Dictionary<Effect, (Spell Spell, float Score)>();
+            var strongest = new Dictionary<string, (Spell Spell, int Score)>(StringComparer.Ordinal);
             foreach (var slot in inventory.EquipmentSlots)
             {
                 var spell = slot?.MyItem?.WornEffect;
-                if (!Decode(spell?.Id, out var kind, out _)) continue;
+                Register(spell);
+                string key = MasteryKey(spell);
+                if (key == null) continue;
                 var effective = Effective(spell, EquipmentFusion.RankOf(slot.Quantity), player);
-                float score = effective.AC + effective.HP + effective.Wis + effective.End + effective.MR + effective.ER
-                    + effective.PR + effective.VR + effective.TargetHealing + effective.DamageShield + effective.AtkRollModifier;
-                if (!strongest.TryGetValue(kind, out var previous) || score > previous.Score)
-                    strongest[kind] = (effective, score);
+                int score = WornValue(effective);
+                if (!strongest.TryGetValue(key, out var previous) || score > previous.Score)
+                    strongest[key] = (effective, score);
             }
-            if (strongest.Count == 0 && !worn.Any(spell => Decode(spell?.Id, out _, out _))
-                && player.StatusEffects?.Any(status => Decode(status?.Effect?.Id, out _, out _)) != true) return;
-            worn.RemoveAll(spell => Decode(spell?.Id, out _, out _));
+            if (strongest.Count == 0 && !worn.Any(spell => MasteryKey(spell) != null)
+                && player.StatusEffects?.Any(status => MasteryKey(status?.Effect) != null) != true) return;
+            worn.RemoveAll(spell => MasteryKey(spell) != null);
             worn.AddRange(strongest.Values.Select(entry => entry.Spell));
             try
             {
@@ -269,7 +303,7 @@ namespace AscendantRealms
             for (int index = __instance.StatusEffects.Length - 1; index >= 0; index--)
             {
                 var status = __instance.StatusEffects[index];
-                if (status?.Effect != null && Decode(status.Effect.Id, out _, out _)
+                if (status?.Effect != null && MasteryKey(status.Effect) != null
                     && !__instance.MyInv.WornEffects.Contains(status.Effect))
                     __instance.RemoveStatusEffect(index);
             }

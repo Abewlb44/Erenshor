@@ -62,10 +62,12 @@ namespace AscendantRealms
 
             if (IsAncientTotem(branch, node))
             {
-                int healingPerPulse = HealAmount(TotemPulseHealing(player.Level, rank), true);
-                string final = rank >= 10 ? $" · {HealAmount(TotemPulseHealing(player.Level, rank, final: true), true)} final" : "";
+                int healingPerPulse = TotemHealValue(TotemPulseHealing(maxHP, rank), player);
+                string final = rank >= 10 ? $" · {TotemHealValue(TotemPulseHealing(maxHP, rank, final: true), player)} HP on final pulse" : "";
                 return $"{WardAmount(Pct(maxHP, TotemWardPercent(rank)), TotemWardDuration(rank))} · +{ArmorBuffPreview(TotemArmor(), key)} AC\n"
-                    + $"{TotemCount(rank)} totems · {healingPerPulse} healing/sec to up to {TotemRecipients(rank)}{final}";
+                    + $"{TotemHealingPercent(rank):0.##}% of each ally’s max HP/sec · up to {TotemRecipients(rank)} allies\n"
+                    + $"At {maxHP:N0} max HP · {healingPerPulse:N0} HP/sec{final} before criticals"
+                    + (rank >= TotemOverhealRank ? "\nOverhealing becomes a ward capped at the ally’s max HP" : "");
             }
             if (IsSeedRescue(branch, node))
             {

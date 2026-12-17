@@ -456,7 +456,7 @@ namespace AscendantRealms
             return multiplier * HeroicCombatCaps.RegenerationMultiplier(player.Myself);
         }
 
-        private static void BeforeSpellHeal(Spell __0, ref int __1, ref bool __2, bool __3, Character __4)
+        private static void BeforeSpellHeal(Stats __instance, Spell __0, ref int __1, ref bool __2, bool __3, Character __4)
         {
             if (__1 > 0 && __0 != null && !__0.WornEffect && __4 != null)
             {
@@ -472,6 +472,7 @@ namespace AscendantRealms
                     : FusionGameplay.ScaleItemSpellAmount(__0, __4.MyStats, __1);
                 __1 = ScaleSpellHealing(__1, FusionGameplay.DirectHealingMasteryBonus(__4.MyStats, __0),
                     __4.MyStats, FusionGameplay.SpellPower(__0, __4.MyStats));
+                __1 = FusionGameplay.HolyHealingReceived(__instance, __1);
                 if (!__0.Lifetap && __0.Type == Spell.SpellType.Heal && !__2)
                 {
                     float critical = HealingCriticals.Roll(__4, nativeHealingAscension: true);
@@ -491,6 +492,7 @@ namespace AscendantRealms
                 amount = FusionGameplay.EquipmentHealingTick(effect, effect.Owner.MyStats, amount);
                 int scaled = ScaleSpellHealing(amount, FusionGameplay.PeriodicMasteryBonus(effect, effect.Owner.MyStats) + extra,
                     effect.Owner.MyStats, healingPercent);
+                scaled = FusionGameplay.HolyHealingReceived(recipient, scaled);
                 if (!effect.Effect.Lifetap)
                     scaled = Mathf.RoundToInt(scaled * HealingCriticals.Roll(effect.Owner, nativeHealingAscension: false));
                 int healed = Math.Min(scaled, recipient.CurrentMaxHP - recipient.CurrentHP);

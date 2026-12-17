@@ -21,7 +21,8 @@ namespace AscendantRealms
                 ? target.MyStats : caster;
         }
 
-        private static IEnumerable<string> NativeSpellValues(Spell spell, int rank, Stats caster, bool compact = false)
+        private static IEnumerable<string> NativeSpellValues(Spell spell, int rank, Stats caster, bool compact = false,
+            int? equipmentRank = null)
         {
             if (DungeonLoot.IsProc(spell))
             {
@@ -30,24 +31,36 @@ namespace AscendantRealms
             }
             if (IsDamageSpell(spell))
             {
-                string damage = DescribeDamage(spell, rank, caster, compact);
+                string damage = DescribeDamage(spell, rank, caster, compact, equipmentRank ?? -1);
                 if (damage.Length > 0) yield return damage;
             }
+            if (IsPaladin(caster) && IsGlareOfSoluna(spell) && !equipmentRank.HasValue)
+                yield return $"{GlareDamage(spell, caster, rank, active?.MasteryPower(MasteryKey(spell)) ?? 0f):N0} magic damage when the blind lands, before resistance · {spell.Dex:+0;-0} Dex · {spell.AtkRollModifier:+0;-0} attack roll";
+            if (IsPaladin(caster) && IsSolarWinds(spell) && !equipmentRank.HasValue)
+                yield return $"{spell.MR:+0;-0} magic, {spell.ER:+0;-0} elemental, {spell.PR:+0;-0} poison, {spell.VR:+0;-0} void resist · lasts 20% longer";
             if (spell.Lifetap) yield return "Heals for damage dealt";
+            if (IsPaladin(caster) && !equipmentRank.HasValue)
+            {
+                var aspect = NativePaladinAspect(spell.SpellName);
+                if (aspect != CelestialMark.None)
+                    yield return $"Builds {aspect} Conviction. With a mark spender unlocked, applies {(aspect == CelestialMark.Sun ? "Sunlit" : "Moonlit")}.";
+            }
 
             float mastery = active?.MasteryPower(MasteryKey(spell)) ?? 0f;
             bool direct = NativeDirectHealing(spell) > 0;
             if (direct)
             {
-                string directHeal = $"Healing {SpellHealingValue(NativeHealBeforeAtlas(spell, caster), mastery, rank, caster, false, spell)}";
+                int basis = NativeHealBeforeAtlas(spell, caster);
+                if (equipmentRank is int itemRank) basis = ScaleItemSpellAmount(spell, caster, basis, itemRank);
+                string directHeal = $"Healing {SpellHealingValue(basis, mastery, rank, caster, false, spell)}";
                 yield return directHeal;
             }
             var ticks = NativeHealingTicks(spell).Distinct().ToArray();
             foreach (int tick in ticks)
             {
-                int bonus = caster == null ? 0 : Mathf.RoundToInt((caster.WisScaleMod / 100f) * caster.GetCurrentWis() * 10f);
-                if (caster != null && WorldrootGameplay.IsDruid(caster)) bonus += caster.GetCurrentWis();
-                yield return $"Healing {SpellHealingValue(tick + bonus + NativeRankHealingPerTick(spell, rank), mastery, rank, caster, true, spell)} per tick";
+                int basis = tick + NativeHealingTickWisdom(caster) + NativeRankHealingPerTick(spell, rank);
+                if (equipmentRank is int itemRank) basis = ScaleItemSpellAmount(spell, caster, basis, itemRank);
+                yield return $"Healing {SpellHealingValue(basis, mastery, rank, caster, true, spell)} per tick";
             }
             if (direct || ticks.Length > 0)
             {
@@ -64,13 +77,14 @@ namespace AscendantRealms
             var attached = AttachedEffect(spell);
             if (IsDefensiveSpell(spell) && active?.DefensiveMasteryShield(MasteryKey(spell)) is int shield && shield > 0)
                 yield return $"Mastery overshield {shield} HP";
-            foreach (var effect in new[] { spell, attached }.Where(effect => effect != null))
+            foreach (var effect in new[] { spell, attached }.Where(effect => effect != null).Distinct())
             {
                 bool aura = WorldrootGameplay.IsEquippedAura(effect, caster);
                 if (!aura && effect.WornEffect) continue;
                 if (effect.ShieldingAmt > 0) yield return $"Ward {effect.ShieldingAmt} HP";
-                if (!aura && !WorldrootGameplay.IsTimedStatBuff(effect)) continue;
-                string[] buffs = NativeBuffValues(spell, effect, caster, rank).ToArray();
+                if (!aura && !WorldrootGameplay.IsTimedStatBuff(effect)
+                    && !(equipmentRank.HasValue && effect.SpellDurationInTicks > 0)) continue;
+                string[] buffs = NativeBuffValues(spell, effect, caster, rank, equipmentRank).ToArray();
                 if (buffs.Length > 0) yield return string.Join(" · ", compact ? buffs.Take(3) : buffs);
                 if (effect.AddProc != null && effect.AddProcChance > 0)
                     yield return $"{WorldrootGameplay.PreviewStatusProc(effect, caster)}% proc chance";
@@ -79,6 +93,14 @@ namespace AscendantRealms
                 float bonus = WorldrootGameplay.BuffDuration(caster);
                 if (!aura && bonus > 0f) yield return $"Buff duration +{bonus:0.#}%";
             }
+        }
+
+        private static int NativeHealingTickWisdom(Stats caster)
+        {
+            if (caster == null) return 0;
+            int wisdom = caster.GetCurrentWis();
+            return Mathf.RoundToInt((caster.WisScaleMod / 100f) * wisdom * 10f)
+                + (WorldrootGameplay.IsDruid(caster) ? wisdom : 0);
         }
 
         private static int NativeHealBeforeAtlas(Spell spell, Stats caster)
@@ -91,19 +113,25 @@ namespace AscendantRealms
             return heal + Mathf.RoundToInt(heal * ascension * .05f);
         }
 
-        private static IEnumerable<string> NativeBuffValues(Spell spell, Spell effect, Stats caster, int rank)
+        private static IEnumerable<string> NativeBuffValues(Spell spell, Spell effect, Stats caster, int rank,
+            int? equipmentRank = null)
         {
             foreach (var (amount, label) in new[]
             {
                 (effect.Type == Spell.SpellType.Heal ? 0 : effect.HP, "max HP"),
                 (effect.Type == Spell.SpellType.Heal ? 0 : effect.Mana, "mana regeneration"),
-                (effect.AC > 0 ? active?.FlatArmorWithMastery(effect.AC, MasteryKey(spell)) ?? effect.AC : 0, "AC"), (effect.Str, "Str"), (effect.End, "End"),
+                (effect.AC > 0 && !equipmentRank.HasValue ? active?.FlatArmorWithMastery(effect.AC, MasteryKey(spell)) ?? effect.AC : effect.AC, "AC"), (effect.Str, "Str"), (effect.End, "End"),
                 (effect.Dex, "Dex"), (effect.Agi, "Agi"), (effect.Wis, "Wis"), (effect.Int, "Int"),
                 (effect.Cha, "Cha"), (effect.MR, "magic resist"), (effect.ER, "elemental resist"),
                 (effect.PR, "poison resist"), (effect.VR, "void resist"),
                 (effect.AtkRollModifier, "attack"), (effect.DamageShield, "thorns")
             })
-                if (amount > 0) yield return $"+{WorldrootGameplay.PreviewStatusStat(spell, effect, amount, caster, rank)} {label}";
+            {
+                if (amount == 0 || amount < 0 && !equipmentRank.HasValue) continue;
+                int basis = equipmentRank is int itemRank ? EquipmentStatusStat(spell, caster, itemRank, amount) : amount;
+                int value = WorldrootGameplay.PreviewStatusStat(spell, effect, basis, caster, rank);
+                yield return $"{value:+0;-0} {label}";
+            }
         }
     }
 }

@@ -20,7 +20,7 @@ namespace AscendantRealms
             var start = caster.transform.position;
             foreach (var art in roles)
             {
-                equip(art == PaladinArt.BladeOfConviction);
+                equip(false);
                 string key = PaladinKey(art);
                 string name = PaladinArtName(art);
                 var spell = PaladinSpell(art);
@@ -82,7 +82,7 @@ namespace AscendantRealms
                             PaladinArt.CircleOfStone => rank >= 8 ? 4.4f : 2.4f,
                             PaladinArt.RestoringVow or PaladinArt.SolarReserve => 2.4f,
                             PaladinArt.EnduringWard or PaladinArt.SilverSanctuary or PaladinArt.PatientOrbit => 2.1f,
-                            PaladinArt.BladeOfConviction => 1f,
+
                             _ => .12f
                         };
                         yield return new WaitForSecondsRealtime(delay);
@@ -100,20 +100,19 @@ namespace AscendantRealms
                     measure($"ROLE {variant} · {hits:N0} last attributed damage · {PaladinRoleDamage(player, art, rank):N0} preview budget · {PaladinMana(art, rank, player):N0} mana. Base preview {baseline:N0}.");
                 }
             }
-            check(roles.Length == 16 && InPaladinMarch(Vector3.zero, Vector3.forward * 10f, new Vector3(1.5f, 0, 5), 2f)
+            check(roles.Length == 15 && InPaladinMarch(Vector3.zero, Vector3.forward * 10f, new Vector3(1.5f, 0, 5), 2f)
                 && !InPaladinMarch(Vector3.zero, Vector3.forward * 10f, new Vector3(2.5f, 0, 5), 2f)
                 && !InPaladinMarch(Vector3.zero, Vector3.forward * 10f, new Vector3(0, 0, 11), 2f),
-                "The 16 redesigned attacks ran through the hotbar, and March checks the sides and end of its lane.");
+                "The 15 redesigned attacks ran through the hotbar, and March checks the sides and end of its lane.");
 
             equip(false);
-            foreach (var art in new[] { PaladinArt.ShelterOfSoluna, PaladinArt.SharedSanctuary, PaladinArt.UnbrokenPromise, PaladinArt.EverlastingLight })
+            foreach (var art in new[] { PaladinArt.ShelterOfSoluna, PaladinArt.SharedSanctuary, PaladinArt.EverlastingLight })
             {
                 string key = PaladinKey(art);
                 var spell = PaladinSpell(art);
                 ChangePaladinAtlas(atlas => { atlas.Reset(); return true; });
                 check(UnlockPaladinArt(art), $"Allocated the {PaladinArtName(art)} support endpoint");
-                if (art == PaladinArt.UnbrokenPromise)
-                    check(UnlockPaladinArt(PaladinArt.SealOfDawn), "Allocated the seal alongside its related ward");
+
                 assign.Invoke(hotbar, new object[] { spell });
                 foreach (int rank in new[] { 0, 10 })
                 {
@@ -133,11 +132,7 @@ namespace AscendantRealms
                     nextAbility = 0f;
                     abilityCooldown.Remove(key);
                     control.CurrentTarget = caster;
-                    if (art == PaladinArt.UnbrokenPromise)
-                    {
-                        ApplyPaladinSeal(caster, PaladinArt.SealOfDawn, 0);
-                        paladinSeal.Charges = 0;
-                    }
+
                     execute.Invoke(hotbar, null);
                     float deadline = Time.realtimeSinceStartup + 3f;
                     while (paladinCast.HasValue && Time.realtimeSinceStartup < deadline) yield return null;
@@ -152,10 +147,7 @@ namespace AscendantRealms
                             check(barriers.TryGetValue(caster, out var ward) && ward.Amount > 0,
                                 $"{variant} protected the injured Paladin");
                             break;
-                        case PaladinArt.UnbrokenPromise:
-                            check(barriers.ContainsKey(caster) && paladinSeal.Charges == (rank >= 6 ? 2 : 1),
-                                $"{variant} warded the target and replenished the active seal");
-                            break;
+
                         case PaladinArt.EverlastingLight:
                             yield return new WaitForSecondsRealtime(1.1f);
                             check(recentSpellHealing.TryGetValue(key, out var amount) && amount.Tick > 0,

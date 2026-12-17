@@ -9,6 +9,7 @@ namespace AscendantRealms
     {
         private const float TotemRadius = 7f;
         private const int TotemPulses = 8;
+        private const string TotemMasteryKey = "ability_0_18";
         private int ancientTotemGeneration;
         private GameObject[] ancientTotems = Array.Empty<GameObject>();
         private const float SeedDelay = 1f;
@@ -23,12 +24,22 @@ namespace AscendantRealms
         private static int TotemArmor() => DefensiveRankArmor(5, 24);
         private static int TotemCount(int rank) => rank >= 8 ? 3 : rank >= 4 ? 2 : 1;
         private static int TotemRecipients(int rank) => rank >= 2 ? 2 : 1;
-        private static int TotemPulseHealing(int level, int rank, bool final = false)
+        private const int TotemOverhealRank = 6;
+        private static float TotemHealingPercent(int rank, bool final = false)
         {
-            int additionalTotems = (TotemCount(rank) - 1) * 25;
-            int healing = Scale(10 + Math.Max(1, level) / 4, additionalTotems + (rank >= 6 ? 20 : 0));
-            return final && rank >= 10 ? Scale(healing, 50) : healing;
+            float percent = 4f + (TotemCount(rank) - 1) + (rank >= TotemOverhealRank ? .8f : 0f);
+            return final && rank >= 10 ? percent * 1.5f : percent;
         }
+
+        private static int TotemPulseHealing(int maxHP, int rank, bool final = false) =>
+            Math.Max(1, Mathf.RoundToInt(maxHP * TotemHealingPercent(rank, final) / 100f));
+
+        private int TotemHealValue(int amount, Stats caster)
+        {
+            var (current, permanent) = LinearSpellMastery(TotemMasteryKey);
+            return WorldrootGameplay.ScaleSpellHealing(amount, current + permanent, caster, fusionBonus: 0);
+        }
+
         private static int SeedCount(int rank) => rank >= 8 ? 3 : rank >= 4 ? 2 : 1;
         private static float SeedRadius(int rank) => rank >= 2 ? 10f : 8f;
         private static int SeedWardPercent(int rank) => 26 + rank / 2;
@@ -43,7 +54,10 @@ namespace AscendantRealms
             {
                 return $"Immediately ward the selected ally for {StrengthenBuff(TotemWardPercent(rank))}% of maximum health and grant +{ArmorBuffPreview(TotemArmor(), AbilityKey(0, 18))} AC for {ExtendBuff(TotemWardDuration(rank)):0.#}s."
                     + $" Spawn {TotemCount(rank)} healing {(TotemCount(rank) == 1 ? "totem" : "totems")} beside you for {TotemPulses}s."
-                    + $" They share one healing stream per target, healing up to {TotemRecipients(rank)} injured {(TotemRecipients(rank) == 1 ? "ally" : "allies")}, including your pet, within {TotemRadius:0}m of a totem. The caster takes priority while injured.";
+                    + $" They share one healing stream per target, healing up to {TotemRecipients(rank)} {(TotemRecipients(rank) == 1 ? "ally" : "allies")}, including your pet, within {TotemRadius:0}m of a totem. The caster takes priority while injured."
+                    + $" Each second restores {TotemHealingPercent(rank):0.##}% of each recipient’s maximum health plus 1 flat HP per earned mastery level, before healing modifiers."
+                    + (rank >= TotemOverhealRank ? " Excess healing can ward an ally for up to another full health bar. Injured allies get priority." : "")
+                    + (rank >= 10 ? $" The final pulse restores {TotemHealingPercent(rank, final: true):0.##}% plus the same flat mastery bonus." : "");
             }
 
             int count = SeedCount(rank);
@@ -76,18 +90,45 @@ namespace AscendantRealms
                 Schedule(player, pulse, () =>
                 {
                     if (generation != ancientTotemGeneration || !caster.Alive) return;
-                    var targets = Allies(caster).Distinct().Where(target => Friendly(target, caster) && InjuredForKeystone(target))
+                    var targets = Allies(caster).Distinct().Where(target => Friendly(target, caster) && TotemPulseEligible(target, rank))
                         .Select(target => (Target: target, Post: posts.OrderBy(post => (post - target.transform.position).sqrMagnitude).First()))
                         .Where(entry => (entry.Target.transform.position - entry.Post).sqrMagnitude <= TotemRadius * TotemRadius)
-                        .OrderByDescending(entry => entry.Target == caster).ThenBy(entry => HealthFraction(entry.Target))
+                        .OrderByDescending(entry => entry.Target == caster && InjuredForKeystone(entry.Target))
+                        .ThenBy(entry => HealthFraction(entry.Target))
                         .Take(TotemRecipients(rank));
                     foreach (var target in targets.ToArray())
                     {
-                        if (!Heal(target.Target, TotemPulseHealing(player.Level, rank, final), periodic: true)) continue;
+                        int amount = TotemPulseHealing(target.Target.MyStats.CurrentMaxHP, rank, final);
+                        if (!RestoreTotemPulse(target.Target, amount, rank)) continue;
                         KeystoneVisuals.AncientTotemStream(target.Post + Vector3.up * 1.67f, target.Target.transform);
                     }
                 });
             }
+        }
+
+        private int CurrentTotemWard(Character ally) =>
+            barriers.TryGetValue(ally, out var ward) && ward.Expires > Time.time && ward.DefenseKey == TotemMasteryKey
+                ? ward.Amount : 0;
+
+        private bool TotemPulseEligible(Character ally, int rank) => InjuredForKeystone(ally)
+            || rank >= TotemOverhealRank && ally != null && ally.Alive && ally.MyStats != null
+                && ally.MyStats.CurrentMaxHP > CurrentTotemWard(ally);
+
+        private bool RestoreTotemPulse(Character ally, int amount, int rank)
+        {
+            bool warded = false;
+            void WardOverheal(int overflow)
+            {
+                int cap = ally.MyStats.CurrentMaxHP;
+                int existing = Math.Min(cap, CurrentTotemWard(ally));
+                int total = existing + Math.Min(cap - existing, overflow);
+                if (total > existing)
+                    warded = Ward(ally, total, ExtendBuff(TotemWardDuration(rank)), scaleBuff: false,
+                        defenseKey: TotemMasteryKey);
+            }
+            bool healed = Heal(ally, amount, periodic: true, masteryKey: TotemMasteryKey,
+                onOverheal: rank >= TotemOverhealRank ? (Action<int>)WardOverheal : null);
+            return healed || warded;
         }
 
         private void ClearAncientTotems()

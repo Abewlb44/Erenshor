@@ -76,6 +76,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      UpdateWellTravel();
      dungeonFinder.Update(GameData.PlayerStats);
      DungeonClear.Tick();
+     DungeonLoot.TickPreview();
      DungeonAuction.Tick();
      HeroicSlots.Tick();
      CoopDifficulty.Tick();

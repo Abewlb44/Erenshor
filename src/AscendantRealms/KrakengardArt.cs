@@ -104,7 +104,7 @@ namespace AscendantRealms
         }
 
         // Vanilla sprites are not CPU-readable, so copy them through a render texture.
-        private static Color32[] ReadSprite(Sprite source)
+        internal static Color32[] ReadSprite(Sprite source)
         {
             const int size = 96;
             var render = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32);

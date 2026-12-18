@@ -404,7 +404,7 @@ namespace AscendantRealms
             var atlas = AtlasFor(___myStats);
             if (__1 > 0 && FusionTestSession.IsActive(___myStats))
                 __1 = FusionGameplay.ScaleCombined(__1, PhysicalDamagePercent(___myStats)
-                    + SquiresDiscipline.MeleeDamagePercent(___myStats)) + (atlas?.WorldrootMeleeDamage() ?? 0);
+                    + SquiresDiscipline.MeleeDamagePercent(___myStats) + AdventurersGrit.MeleeDamagePercent(___myStats)) + (atlas?.WorldrootMeleeDamage() ?? 0);
         }
 
         private static void AfterRegenDisplay(Stats __instance, ref int __result) =>

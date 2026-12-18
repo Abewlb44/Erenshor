@@ -14,6 +14,8 @@ namespace AscendantRealms
                 : $"Complete every node in Wildheart, Beastlord and Grovebinder to gain a second summon slot. {atlas.CompletedPetBranches}/3 complete."));
             if (atlas.IsPaladin && SquiresDiscipline.Describe(player) is string[] squire)
                 sections.Add(new AtlasTextSection(SquiresDiscipline.Name, squire));
+            if (AdventurersGrit.Describe(player) is string[] grit)
+                sections.Add(new AtlasTextSection(AdventurersGrit.Name, grit));
             long rebirths = FusionGameplay.CompletedRebirths(player);
             if (rebirths > 0)
             {

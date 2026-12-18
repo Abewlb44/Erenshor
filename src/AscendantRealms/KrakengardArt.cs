@@ -24,10 +24,10 @@ namespace AscendantRealms
             { 0, 315, 616, 937, 1261 }
         };
 
-        internal static Sprite Gear(KrakengardRelicProfile profile, int powerTier = 0)
+        internal static Sprite Gear(KrakengardRelicProfile profile, int powerTier = 0, int paintedStyle = -1)
         {
             if (profile.Basis < 0 || profile.Basis > 15) return null;
-            int style = profile.ArtStyle;
+            int style = paintedStyle >= 0 ? paintedStyle : profile.ArtStyle;
             if (sprites[style] == null) sprites[style] = Load(style);
             var source = sprites[style][profile.Basis];
             if (source == null) return null;
@@ -70,6 +70,74 @@ namespace AscendantRealms
             int motif = (profile.IslandTomb ? 2 : profile.Bonepits ? 4 : 0) + design % 2;
             AddMakerInlay(pixels, design, motif, metal, enamel, profile.Boss, powerTier > profile.Tier);
             return MakeIcon(pixels, $"{source.name} T{profile.Tier} F{profile.Family} E{profile.Entry} G{profile.Basis} P{powerTier}");
+        }
+
+        private static readonly Dictionary<(Sprite Source, int Tier, int Family, int Entry, int Basis, bool Boss, int Dungeon, int PowerTier), Sprite>
+            vanillaIcons = new Dictionary<(Sprite, int, int, int, int, bool, int, int), Sprite>();
+
+        // A vanilla item icon recoloured in the dungeon's palette, with the maker's inlay, for tiers without painted art.
+        internal static Sprite Vanilla(Sprite source, KrakengardRelicProfile profile, int powerTier)
+        {
+            if (source == null) return null;
+            if (powerTier == 0) powerTier = profile.Tier;
+            int dungeon = profile.IslandTomb ? 1 : profile.Bonepits ? 2 : 0;
+            var key = (source, profile.Tier, profile.Family, profile.Entry, profile.Basis, profile.Boss, dungeon, powerTier);
+            if (vanillaIcons.TryGetValue(key, out var cached) && cached != null) return cached;
+            var pixels = ReadSprite(source);
+            if (pixels == null) return null;
+            int design = profile.Family * 31 + profile.Tier * 17 + profile.Entry * 11 + profile.Basis * 7;
+            var enamel = profile.Accent;
+            var metal = Color.Lerp(enamel, new Color(.91f, .75f, .50f), profile.Boss ? .48f : .22f);
+            float tintWeight = .22f + .015f * profile.Tier;
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color paint = pixels[i];
+                if (paint.a <= .01f) continue;
+                Color.RGBToHSV(paint, out _, out float saturation, out float value);
+                var material = (saturation >= .25f ? enamel : metal) * (.44f + value * .65f);
+                var pixel = Color.Lerp(paint, material, tintWeight * (1f - .5f * value));
+                pixel.a = paint.a;
+                pixels[i] = pixel;
+            }
+            AddMakerInlay(pixels, design, dungeon * 2 + design % 2, metal, enamel, profile.Boss, powerTier > profile.Tier);
+            return vanillaIcons[key] = MakeIcon(pixels, $"{source.name} T{profile.Tier} F{profile.Family} G{profile.Basis} D{dungeon} P{powerTier}");
+        }
+
+        // Vanilla sprites are not CPU-readable, so copy them through a render texture.
+        private static Color32[] ReadSprite(Sprite source)
+        {
+            const int size = 96;
+            var render = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32);
+            var previous = RenderTexture.active;
+            var copy = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            try
+            {
+                var art = source.rect;
+                if (source.packed)
+                {
+                    var coordinates = source.uv;
+                    Vector2 min = coordinates[0], max = coordinates[0];
+                    foreach (var uv in coordinates)
+                    {
+                        min = Vector2.Min(min, uv);
+                        max = Vector2.Max(max, uv);
+                    }
+                    art = Rect.MinMaxRect(min.x * source.texture.width, min.y * source.texture.height,
+                        max.x * source.texture.width, max.y * source.texture.height);
+                }
+                var scale = new Vector2(art.width / source.texture.width, art.height / source.texture.height);
+                var offset = new Vector2(art.x / source.texture.width, art.y / source.texture.height);
+                Graphics.Blit(source.texture, render, scale, offset);
+                RenderTexture.active = render;
+                copy.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+                return copy.GetPixels32();
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(render);
+                Object.Destroy(copy);
+            }
         }
 
         internal static Sprite PromotedNormal(Sprite source, string nativeId, bool tomb, bool bonepits)

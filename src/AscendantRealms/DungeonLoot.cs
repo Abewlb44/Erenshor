@@ -47,6 +47,8 @@ namespace AscendantRealms
             internal Func<int, int, int, int> PreferredGear;
             internal float BudgetScale = 1f;
             internal int BaseItemLevel;
+            // Painted sheet per tier (-1: a vanilla icon of the same item kind instead).
+            internal int[] PaintedStyles;
         }
 
         // Array positions are part of saved item IDs. Append future families and bases.
@@ -71,7 +73,9 @@ namespace AscendantRealms
         private static readonly DungeonTable Krakengard = new DungeonTable
         {
             Scene = "Krakengard", Prefix = KrakengardPrefix, Name = "Old Krakengard",
-            Families = Families, Tiers = TierNames, PreferredGear = PreferredBaseIndex
+            Families = Families, Tiers = TierNames, PreferredGear = PreferredBaseIndex,
+            // Relics at Harborwatch, Reef at Reefguard, Storm at Stormbreak, Abyss at Trenchward.
+            PaintedStyles = new[] { 0, -1, -1, 1, -1, 2, -1, 3, -1, -1 }
         };
         private static readonly DungeonTable[] Tables = { Krakengard, CreateIslandTomb(), CreateBonepits() };
 
@@ -80,13 +84,30 @@ namespace AscendantRealms
             internal readonly string Template;
             internal readonly string Name;
             internal readonly bool ArmorOrAccessory;
-            internal GearBase(string template, string name, bool armorOrAccessory = false)
+            // Bases without a named template take the closest-level vanilla item of this kind.
+            internal readonly Func<Item, bool> Kind;
+            internal GearBase(string template, string name, bool armorOrAccessory = false, Func<Item, bool> kind = null)
             {
                 Template = template;
                 Name = name;
                 ArmorOrAccessory = armorOrAccessory;
+                Kind = kind;
             }
         }
+
+        internal const int ShieldBase = 16, TwoHandedBase = 17, DaggerBase = 18, GlovesBase = 19, ShoulderBase = 20;
+        // Shields sit with the weapons so every boss weapon roll can offer one.
+        private static readonly int[] WeaponBases = { 0, 1, 2, 3, 4, 5, ShieldBase, TwoHandedBase, DaggerBase };
+        private static readonly int[] ArmorBases = { 6, 7, 8, 9, 10, 11, GlovesBase, ShoulderBase };
+        private static readonly int[] JewelryBases = { 12, 13, 14, 15 };
+        private static readonly int[][] GearGroups = { WeaponBases, ArmorBases, JewelryBases };
+
+        internal static int Category(int gear) =>
+            Array.IndexOf(WeaponBases, gear) >= 0 ? 0 : Array.IndexOf(ArmorBases, gear) >= 0 ? 1 : 2;
+
+        internal static bool IsAttackWeapon(int gear) => Category(gear) == 0 && gear != ShieldBase;
+
+        private static bool Defensive(int gear) => Category(gear) == 1 || gear == ShieldBase;
 
         private static readonly GearBase[] Bases =
         {
@@ -105,8 +126,73 @@ namespace AscendantRealms
             new GearBase("Vithean Sea Salt Ring", "Signet", true),
             new GearBase("Plain Necklace", "Pendant", true),
             new GearBase("Call To Arms", "Mantle", true),
-            new GearBase("Molorai Utility Belt", "War Belt", true)
+            new GearBase("Molorai Utility Belt", "War Belt", true),
+            // Appended: saved item IDs store these positions.
+            new GearBase(null, "Kite Shield", true, item => item.Shield),
+            new GearBase(null, "Greatblade", false, item => item.ThisWeaponType == Item.WeaponType.TwoHandMelee
+                && !item.IsBow && !item.IsWand && !item.Instrument && !item.Shield),
+            new GearBase(null, "Dirk", false, item => item.ThisWeaponType == Item.WeaponType.OneHandDagger && !item.Shield),
+            new GearBase(null, "Gauntlets", true, item => item.RequiredSlot == Item.SlotType.Hand),
+            new GearBase(null, "Pauldrons/Cloak", true, item => item.RequiredSlot == ShoulderSlot())
         };
+
+        // The mantle base already covers one of the shoulder and back slots; this base fills the other.
+        private static Item.SlotType ShoulderSlot() =>
+            templates != null && templates.TryGetValue("Call To Arms", out var mantle) && mantle.RequiredSlot == Item.SlotType.Shoulder
+                ? Item.SlotType.Back : Item.SlotType.Shoulder;
+
+        private static readonly Dictionary<int, Item> PickedTemplates = new Dictionary<int, Item>();
+        private static readonly Dictionary<int, Sprite[]> IconPools = new Dictionary<int, Sprite[]>();
+
+        private static Item TemplateFor(int gear)
+        {
+            var basis = Bases[gear];
+            if (basis.Kind == null) return templates.TryGetValue(basis.Template, out var named) ? named : null;
+            if (PickedTemplates.TryGetValue(gear, out var picked)) return picked;
+            var levels = Bases.Where(entry => entry.Template != null && templates.ContainsKey(entry.Template))
+                .Select(entry => templates[entry.Template].ItemLevel).ToArray();
+            int target = levels.Length == 0 ? 10 : Mathf.RoundToInt((float)levels.Average());
+            var kinds = currentDatabase.ItemDB.Where(item => Gear(item) && item.ItemIcon != null && basis.Kind(item)).ToArray();
+            var plain = kinds.Where(item => !item.Unique && !item.Relic && !item.RareItem).ToArray();
+            return PickedTemplates[gear] = (plain.Length > 0 ? plain : kinds)
+                .OrderBy(item => Math.Abs(item.ItemLevel - target)).ThenBy(item => item.Id, StringComparer.Ordinal).FirstOrDefault();
+        }
+
+        private static bool SameKind(Item item, Item template) => item.RequiredSlot == template.RequiredSlot
+            && item.ThisWeaponType == template.ThisWeaponType && item.IsBow == template.IsBow && item.IsWand == template.IsWand
+            && item.Instrument == template.Instrument && item.Shield == template.Shield;
+
+        // Vanilla icons of the same item kind, so tiers without painted art still get a picture of their own.
+        private static Sprite[] IconPool(int gear, Item template)
+        {
+            if (IconPools.TryGetValue(gear, out var pool)) return pool;
+            return IconPools[gear] = currentDatabase.ItemDB
+                .Where(item => item != null && item.ItemIcon != null && !string.IsNullOrEmpty(item.Id) && !GeneratedId(item.Id)
+                    && !item.Stackable && SameKind(item, template))
+                .OrderBy(item => item.Id, StringComparer.Ordinal).Select(item => item.ItemIcon).Distinct().ToArray();
+        }
+
+        private static Sprite TierIcon(DungeonTable table, int visualTier, int gear, Item template, KrakengardRelicProfile appearance, int powerTier)
+        {
+            int painted = table.PaintedStyles[visualTier - 1];
+            if (gear < 16 && painted >= 0) return KrakengardArt.Gear(appearance, powerTier, painted);
+            var pool = IconPool(gear, template);
+            if (pool.Length > 0)
+            {
+                // Number this dungeon's unpainted tiers so each gets a different icon, offset per dungeon.
+                int position = Enumerable.Range(0, visualTier - 1).Count(index => gear >= 16 || table.PaintedStyles[index] < 0);
+                int offset = Array.IndexOf(Tables, table) * 7;
+                var icon = KrakengardArt.Vanilla(pool[(offset + position) % pool.Length], appearance, powerTier);
+                if (icon != null) return icon;
+            }
+            return gear < 16 ? KrakengardArt.Gear(appearance, powerTier) : null;
+        }
+
+        private static string GearName(DungeonTable table, int gear, Item template)
+        {
+            var names = (table.GearNames != null && gear < table.GearNames.Length ? table.GearNames[gear] : Bases[gear].Name).Split('/');
+            return names.Length > 1 && template.RequiredSlot == Item.SlotType.Back ? names[1] : names[0];
+        }
         private static ItemDatabase currentDatabase;
         private static readonly System.Reflection.FieldInfo CompletionQuest = AccessTools.Field(typeof(Item), "CompleteQuestOnRead");
         private static Dictionary<string, Item> templates;
@@ -170,18 +256,74 @@ namespace AscendantRealms
                 .GroupBy(item => item.Id, StringComparer.Ordinal).Select(group => group.First())
                 .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
 
-        private static int BaseIndex(DungeonTable table, int family, int tier, int entry)
+        // Every tier of every dungeon must offer each of these kinds (one-handers count as one kind).
+        private static readonly int[][] RequiredKinds =
+        {
+            new[] { 0, 3 }, new[] { 1 }, new[] { 2 }, new[] { 4 }, new[] { 5 }, new[] { ShieldBase },
+            new[] { TwoHandedBase }, new[] { DaggerBase }, new[] { GlovesBase }, new[] { ShoulderBase }
+        };
+        private static readonly Dictionary<(DungeonTable Table, int Tier), int[]> SecondPicks =
+            new Dictionary<(DungeonTable, int), int[]>();
+
+        private static int Preferred(DungeonTable table, int family, int tier, int entry)
+        {
+            if (entry == 1 && tier >= 1 && tier <= table.Tiers.Length)
+            {
+                int pick = SecondPicksFor(table, tier)[family];
+                if (pick >= 0) return pick;
+            }
+            return table.PreferredGear(family, tier, entry);
+        }
+
+        // Fill the tier's missing kinds through second drops whose own kind another family already covers.
+        private static int[] SecondPicksFor(DungeonTable table, int tier)
+        {
+            if (SecondPicks.TryGetValue((table, tier), out var cached)) return cached;
+            int count = table.Families.Length;
+            var picks = Enumerable.Repeat(-1, count).ToArray();
+            var gear = new int[count, 2];
+            int KindOf(int basis) => Array.FindIndex(RequiredKinds, kind => Array.IndexOf(kind, basis) >= 0);
+            var uses = new int[RequiredKinds.Length];
+            for (int family = 0; family < count; family++)
+                for (int entry = 0; entry < 2; entry++)
+                {
+                    gear[family, entry] = BaseIndex(table, family, tier, entry, table.PreferredGear);
+                    int kind = KindOf(gear[family, entry]);
+                    if (kind >= 0) uses[kind]++;
+                }
+            for (int missing = 0; missing < RequiredKinds.Length; missing++)
+            {
+                if (uses[missing] > 0) continue;
+                for (int step = 0; step < count; step++)
+                {
+                    int family = (tier * 3 + missing + step) % count;
+                    int current = KindOf(gear[family, 1]);
+                    if (picks[family] >= 0 || current >= 0 && uses[current] <= 1
+                        || Array.IndexOf(RequiredKinds[missing], gear[family, 0]) >= 0) continue;
+                    if (current >= 0) uses[current]--;
+                    picks[family] = gear[family, 1] = RequiredKinds[missing][0];
+                    uses[missing]++;
+                    break;
+                }
+            }
+            return SecondPicks[(table, tier)] = picks;
+        }
+
+        private static int BaseIndex(DungeonTable table, int family, int tier, int entry) =>
+            BaseIndex(table, family, tier, entry, (f, t, e) => Preferred(table, f, t, e));
+
+        private static int BaseIndex(DungeonTable table, int family, int tier, int entry, Func<int, int, int, int> preferred)
         {
             var used = new bool[Bases.Length];
             int choice = 0;
             for (int i = 0; i <= entry; i++)
             {
-                choice = table.PreferredGear(family, tier, i);
-                int start = choice < 6 ? 0 : choice < 12 ? 6 : 12;
-                int length = start == 12 ? 4 : 6;
-                for (int offset = 0; offset < length; offset++)
+                choice = preferred(family, tier, i);
+                var group = GearGroups[Category(choice)];
+                int start = Array.IndexOf(group, choice);
+                for (int offset = 0; offset < group.Length; offset++)
                 {
-                    int alternative = start + (choice - start + offset) % length;
+                    int alternative = group[(start + offset) % group.Length];
                     if (used[alternative]) continue;
                     choice = alternative;
                     break;
@@ -191,34 +333,39 @@ namespace AscendantRealms
             return choice;
         }
 
+        private static int Weapon(int index) => WeaponBases[index % WeaponBases.Length];
+        private static int Armor(int index) => ArmorBases[index % ArmorBases.Length];
+
         private static int PreferredBaseIndex(int family, int tier, int entry)
         {
             if (entry == 0)
             {
-                // Every tier has intentional weapon sources for each playstyle.
+                // Every tier offers one-handers, two-handers, shields, daggers, bows, wands, staves and lutes.
                 switch (family)
                 {
                     case 0: return tier % 2 == 1 ? 0 : 3;
-                    case 1: return 6 + (tier - 1) % 6;
+                    case 1: return Armor(tier - 1);
                     case 2: return tier % 2 == 1 ? 4 : 1;
+                    case 5: return TwoHandedBase;
                     case 7: return 1;
-                    case 9: return 4;
-                    case 10: return 1;
+                    case 8: return DaggerBase;
+                    case 9: return ShieldBase;
+                    case 10: return 4;
                     case 11: return 5;
                     case 12: return tier % 2 == 1 ? 3 : 0;
                     case 13: return 2;
                     case 14: return 1;
                 }
             }
-            if (family == 0 && entry == 1) return 6 + (tier - 1) % 6;
+            if (family == 0 && entry == 1) return Armor(tier - 1);
             if (family == 0 && entry == 2) return 12 + (tier - 1) % 4;
             if (family == 1 && entry == 1) return 12 + tier % 4;
             int position = entry + family + (tier - 1);
             int cycle = position / 3;
             switch (position % 3)
             {
-                case 0: return (cycle + family + (tier - 1) / 3) % 6;
-                case 1: return 6 + (cycle + family * 2 + tier - 1) % 6;
+                case 0: return Weapon(cycle + family + (tier - 1) / 3);
+                case 1: return Armor(cycle + family * 2 + tier - 1);
                 default: return 12 + (cycle + family * 3 + tier - 1) % 4;
             }
         }
@@ -229,15 +376,11 @@ namespace AscendantRealms
         private static int[] BossEntries(DungeonTable table, int family, int tier, int nativeCount)
         {
             var entries = Enumerable.Range(0, Math.Max(1, nativeCount)).ToList();
-            int Category(int entry)
-            {
-                int basis = BaseIndex(table, family, tier, entry);
-                return basis < 6 ? 0 : basis < 12 ? 1 : 2;
-            }
+            int EntryCategory(int entry) => Category(BaseIndex(table, family, tier, entry));
             for (int category = 0; category < 3; category++)
             {
-                if (entries.Any(entry => Category(entry) == category)) continue;
-                int extra = Enumerable.Range(0, Bases.Length).First(entry => Category(entry) == category);
+                if (entries.Any(entry => EntryCategory(entry) == category)) continue;
+                int extra = Enumerable.Range(0, Bases.Length).First(entry => EntryCategory(entry) == category);
                 entries.Add(extra);
             }
             return entries.ToArray();
@@ -275,11 +418,7 @@ namespace AscendantRealms
             {
                 if (bossPool == null || bossPool.Count == 0) return fallback;
                 // Choose among represented gear types first, so a large jewelry pool cannot hide weapon or armor drops.
-                var categories = bossPool.GroupBy(entry =>
-                {
-                    int gear = BaseIndex(table, family, tier, entry);
-                    return gear < 6 ? 0 : gear < 12 ? 1 : 2;
-                }).ToArray();
+                var categories = bossPool.GroupBy(entry => Category(BaseIndex(table, family, tier, entry))).ToArray();
                 var choices = categories[UnityEngine.Random.Range(0, categories.Length)].ToArray();
                 int result = choices[UnityEngine.Random.Range(0, choices.Length)];
                 bossPool.Remove(result);
@@ -422,6 +561,8 @@ namespace AscendantRealms
                 templates = database.ItemDB.Where(item => item != null && item.ItemName != null)
                     .GroupBy(item => item.ItemName, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First());
                 Resolved.Clear();
+                PickedTemplates.Clear();
+                IconPools.Clear();
             }
             if (Resolved.TryGetValue(id, out Item existing) && existing != null)
             {
@@ -432,7 +573,8 @@ namespace AscendantRealms
             if (native != null)
                 return Resolved[id] = PromoteNormalGear(native, table, id);
             var basis = Bases[gear];
-            if (!templates.TryGetValue(basis.Template, out Item template)) return null;
+            var template = TemplateFor(gear);
+            if (template == null) return null;
             var family = table.Families[familyIndex];
             var profile = new KrakengardRelicProfile(familyIndex, tier, entry, gear, family.Boss,
                 table.Scene == IslandTombScene, table.Scene == BonepitsScene);
@@ -440,10 +582,10 @@ namespace AscendantRealms
                 table.Scene == IslandTombScene, table.Scene == BonepitsScene);
             var item = UnityEngine.Object.Instantiate(template);
             item.Id = id;
-            var paintedIcon = KrakengardArt.Gear(appearance, tier);
-            if (paintedIcon != null) item.ItemIcon = paintedIcon;
+            var tierIcon = TierIcon(table, visualTier, gear, template, appearance, tier);
+            if (tierIcon != null) item.ItemIcon = tierIcon;
             item.hideFlags = HideFlags.HideAndDontSave;
-            item.ItemName = $"{table.Tiers[visualTier - 1]} {family.Title} {table.GearNames?[gear] ?? basis.Name}";
+            item.ItemName = $"{table.Tiers[visualTier - 1]} {family.Title} {GearName(table, gear, template)}";
             if (Enumerable.Range(0, entry).Any(previous => BaseIndex(table, familyIndex, visualTier, previous) == gear))
                 item.ItemName += $" {entry + 1}";
             if (visualTier != tier) item.ItemName += $" (T{tier})";
@@ -474,7 +616,7 @@ namespace AscendantRealms
             item.WeaponDmg = Scale(template.WeaponDmg);
             int vitality = basis.ArmorOrAccessory ? 14 : 9;
             int defenseTier = Math.Max(0, tier - 2);
-            bool armor = gear >= 6 && gear < 12;
+            bool armor = Defensive(gear);
             // Later dungeon tiers put pressure on survivability faster than weapon output.
             int tierVitality = armor ? defenseTier * (9 + 2 * defenseTier) : basis.ArmorOrAccessory ? 4 * defenseTier : 0;
             item.HP = Scale(template.HP + vitality) + Mathf.RoundToInt(tierVitality * table.BudgetScale);
@@ -484,16 +626,16 @@ namespace AscendantRealms
                 + (armor ? Mathf.RoundToInt(tierArmor * defenseTier * table.BudgetScale) : 0);
             if (armor && tier >= 9) item.AC += Mathf.RoundToInt((family.Boss ? 8 : 5) * table.BudgetScale);
             if (table.BaseItemLevel > 0) item.ItemLevel = table.BaseItemLevel + tier;
-            item.Str = Scale(template.Str + (gear is 0 or 3 or 9 ? 2 : 0));
-            item.End = Scale(template.End + (gear is 6 or 7 or 10 ? 2 : 0));
-            item.Dex = Scale(template.Dex + (gear is 2 or 3 or 11 ? 2 : 0));
-            item.Agi = Scale(template.Agi + (gear is 8 or 15 ? 2 : 0));
+            item.Str = Scale(template.Str + (gear is 0 or 3 or 9 or TwoHandedBase ? 2 : 0));
+            item.End = Scale(template.End + (gear is 6 or 7 or 10 or ShieldBase or ShoulderBase ? 2 : 0));
+            item.Dex = Scale(template.Dex + (gear is 2 or 3 or 11 or DaggerBase or GlovesBase ? 2 : 0));
+            item.Agi = Scale(template.Agi + (gear is 8 or 15 or DaggerBase ? 2 : 0));
             item.Int = Scale(template.Int + (gear is 1 or 13 ? 2 : 0));
             item.Wis = Scale(template.Wis + (gear is 5 or 13 or 14 ? 2 : 0));
             item.Cha = Scale(template.Cha + (gear is 4 or 12 ? 2 : 0));
             item.Res = Scale(template.Res);
             item.MR = Scale(template.MR + (gear is 1 or 11 ? 2 : 0));
-            item.ER = Scale(template.ER + (gear is 2 or 9 ? 2 : 0));
+            item.ER = Scale(template.ER + (gear is 2 or 9 or ShieldBase ? 2 : 0));
             item.PR = Scale(template.PR + (gear is 5 or 8 ? 2 : 0));
             item.VR = Scale(template.VR + (gear is 12 or 15 ? 2 : 0));
             item.ItemValue = Mathf.Max(1, Mathf.RoundToInt(template.ItemValue * PriceBudget(tier, family.Boss) * table.BudgetScale));

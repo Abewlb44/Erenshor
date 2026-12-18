@@ -40,7 +40,8 @@ namespace AscendantRealms
             {
                 "Krakengard" => (family, gear) switch
                 {
-                    (0 or 1 or 5, 6 or 7 or 9 or 10) => Effect.Breakwater,
+                    (0 or 1 or 5, 6 or 7 or 9 or 10 or DungeonLoot.ShieldBase or DungeonLoot.ShoulderBase) => Effect.Breakwater,
+                    (3 or 6, DungeonLoot.GlovesBase) => Effect.Tideglass,
                     (2, 8 or 11 or 13 or 14) => Effect.Regeneration,
                     (3 or 6, 1 or 4 or 5 or 12) => Effect.Tideglass,
                     (0, 0 or 3) => Effect.Nourished,
@@ -50,13 +51,14 @@ namespace AscendantRealms
                 {
                     (0, 0 or 3 or 12 or 13) => Effect.Candleward,
                     (1 or 3, 5 or 7 or 11 or 14) => Effect.Regeneration,
-                    (2, 8 or 9) => Effect.EmbalmedGuard,
+                    (2, 8 or 9 or DungeonLoot.ShieldBase or DungeonLoot.GlovesBase) => Effect.EmbalmedGuard,
                     (1, 1) => Effect.MinorProtection,
                     _ => null
                 },
                 DungeonLoot.BonepitsScene => (family, gear) switch
                 {
-                    (0, 0 or 2 or 3) => Effect.Bloodbane,
+                    (0, 0 or 2 or 3 or DungeonLoot.TwoHandedBase or DungeonLoot.DaggerBase) => Effect.Bloodbane,
+                    (1, DungeonLoot.ShieldBase or DungeonLoot.ShoulderBase or DungeonLoot.GlovesBase) => Effect.OssuaryGuard,
                     (0, 7 or 11 or 14) => Effect.Regeneration,
                     (1, 6 or 9 or 10 or 14) => Effect.OssuaryGuard,
                     (1, 1 or 4 or 5 or 13) => Effect.SivakayasTouch,
@@ -95,7 +97,9 @@ namespace AscendantRealms
             {
                 spell.Type = Spell.SpellType.Beneficial;
                 spell.SpellDurationInTicks = 2;
-                spell.SpellIcon = NativeSource(Effect.Regeneration, database)?.SpellIcon;
+                // A vanilla buff icon that changes with the tier, so each tier's effect reads as its own.
+                spell.SpellIcon = DungeonWeaponProcs.BuffIcon(database.SpellDatabase, (int)kind * 7 + tier)
+                    ?? NativeSource(Effect.Regeneration, database)?.SpellIcon;
             }
             if (!source || spell.StatusEffectToApply == source) spell.StatusEffectToApply = spell;
             int growth = (tier - 1) / 2;

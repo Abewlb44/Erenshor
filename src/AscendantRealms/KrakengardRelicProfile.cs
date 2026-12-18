@@ -102,7 +102,7 @@ namespace AscendantRealms
             // Trade small amounts of the existing budget between native stats. The tier's standard AC/HP ramp stays dominant.
             int training = 1 + (Tier - 1) / 3 + (Boss ? 1 : 0);
             int signature = 1 + (Family + Tier + Entry * 2) % 4;
-            int specialization = Basis >= 6 && !SharedAccessory ? training : 0;
+            int specialization = !DungeonLoot.IsAttackWeapon(Basis) && !SharedAccessory ? training : 0;
             int vitality = 2 * training + signature;
             int power = item.WeaponDmg > 0 ? Math.Max(1, (item.WeaponDmg + 9) / 20) : 0;
             switch (Specialty)

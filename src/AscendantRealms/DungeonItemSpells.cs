@@ -20,7 +20,7 @@ namespace AscendantRealms
 
         internal static void Apply(Item item, KrakengardRelicProfile profile)
         {
-            if (!profile.Boss || profile.Basis < 6 || (profile.Family + profile.Tier + profile.Entry) % 4 != 0) return;
+            if (!profile.Boss || DungeonLoot.IsAttackWeapon(profile.Basis) || (profile.Family + profile.Tier + profile.Entry) % 4 != 0) return;
             var spells = GameData.SpellDatabase?.SpellDatabase;
             if (spells == null) return;
             var kind = (Effect)((profile.Family * 3 + profile.Tier + profile.Basis + (profile.IslandTomb ? 2 : profile.Bonepits ? 4 : 0)) % 5);

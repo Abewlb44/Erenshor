@@ -22,8 +22,11 @@ namespace AscendantRealms
             {
                 "Jawblade", "Amber Scepter", "Ribwood Bow", "Vertebra Lash", "Rattlebone Lute", "Crypt Lantern",
                 "Gravedigger's Helm", "Ribplate Coat", "Delving Boots", "Fang Vambraces", "Ossuary Greaves",
-                "Marrow Cuff", "Amber Seal", "Fossil Pendant", "Undying Mantle", "Jawlock Belt"
+                "Marrow Cuff", "Amber Seal", "Fossil Pendant", "Undying Mantle", "Jawlock Belt",
+                "Ribcage Shield", "Marrow Cleaver", "Fang Dirk", "Knuckle Gauntlets", "Skull Pauldrons/Bonecloth Cloak"
             },
+            // Delver art at Tier 1, Sovereign art at Tier 10.
+            PaintedStyles = new[] { 6, -1, -1, -1, -1, -1, -1, -1, -1, 7 },
             // Family positions are permanent because saved item IDs include the index.
             Families = new[]
             {
@@ -43,22 +46,22 @@ namespace AscendantRealms
         {
             if (family < 2)
             {
-                int armor = 6 + (tier + family * 3 - 1) % 6;
                 int jewelry = 12 + (tier + family - 1) % 4;
                 return entry switch
                 {
-                    0 => family == 0 ? (tier - 1) % 6 : (tier + 2) % 6,
-                    1 => armor,
+                    // Bosses rotate through every weapon kind, shields and two-handers included.
+                    0 => Weapon(family == 0 ? tier - 1 : tier + 3),
+                    1 => Armor(tier + family * 3 - 1),
                     2 => jewelry,
                     _ => PreferredBaseIndex(family + 2, tier, entry)
                 };
             }
             if (entry == 0) return family switch
             {
-                2 => 0,
-                3 => 3,
+                2 => tier % 2 == 1 ? 0 : DaggerBase,
+                3 => tier % 2 == 1 ? ShieldBase : 3,
                 4 => 2,
-                5 => 4,
+                5 => tier % 2 == 1 ? TwoHandedBase : 4,
                 6 => 1,
                 _ => 5
             };

@@ -22,8 +22,11 @@ namespace AscendantRealms
             {
                 "Burial Blade", "Ash Wand", "Gravewood Bow", "Censer Chain", "Dirge Lute", "Wick Staff",
                 "Burial Hood", "Vigil Coat", "Gravestriders", "Bone Armguards", "Crypt Greaves",
-                "Bell Bracer", "Candle Signet", "Spirit Locket", "Burial Mantle", "Gravekeeper Belt"
+                "Bell Bracer", "Candle Signet", "Spirit Locket", "Burial Mantle", "Gravekeeper Belt",
+                "Barrow Shield", "Gravecleaver", "Wick Dirk", "Shroud Gloves", "Pall Pauldrons/Pall Cloak"
             },
+            // Vigil art at Tier 1, Ossuary art at Tier 6.
+            PaintedStyles = new[] { 4, -1, -1, -1, -1, 5, -1, -1, -1, -1 },
             // These indices are saved on generated items.
             Families = new[]
             {
@@ -50,11 +53,12 @@ namespace AscendantRealms
                     1 => 1,
                     2 => tier % 2 == 1 ? 8 : 9,
                     3 => new[] { 13, 5, 12, 4, 14, 1, 13, 5, 11, 12 }[tier - 1],
-                    4 => tier % 2 == 1 ? 3 : 0,
+                    4 => ShieldBase,
                     5 => 2,
                     6 => 5,
                     7 => 4,
-                    _ => 11
+                    8 => TwoHandedBase,
+                    _ => DaggerBase
                 };
             if (family == 2 && entry == 1) return tier % 2 == 1 ? 9 : 8;
             return PreferredBaseIndex(family + 2, tier, entry);

@@ -11,24 +11,50 @@ namespace AscendantRealms
         internal enum Effect
         {
             Strike, Chain, Sunder, Siphon, Leech, Snare, Interrupt, Ward,
-            Venom, Burn, Rally, Protection, Mending
+            Venom, Burn, Rally, Protection, Mending,
+            // Lesser versions of keystone effects.
+            Nova, Echo, Execute
         }
 
         private static readonly Effect[] Krakengard =
         {
-            Effect.Chain, Effect.Sunder, Effect.Siphon, Effect.Snare, Effect.Ward,
-            Effect.Interrupt, Effect.Burn, Effect.Rally, Effect.Leech, Effect.Protection
+            Effect.Chain, Effect.Sunder, Effect.Siphon, Effect.Snare, Effect.Ward, Effect.Nova,
+            Effect.Interrupt, Effect.Burn, Effect.Rally, Effect.Leech, Effect.Protection, Effect.Echo, Effect.Execute
         };
         private static readonly Effect[] IslandTomb =
         {
-            Effect.Ward, Effect.Burn, Effect.Protection, Effect.Interrupt, Effect.Snare,
-            Effect.Leech, Effect.Rally, Effect.Chain, Effect.Siphon, Effect.Sunder
+            Effect.Ward, Effect.Burn, Effect.Protection, Effect.Echo, Effect.Interrupt, Effect.Snare,
+            Effect.Leech, Effect.Rally, Effect.Execute, Effect.Chain, Effect.Siphon, Effect.Sunder, Effect.Nova
         };
         private static readonly Effect[] Bonepits =
         {
-            Effect.Strike, Effect.Venom, Effect.Leech, Effect.Sunder, Effect.Snare,
-            Effect.Protection, Effect.Siphon, Effect.Rally, Effect.Chain, Effect.Interrupt
+            Effect.Strike, Effect.Venom, Effect.Execute, Effect.Leech, Effect.Sunder, Effect.Snare,
+            Effect.Protection, Effect.Nova, Effect.Siphon, Effect.Rally, Effect.Chain, Effect.Echo, Effect.Interrupt
         };
+
+        internal const int NovaPercent = 35, EchoPercent = 30, ExecutePercent = 50, ExecuteHealth = 35;
+
+        // Simple single-target vanilla damage spells, so procs borrow existing spell art that changes from tier to tier.
+        private static Spell VanillaStrike(Spell[] spells, GameData.DamageType type, int seed)
+        {
+            var pool = spells.Where(spell => spell && spell.Type == Spell.SpellType.Damage && spell.MyDamageType == type
+                    && spell.SpellIcon != null && spell.TargetDamage > 0 && spell.StatusEffectToApply == null
+                    && !spell.GroupEffect && !spell.Lifetap && !spell.SelfOnly && !spell.InflictOnSelf && !spell.ApplyToCaster
+                    && !spell.HardcodedUseCase && !spell.WornEffect && !spell.RootTarget && !spell.StunTarget && !spell.CharmTarget
+                    && !spell.FearTarget && !spell.CrowdControlSpell && !spell.JoltSpell && !spell.TauntSpell && !spell.BardSong
+                    && !spell.BardAura && spell.PetToSummon == null && !string.IsNullOrEmpty(spell.Id))
+                .OrderBy(spell => spell.Id, StringComparer.Ordinal).ToArray();
+            return pool.Length == 0 ? null : pool[seed % pool.Length];
+        }
+
+        // Vanilla buff icons for item buffs that have no vanilla spell of their own.
+        internal static Sprite BuffIcon(IEnumerable<Spell> spells, int seed)
+        {
+            var pool = spells?.Where(spell => spell && spell.Type == Spell.SpellType.Beneficial && spell.SpellIcon != null
+                    && !spell.WornEffect && !spell.BardSong && !spell.BardAura && !spell.HardcodedUseCase && !string.IsNullOrEmpty(spell.Id))
+                .OrderBy(spell => spell.Id, StringComparer.Ordinal).Select(spell => spell.SpellIcon).Distinct().ToArray();
+            return pool == null || pool.Length == 0 ? null : pool[seed % pool.Length];
+        }
         private static readonly Dictionary<Spell, (Effect Kind, int Tier)> Effects =
             new Dictionary<Spell, (Effect Kind, int Tier)>();
 
@@ -93,19 +119,7 @@ namespace AscendantRealms
                 : Native("Magic Bolt");
             if (kind == Effect.Chain && cosmetic is { Type: Spell.SpellType.Damage, StatusEffectToApply: null, GroupEffect: false })
                 source = cosmetic;
-            if (!source) return;
-            var proc = UnityEngine.Object.Instantiate(source);
-            proc.hideFlags = HideFlags.HideAndDontSave;
-            proc.Id = item.Id + "_proc";
-            proc.SpellName = proc.name = $"{maker} {Title(kind)}";
-            proc.SpellIcon = cosmetic?.SpellIcon ?? source.SpellIcon;
-            proc.SpellChargeTime = 0;
-            proc.ManaCost = 0;
-            proc.NoResonate = true;
-            int strike = 16 + 4 * tier + Mathf.RoundToInt(item.WeaponDmg * .55f);
-            proc.TargetDamage = buff || mending ? 0 : kind == Effect.Strike ? strike
-                : Mathf.Max(1, strike * (kind is Effect.Venom or Effect.Burn ? 45 : 65) / 100);
-            proc.MyDamageType = kind switch
+            var damageType = kind switch
             {
                 Effect.Chain or Effect.Snare or Effect.Burn => GameData.DamageType.Elemental,
                 Effect.Sunder => GameData.DamageType.Physical,
@@ -113,6 +127,33 @@ namespace AscendantRealms
                 Effect.Venom => GameData.DamageType.Poison,
                 _ => school
             };
+            int seed = tier * 5 + profile.Family * 3 + profile.Entry + (profile.IslandTomb ? 11 : profile.Bonepits ? 23 : 0);
+            Sprite icon = cosmetic?.SpellIcon;
+            if (!buff && !mending)
+            {
+                // Mix in a different vanilla damage spell's look per tier and family.
+                var look = VanillaStrike(spells, damageType, seed) ?? VanillaStrike(spells, GameData.DamageType.Magic, seed);
+                if (look)
+                {
+                    source = look;
+                    icon = look.SpellIcon;
+                }
+            }
+            else if (buff) icon = BuffIcon(spells, seed) ?? icon;
+            if (!source) return;
+            var proc = UnityEngine.Object.Instantiate(source);
+            proc.hideFlags = HideFlags.HideAndDontSave;
+            proc.Id = item.Id + "_proc";
+            proc.SpellName = proc.name = $"{maker} {Title(kind)}";
+            proc.SpellIcon = icon ?? source.SpellIcon;
+            proc.SpellChargeTime = 0;
+            proc.ManaCost = 0;
+            proc.NoResonate = true;
+            proc.Cooldown = 0;
+            int strike = 16 + 4 * tier + Mathf.RoundToInt(item.WeaponDmg * .55f);
+            proc.TargetDamage = buff || mending ? 0 : kind == Effect.Strike ? strike
+                : Mathf.Max(1, strike * (kind is Effect.Venom or Effect.Burn ? 45 : 65) / 100);
+            proc.MyDamageType = damageType;
             if (mending)
             {
                 proc.HP = proc.TargetHealing = 4 + 2 * tier;
@@ -165,6 +206,7 @@ namespace AscendantRealms
             Effect.Leech => "Life Draw", Effect.Snare => "Snare", Effect.Interrupt => "Disruption",
             Effect.Ward => "Ward", Effect.Venom => "Venom", Effect.Burn => "Embers",
             Effect.Rally => "Rally", Effect.Protection => "Protection", Effect.Mending => "Mending",
+            Effect.Nova => "Nova", Effect.Echo => "Echo", Effect.Execute => "Reckoning",
             _ => "Strike"
         };
 
@@ -196,6 +238,9 @@ namespace AscendantRealms
                 Effect.Rally => $"+{EquipmentEffectScaling.Scale(proc.AtkRollModifier, progress)} attack bonus for 2 ticks.",
                 Effect.Protection => $"+{EquipmentEffectScaling.Scale(proc.AC, progress)} armor for 2 ticks.",
                 Effect.Mending => $"Restores {proc.TargetHealing} health.",
+                Effect.Nova => $"Bursts onto up to 2 other engaged enemies within 6 m for {NovaPercent}% of the landed hit.",
+                Effect.Echo => $"Echoes {EchoPercent}% of the landed hit onto the target 1s later.",
+                Effect.Execute => $"Deals {ExecutePercent}% of the landed hit again to targets below {ExecuteHealth}% health.",
                 _ => ""
             };
     }
@@ -261,6 +306,33 @@ namespace AscendantRealms
                 case DungeonWeaponProcs.Effect.Ward:
                     Ward(caster, DungeonWeaponProcs.Rider(DungeonWeaponProcs.Ward(effect.Tier), effect.Tier, progress), 5f,
                         scaleBuff: false, spellName: frame.Spell.SpellName);
+                    break;
+                case DungeonWeaponProcs.Effect.Nova:
+                    var type = frame.Spell.MyDamageType;
+                    int splash = Pct(hit.Amount, DungeonWeaponProcs.NovaPercent);
+                    foreach (var other in TierEnemies(caster, target.transform.position, target, 2))
+                    {
+                        int dealt = Hit(caster, other, splash, type: type, masteryScaled: false, spellSource: frame.Spell);
+                        if (dealt > 0) ReportSpellResult(frame.Spell.SpellName, $"bursts onto {other.MyStats.MyName} for {dealt} damage.");
+                    }
+                    break;
+                case DungeonWeaponProcs.Effect.Echo:
+                    int echo = Pct(hit.Amount, DungeonWeaponProcs.EchoPercent);
+                    var echoType = frame.Spell.MyDamageType;
+                    Schedule(caster.MyStats, 1f, () =>
+                    {
+                        if (!caster.Alive || target == null || !target.Alive) return;
+                        int dealt = Hit(caster, target, echo, type: echoType, masteryScaled: false, spellSource: frame.Spell);
+                        if (dealt > 0) ReportSpellResult(frame.Spell.SpellName, $"echoes for {dealt} damage.");
+                    });
+                    break;
+                case DungeonWeaponProcs.Effect.Execute:
+                    var health = target.MyStats;
+                    if (health == null || health.CurrentMaxHP <= 0
+                        || health.CurrentHP * 100 > health.CurrentMaxHP * DungeonWeaponProcs.ExecuteHealth) break;
+                    int extra = Hit(caster, target, Pct(hit.Amount, DungeonWeaponProcs.ExecutePercent),
+                        type: frame.Spell.MyDamageType, masteryScaled: false, spellSource: frame.Spell);
+                    if (extra > 0) ReportSpellResult(frame.Spell.SpellName, $"strikes the wounded target for {extra} more damage.");
                     break;
             }
         }

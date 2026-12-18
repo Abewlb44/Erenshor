@@ -8,7 +8,7 @@ namespace AscendantRealms
         internal const string Name = "Squire's Discipline";
         internal const int FadeLevel = 25;
         private const float MaxAttackRoll = 20f, FloorAttackRoll = 8f;
-        private const float MaxMeleeDamagePercent = 100f, FloorMeleeDamagePercent = 37.5f;
+        private const float MaxMeleeDamagePercent = 130f, FloorMeleeDamagePercent = 37.5f;
         private const float MaxManaRegenerationPercent = 100f, FloorManaRegenerationPercent = 25f;
 
         private static bool Applies(Stats stats) => stats != null && stats == GameData.PlayerStats
@@ -40,7 +40,7 @@ namespace AscendantRealms
     {
         internal const string Name = "Adventurer's Grit";
         internal const int FadeLevel = 20;
-        private const float MaxMeleeDamagePercent = 75f;
+        private const float MaxMeleeDamagePercent = 100f;
 
         private static bool Applies(Stats stats) => stats != null && stats == GameData.PlayerStats
             && !FusionGameplay.IsPaladin(stats) && FusionTestSession.IsActive(stats);

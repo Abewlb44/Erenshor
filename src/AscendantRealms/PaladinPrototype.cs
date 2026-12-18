@@ -659,6 +659,8 @@ namespace AscendantRealms
             foreach (string method in new[] { nameof(Character.DamageMe), nameof(Character.MagicDamageMe) })
                 harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), method),
                     prefix: PatchMethod(nameof(ScalePaladinNativeSkillDamage)), transpiler: PatchMethod(nameof(RoutePaladinDamage)));
+            foreach (string method in new[] { nameof(Character.DamageMe), nameof(Character.MagicDamageMe) })
+                harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), method), prefix: PatchMethod(nameof(BoostAuraDamage)));
             var skill = AccessTools.DeclaredMethod(typeof(UseSkill), nameof(UseSkill.DoSkill), new[] { typeof(Skill), typeof(Character) });
             harmony.Patch(skill, prefix: PatchMethod(nameof(BeforePaladinSkill)), postfix: PatchMethod(nameof(AfterPaladinSkill)),
                 finalizer: PatchMethod(nameof(FinishPaladinNativeSkill)));

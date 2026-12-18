@@ -72,7 +72,7 @@ namespace AscendantRealms
             ref float haste = ref NativeHaste(stats);
             float progress = RebirthBonuses.Progress(stats);
             haste = RebirthBonuses.Haste(haste + EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Quickstrike)
-                + HeroicCombatCaps.Haste(stats) + 2f * progress, progress);
+                + HeroicCombatCaps.Haste(stats) + 2f * progress + AuraStatFor(stats, AuraStat.AttackHaste), progress);
             return true;
         }
 
@@ -114,7 +114,7 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             if (__0 <= 0 || !__5 || game == null || !game.weaponHit || game.resolver != null || game.addedDamage ||
                 __3 != player?.Myself || __instance == null || Friendly(__instance, __3)) return;
-            __0 = Scale(__0, RebirthBonuses.WeaponCriticalDamageBonus(player));
+            __0 = Scale(__0, RebirthBonuses.WeaponCriticalDamageBonus(player) + AuraStatFor(player, AuraStat.CritDamage));
         }
 
         private static IEnumerable<CodeInstruction> ApplyProjectileSustain(IEnumerable<CodeInstruction> instructions)

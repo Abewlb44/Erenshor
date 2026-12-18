@@ -109,6 +109,7 @@ namespace AscendantRealms
             }
             if (art == BannerArt) center += caster.transform.forward * .9f;
             paladinAuras[art] = (Time.time + duration, rank, visual, field, center);
+            auraStatsDirty = true;
             string name = PaladinArtName(art);
             int members = 0;
             foreach (var ally in AuraGroup(caster, art))
@@ -126,14 +127,20 @@ namespace AscendantRealms
         // Runs every frame from UpdatePaladinCast.
         private void UpdatePaladinAuras(Stats player)
         {
-            if (paladinAuras.Count == 0) return;
+            if (paladinAuras.Count == 0)
+            {
+                if (auraStatsDirty) RefreshAuraStats(player.Myself);
+                return;
+            }
             foreach (var art in paladinAuras.Keys.ToArray())
             {
                 var aura = paladinAuras[art];
                 if (aura.Until > Time.time && player.Myself.Alive && OwnPaladinArt(art)) continue;
                 DestroyAuraVisuals(aura);
                 paladinAuras.Remove(art);
+                auraStatsDirty = true;
             }
+            if (auraStatsDirty || Time.time >= nextAuraStatRefresh) RefreshAuraStats(player.Myself);
             if (AuraActive(VigilAuraArt, out int tier) && Time.time >= nextVigilPulse) PulseVigil(player, tier);
         }
 
@@ -217,6 +224,7 @@ namespace AscendantRealms
         {
             foreach (var aura in paladinAuras.Values) DestroyAuraVisuals(aura);
             paladinAuras.Clear();
+            auraStatsDirty = true;
             auraHitReady.Clear();
             dawnMarkReady.Clear();
             auraTrainingReady.Clear();
@@ -227,7 +235,7 @@ namespace AscendantRealms
             int t = PaladinTier(rank);
             string range = art == BannerArt ? $"you and group members within {BannerRadius:0}m of the planted banner"
                 : $"you and group members within {AuraRange:0}m of you";
-            return AuraDescriptionCore(art, t, range) + "\nOnly one Paladin aura can be active; raising another replaces it." + AuraMasteryText(art);
+            return AuraDescriptionCore(art, t, range) + AuraStatText(art, t) + "\nOnly one Paladin aura can be active; raising another replaces it." + AuraMasteryText(art);
         }
 
         private string AuraDescriptionCore(PaladinArt art, int t, string range)
@@ -255,9 +263,9 @@ namespace AscendantRealms
 
         private static string[] AuraMilestones(PaladinArt art) => art switch
         {
-            DawnAuraArt => new[] { "Lasts longer and the Holy share rises by 1% per tier.", "Your hits mark enemies Sunlit, once per enemy every 6s.", "The group gains +6 Elemental resistance.", "The doubled bonus also applies on hallowed ground.", "Empowered hits restore 0.5% maximum mana." },
-            VigilAuraArt => new[] { "More armor, resistance and regeneration per tier.", "Each pulse restores 0.5% maximum mana.", "A 6% ward catches the most endangered member below 40% HP.", "Lasts 4s longer.", "The ward rises to 10% and triggers below 50% HP." },
-            _ => new[] { "More lifesteal per tier.", "Hits on stunned enemies build two orbs.", "The group gains +5 armor.", "Orbs build every 1.5s.", "Your Finisher combos count one orb higher." }
+            DawnAuraArt => new[] { "Lasts longer; the Holy share and damage bonus rise per tier.", "Your hits mark enemies Sunlit, once per enemy every 6s.", "The group gains +6 Elemental resistance.", "The doubled bonus also applies on hallowed ground.", "Empowered hits restore 0.5% maximum mana." },
+            VigilAuraArt => new[] { "More armor, resistance, regeneration, healing, haste and attack per tier.", "Each pulse restores 0.5% maximum mana.", "A 6% ward catches the most endangered member below 40% HP.", "Lasts 4s longer.", "The ward rises to 10% and triggers below 50% HP." },
+            _ => new[] { "More lifesteal, critical chance, critical damage and Resonance per tier.", "Hits on stunned enemies build two orbs.", "The group gains +5 armor.", "Orbs build every 1.5s.", "Your Finisher combos count one orb higher." }
         };
     }
 

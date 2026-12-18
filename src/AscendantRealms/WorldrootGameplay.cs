@@ -272,6 +272,8 @@ namespace AscendantRealms
                 ___CurrentPR, ___CurrentVR);
             FusionGameplay.ApplyRankResists(__instance, ref ___CurrentMR, ref ___CurrentER, ref ___CurrentPR);
             FusionGameplay.ApplyLunarMadnessStats(__instance, ref ___CurrentAC, ref ___AtkRollModifier);
+            ___AtkRollModifier += FusionGameplay.AuraStatPoints(__instance, FusionGameplay.AuraStat.AttackBonus);
+            ___CurrentRes += FusionGameplay.AuraStatPoints(__instance, FusionGameplay.AuraStat.Resonance);
             var atlas = AtlasFor(__instance);
             if (atlas == null) return;
             ___AtkRollModifier += SquiresDiscipline.AttackRoll(__instance);
@@ -390,7 +392,8 @@ namespace AscendantRealms
         internal static float SpellHealingPercent(Stats caster, int fusionBonus)
         {
             var atlas = AtlasFor(caster);
-            return fusionBonus + RebirthBonuses.HealingPercent(caster) + AtlasPassives.Diminish(AtlasStat.Healing,
+            return fusionBonus + RebirthBonuses.HealingPercent(caster) + FusionGameplay.AuraStatFor(caster, FusionGameplay.AuraStat.Healing)
+                + AtlasPassives.Diminish(AtlasStat.Healing,
                 (atlas?.RawPassive(AtlasStat.Healing) ?? 0)
                 + EquipmentEnchantments.RawBonus(caster, EquipmentEnchantments.Kind.Rejuvenating)
                 + RawSpellPower(caster, atlas) / 3f);
@@ -692,7 +695,8 @@ namespace AscendantRealms
 
         internal static float CastSpeedReduction(Stats stats) => (AtlasFor(stats)?.RawPassive(AtlasStat.CastSpeed) ?? 0)
                 + EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Swiftcast)
-                + 2f * RebirthBonuses.Progress(stats);
+                + 2f * RebirthBonuses.Progress(stats)
+                + FusionGameplay.AuraStatFor(stats, FusionGameplay.AuraStat.CastHaste);
 
         internal static int KeystoneMana(int cost, int rank, int level35RankTenCost, int level, Stats stats)
         {
@@ -787,7 +791,8 @@ namespace AscendantRealms
         }
 
         internal static float MeleeCriticalBonus(Stats stats) =>
-            EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Precise) + RebirthBonuses.CriticalChance(stats);
+            EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Precise) + RebirthBonuses.CriticalChance(stats)
+            + FusionGameplay.AuraStatFor(stats, FusionGameplay.AuraStat.CritChance);
 
         private static IEnumerable<CodeInstruction> PatchResolvedMana(IEnumerable<CodeInstruction> instructions) =>
             PatchManaReads(instructions, expectedReads: 5, useVessel: true);

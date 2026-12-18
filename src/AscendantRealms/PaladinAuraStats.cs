@@ -1,0 +1,107 @@
+using System.Linq;
+using UnityEngine;
+
+namespace AscendantRealms
+{
+    // Stat bonuses for everyone (you, group members and pets) standing inside a Paladin aura's area:
+    //   Aura of Dawn          -> more Holy, Fire (elemental) and Physical damage.
+    //   Silver Vigil          -> more healing, spell haste, attack haste and attack bonus.
+    //   Banner of Conviction  -> auto-attack critical chance, critical damage and Resonance.
+    // Each value rises with the aura's tier and is multiplied by its mastery (current level plus the permanent bank),
+    // like the aura's other effects.
+    internal sealed partial class FusionGameplay
+    {
+        internal enum AuraStat { Damage, Healing, CastHaste, AttackHaste, AttackBonus, CritChance, CritDamage, Resonance }
+
+        private static float AuraStatBase(AuraStat stat, int tier) => stat switch
+        {
+            AuraStat.Damage => 3f + tier,              // 4–8%
+            AuraStat.Healing => 4f + tier,             // 5–9%
+            AuraStat.CastHaste => 3f + tier,           // 4–8%
+            AuraStat.AttackHaste => 3f + tier,         // 4–8%
+            AuraStat.AttackBonus => 1f + tier,         // +2–6
+            AuraStat.CritChance => 1.5f + .5f * tier,  // 2–4%
+            AuraStat.CritDamage => 8f + 3f * tier,     // 11–23%
+            _ => .5f + .5f * tier                      // Resonance +1–3
+        };
+
+        private static PaladinArt AuraStatArt(AuraStat stat) => stat switch
+        {
+            AuraStat.Damage => DawnAuraArt,
+            AuraStat.Healing or AuraStat.CastHaste or AuraStat.AttackHaste or AuraStat.AttackBonus => VigilAuraArt,
+            _ => BannerArt
+        };
+
+        private float AuraStatValue(AuraStat stat, int tier) => AuraStatBase(stat, tier) * AuraScale(AuraStatArt(stat));
+
+        // The bonus a character gets right now: zero unless it is friendly to you and inside the matching aura.
+        internal static float AuraStatFor(Stats stats, AuraStat stat)
+        {
+            var game = active;
+            if (game == null || stats == null || game.paladinAuras.Count == 0) return 0f;
+            var art = AuraStatArt(stat);
+            if (!game.AuraActive(art, out int tier)) return 0f;
+            var caster = GameData.PlayerStats?.Myself;
+            var member = stats.Myself;
+            if (caster == null || member == null || !caster.Alive || !game.InAura(art, caster, member) || !Friendly(member, caster)) return 0f;
+            return game.AuraStatValue(stat, tier);
+        }
+
+        internal static int AuraStatPoints(Stats stats, AuraStat stat) => Mathf.RoundToInt(AuraStatFor(stats, stat));
+
+        private string AuraStatText(PaladinArt art, int tier)
+        {
+            string V(AuraStat stat, string format = "0.#") => AuraStatValue(stat, tier).ToString(format);
+            return art switch
+            {
+                DawnAuraArt => $"\nAllies inside deal +{V(AuraStat.Damage)}% Holy, Fire and Physical damage (Fire counts all elemental damage).",
+                VigilAuraArt => $"\nAllies inside gain +{V(AuraStat.Healing)}% healing, +{V(AuraStat.CastHaste)}% spell haste, "
+                    + $"+{V(AuraStat.AttackHaste)}% attack haste and +{V(AuraStat.AttackBonus, "0")} attack bonus.",
+                _ => $"\nAllies inside gain +{V(AuraStat.CritChance)}% auto-attack critical chance, +{V(AuraStat.CritDamage, "0")}% critical damage "
+                    + $"and +{V(AuraStat.Resonance, "0")} Resonance."
+            };
+        }
+
+        // Short line for the buff-bar hover.
+        private string AuraStatSummary(PaladinArt art, int tier)
+        {
+            string V(AuraStat stat, string format = "0.#") => AuraStatValue(stat, tier).ToString(format);
+            return art switch
+            {
+                DawnAuraArt => $"+{V(AuraStat.Damage)}% Holy/Fire/Physical damage",
+                VigilAuraArt => $"+{V(AuraStat.Healing)}% healing, +{V(AuraStat.CastHaste)}% spell haste, +{V(AuraStat.AttackHaste)}% attack haste, +{V(AuraStat.AttackBonus, "0")} attack",
+                _ => $"+{V(AuraStat.CritChance)}% crit chance, +{V(AuraStat.CritDamage, "0")}% crit damage, +{V(AuraStat.Resonance, "0")} Resonance"
+            };
+        }
+
+        // Aura of Dawn: scales every Holy (magic), Fire (elemental) and Physical hit dealt by a friendly attacker inside it.
+        private static void BoostAuraDamage(Character __instance, ref int __0, GameData.DamageType __2, Character __3)
+        {
+            var game = active;
+            if (game == null || __0 <= 0 || __3 == null || game.addedDamage || game.paladinAuras.Count == 0) return;
+            if (__2 != GameData.DamageType.Physical && __2 != GameData.DamageType.Magic && __2 != GameData.DamageType.Elemental) return;
+            var caster = GameData.PlayerStats?.Myself;
+            if (caster == null || Friendly(__instance, caster)) return;
+            float percent = AuraStatFor(__3.MyStats, AuraStat.Damage);
+            if (percent > 0f) __0 = Mathf.RoundToInt(__0 * (1f + percent / 100f));
+        }
+
+        // Stats that are read when stats are recalculated (attack bonus, Resonance, attack haste) need a refresh as
+        // allies walk in and out of the area and when an aura starts or ends.
+        private float nextAuraStatRefresh;
+        private bool auraStatsDirty;
+
+        private void RefreshAuraStats(Character caster)
+        {
+            nextAuraStatRefresh = Time.time + 1f;
+            auraStatsDirty = false;
+            if (caster == null) return;
+            foreach (var ally in Allies(caster).Append(caster).Distinct())
+            {
+                if (ally == null || ally.MyStats == null) continue;
+                recalculateStatusEffects?.Invoke(ally.MyStats);
+                ally.MyStats.CalcStats();
+            }
+        }
+    }
+}

@@ -146,7 +146,7 @@ namespace AscendantRealms
             var recipient = target != null && target != caster && Friendly(target, caster) && target.Alive ? target : caster;
             string name = PaladinArtName(art);
             // Group buffs share their combo with every group member in range.
-            var recipients = IsAuraArt(art) ? AuraGroup(caster).ToArray() : new[] { recipient };
+            var recipients = IsAuraArt(art) ? AuraGroup(caster, art).ToArray() : new[] { recipient };
             foreach (var step in sunSpec.Active(sun).Concat(moonSpec.Active(moon)).Where(step => OnCast(step.Effect)))
                 foreach (var member in recipients) ApplyComboToAlly(player, member, step, name, PaladinKey(art));
             KeystoneVisuals.CelestialCombo(caster.transform, sun, moon);
@@ -165,13 +165,13 @@ namespace AscendantRealms
             switch (step.Effect)
             {
                 case ComboEffect.Ward:
-                    Ward(ally, StrengthenBuff(Pct(stats.CurrentMaxHP, value)), ExtendBuff(8f), scaleBuff: false, spellName: name + " combo");
+                    Ward(ally, StrengthenBuff(Pct(stats.CurrentMaxHP, value)), ExtendBuff(8f), scaleBuff: false, defenseKey: masteryKey, spellName: name + " combo");
                     break;
                 case ComboEffect.Resist:
                     GrantRankResists(ally, value, value, value, 8f, name + " combo");
                     break;
                 case ComboEffect.Armor:
-                    FortifyRank(ally, 0, 8f, value, armorMasteryKey: masteryKey);
+                    FortifyRank(ally, 0, 8f, value, defenseKey: masteryKey, armorMasteryKey: masteryKey);
                     break;
                 case ComboEffect.Heal:
                     Heal(ally, Pct(stats.CurrentMaxHP, value));

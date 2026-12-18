@@ -195,7 +195,7 @@ namespace AscendantRealms
             spell.name = spell.SpellName = info.Name;
             spell.Type = IsPaladinAttack(art) ? Spell.SpellType.Damage : Spell.SpellType.Beneficial;
             spell.MyDamageType = PaladinElement(art);
-            spell.SpellIcon = (IsBladeArt(art) ? BladeArtIcon(art) : null) ?? PaladinKeystoneIcon(art);
+            spell.SpellIcon = VanillaPaladinIcon(art) ?? (IsBladeArt(art) ? BladeArtIcon(art) : null) ?? PaladinKeystoneIcon(art);
             spell.SpellIcon = spell.SpellIcon
                 ?? Resources.FindObjectsOfTypeAll<Spell>().FirstOrDefault(candidate => candidate.SpellName == info.Icon)?.SpellIcon
                 ?? KeystoneIcon(art == PaladinArt.Syzygy ? 8 : art == PaladinArt.Verdict ? 14 : 6, art == PaladinArt.Dawnseal ? 19 : 18);

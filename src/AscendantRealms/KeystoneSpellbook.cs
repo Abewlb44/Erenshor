@@ -157,7 +157,7 @@ namespace AscendantRealms
             spell.Id = KeystoneSpellId(branch, node);
             spell.name = spell.SpellName = GrandAtlas.Name(branch, node);
             spell.SpellDesc = "Grand Atlas keystone.";
-            spell.SpellIcon = MakeKeystoneIcon(branch, node);
+            spell.SpellIcon = VanillaDruidIcon(branch, node) ?? MakeKeystoneIcon(branch, node);
             spell.MyDamageType = KeystoneElement(branch, node);
             spell.Cooldown = AbilityRecharge(branch, node);
             keystoneSpells[branch, node - 18] = spell;

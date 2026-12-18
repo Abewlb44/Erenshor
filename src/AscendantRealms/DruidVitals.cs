@@ -290,7 +290,11 @@ namespace AscendantRealms
             foreach (var aura in paladinAuras)
                 if (aura.Value.Until > Time.time && OwnPaladinArt(aura.Key))
                     DrawStatusSprite(PaladinSpell(aura.Key).SpellIcon, aura.Value.Until, AuraDuration(aura.Key, PaladinTier(aura.Value.Rank)),
-                        $"{PaladinArtName(aura.Key)} · Group aura within {AuraRange:0}m");
+                        $"{PaladinArtName(aura.Key)} · Group aura within {AuraRadius(aura.Key):0}m"
+                        + (InAura(aura.Key, player.Myself, player.Myself) ? "" : " · You are outside its area"));
+            if (EclipseReady)
+                DrawStatusSprite(PaladinSpell(PaladinArt.Syzygy).SpellIcon, eclipseReadyUntil, EclipseHold,
+                    "Eclipse · Your next keystone is free and its combos count one orb higher");
             foreach (var effect in boons)
             {
                 if (effect.Value.End <= Time.time || (effect.Key.Target != player.Myself

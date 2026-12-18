@@ -16,10 +16,11 @@ namespace AscendantRealms
         private const PaladinArt DawnAuraArt = PaladinArt.SolarReserve;
         private const PaladinArt VigilAuraArt = PaladinArt.GraceUnderPressure;
         private const PaladinArt BannerArt = PaladinArt.MarchOfTheResolute;
-        private const float AuraRange = 25f;
+        // Aura of Dawn and Silver Vigil move with you; Banner of Conviction is planted where you cast it.
+        private const float AuraRange = 15f, BannerRadius = 12f;
 
-        private readonly Dictionary<PaladinArt, (float Until, int Rank, GameObject Visual)> paladinAuras =
-            new Dictionary<PaladinArt, (float, int, GameObject)>();
+        private readonly Dictionary<PaladinArt, (float Until, int Rank, GameObject Visual, GameObject Field, Vector3 Center)> paladinAuras =
+            new Dictionary<PaladinArt, (float, int, GameObject, GameObject, Vector3)>();
         private readonly Dictionary<Character, float> auraHitReady = new Dictionary<Character, float>();
         private readonly Dictionary<Character, float> dawnMarkReady = new Dictionary<Character, float>();
         private float nextVigilPulse, nextVigilWard, nextBannerOrb, auraCombatUntil;
@@ -68,8 +69,26 @@ namespace AscendantRealms
             return true;
         }
 
-        private static IEnumerable<Character> AuraGroup(Character caster) => Allies(caster).Distinct()
-            .Where(ally => ally != null && ally.Alive && ally.MyStats != null && Near(caster, ally, AuraRange));
+        internal static float AuraRadius(PaladinArt art) => art == BannerArt ? BannerRadius : AuraRange;
+
+        private Vector3 AuraCenter(PaladinArt art, Character caster) =>
+            art == BannerArt && paladinAuras.TryGetValue(art, out var aura) ? aura.Center : caster.transform.position;
+
+        private bool InAura(PaladinArt art, Character caster, Character ally)
+        {
+            if (ally == null || caster == null) return false;
+            float radius = AuraRadius(art);
+            return (ally.transform.position - AuraCenter(art, caster)).sqrMagnitude <= radius * radius;
+        }
+
+        private IEnumerable<Character> AuraGroup(Character caster, PaladinArt art) => Allies(caster).Distinct()
+            .Where(ally => ally != null && ally.Alive && ally.MyStats != null && InAura(art, caster, ally));
+
+        private static void DestroyAuraVisuals((float Until, int Rank, GameObject Visual, GameObject Field, Vector3 Center) aura)
+        {
+            if (aura.Visual) Object.Destroy(aura.Visual);
+            if (aura.Field) Object.Destroy(aura.Field);
+        }
 
         private void ReleaseAura(Stats player, PaladinArt art, int rank)
         {
@@ -77,18 +96,27 @@ namespace AscendantRealms
             int tier = PaladinTier(rank);
             float duration = AuraDuration(art, tier);
             // Only one Paladin aura at a time: raising one lowers any other.
-            foreach (var old in paladinAuras.Values) if (old.Visual) Object.Destroy(old.Visual);
+            foreach (var old in paladinAuras.Values) DestroyAuraVisuals(old);
             paladinAuras.Clear();
-            var visual = KeystoneVisuals.PaladinAuraRing(art, caster.transform, duration);
-            paladinAuras[art] = (Time.time + duration, rank, visual);
+            var center = caster.transform.position;
+            GameObject visual, field = null;
+            if (art == BannerArt)
+                visual = KeystoneVisuals.ConvictionBanner(center + caster.transform.forward * .9f, caster.transform.forward, BannerRadius, duration);
+            else
+            {
+                visual = KeystoneVisuals.PaladinAuraRing(art, caster.transform, duration);
+                field = KeystoneVisuals.AuraRadiusField(KeystoneVisuals.AuraFieldTint(art), AuraRange, duration, caster.transform, center);
+            }
+            if (art == BannerArt) center += caster.transform.forward * .9f;
+            paladinAuras[art] = (Time.time + duration, rank, visual, field, center);
             string name = PaladinArtName(art);
             int members = 0;
-            foreach (var ally in AuraGroup(caster))
+            foreach (var ally in AuraGroup(caster, art))
             {
                 members++;
                 KeystoneVisuals.AuraTouch(art, ally.transform);
                 if (art == DawnAuraArt && tier >= 3) GrantRankResists(ally, 0, 6, 0, duration, name);
-                if (art == BannerArt && tier >= 3) FortifyRank(ally, 0, duration, 5, armorMasteryKey: PaladinKey(art));
+                if (art == BannerArt && tier >= 3) FortifyRank(ally, 0, duration, 5, defenseKey: PaladinKey(art), armorMasteryKey: PaladinKey(art));
             }
             if (art == VigilAuraArt) { nextVigilPulse = 0f; PulseVigil(player, tier); }
             AddMasteryExperience(caster, PaladinKey(art));
@@ -103,7 +131,7 @@ namespace AscendantRealms
             {
                 var aura = paladinAuras[art];
                 if (aura.Until > Time.time && player.Myself.Alive && OwnPaladinArt(art)) continue;
-                if (aura.Visual) Object.Destroy(aura.Visual);
+                DestroyAuraVisuals(aura);
                 paladinAuras.Remove(art);
             }
             if (AuraActive(VigilAuraArt, out int tier) && Time.time >= nextVigilPulse) PulseVigil(player, tier);
@@ -114,12 +142,12 @@ namespace AscendantRealms
             nextVigilPulse = Time.time + 2f;
             var caster = player.Myself;
             string name = PaladinArtName(VigilAuraArt);
-            foreach (var ally in AuraGroup(caster))
+            foreach (var ally in AuraGroup(caster, VigilAuraArt))
             {
                 var stats = ally.MyStats;
                 int resist = AuraScaled(VigilAuraArt, VigilResist(tier));
                 // Armor uses the standard flat AC mastery of armor effects, not the aura percentage too.
-                FortifyRank(ally, 0, 2.6f, VigilArmor(tier), armorMasteryKey: PaladinKey(VigilAuraArt));
+                FortifyRank(ally, 0, 2.6f, VigilArmor(tier), defenseKey: PaladinKey(VigilAuraArt), armorMasteryKey: PaladinKey(VigilAuraArt));
                 GrantRankResists(ally, resist, resist, resist, 2.6f, name);
                 if (stats.CurrentHP < stats.CurrentMaxHP)
                 {
@@ -130,11 +158,11 @@ namespace AscendantRealms
             }
             if (tier < 3 || Time.time < nextVigilWard) return;
             int threshold = tier >= 5 ? 50 : 40;
-            var endangered = AuraGroup(caster).Where(ally => ally.MyStats.CurrentHP * 100L < (long)ally.MyStats.CurrentMaxHP * threshold)
+            var endangered = AuraGroup(caster, VigilAuraArt).Where(ally => ally.MyStats.CurrentHP * 100L < (long)ally.MyStats.CurrentMaxHP * threshold)
                 .OrderBy(ally => ally.MyStats.CurrentHP / (float)Mathf.Max(1, ally.MyStats.CurrentMaxHP)).FirstOrDefault();
             if (endangered == null) return;
             nextVigilWard = Time.time + 8f;
-            Ward(endangered, StrengthenBuff(Pct(endangered.MyStats.CurrentMaxHP, tier >= 5 ? 10 : 6)), ExtendBuff(6f), scaleBuff: false, spellName: name);
+            Ward(endangered, StrengthenBuff(Pct(endangered.MyStats.CurrentMaxHP, tier >= 5 ? 10 : 6)), ExtendBuff(6f), scaleBuff: false, defenseKey: PaladinKey(VigilAuraArt), spellName: name);
             KeystoneVisuals.AuraTouch(VigilAuraArt, endangered.transform);
         }
 
@@ -144,12 +172,12 @@ namespace AscendantRealms
             if (paladinAuras.Count == 0 || damage <= 0 || attacker == null || enemy == null || !enemy.Alive) return;
             var player = GameData.PlayerStats;
             var caster = player?.Myself;
-            if (caster == null || !caster.Alive || !Friendly(attacker, caster) || Friendly(enemy, caster) || !Near(caster, attacker, AuraRange)) return;
+            if (caster == null || !caster.Alive || !Friendly(attacker, caster) || Friendly(enemy, caster)) return;
             auraCombatUntil = Time.time + 6f;
             if (auraHitReady.TryGetValue(attacker, out float ready) && ready > Time.time) return;
             auraHitReady[attacker] = Time.time + .5f;
 
-            if (AuraActive(DawnAuraArt, out int dawnTier))
+            if (AuraActive(DawnAuraArt, out int dawnTier) && InAura(DawnAuraArt, caster, attacker))
             {
                 bool opened = IsStunned(enemy) || HasSunder(enemy)
                     || paladinMarks.TryGetValue(enemy, out var mark) && mark.Until > Time.time && !mark.Lunar
@@ -168,7 +196,7 @@ namespace AscendantRealms
                 if (dawnTier >= 5) RestoreMana(attacker.MyStats, Mathf.Max(1, Pct(attacker.MyStats.GetCurrentMaxMana(), 1) / 2));
             }
 
-            if (AuraActive(BannerArt, out int bannerTier))
+            if (AuraActive(BannerArt, out int bannerTier) && InAura(BannerArt, caster, attacker))
             {
                 TrainAura(BannerArt);
                 Heal(attacker, AuraScaled(BannerArt, damage * BannerLifesteal(bannerTier) / 100f), fromDamage: true, damageHealLabel: PaladinArtName(BannerArt));
@@ -187,7 +215,7 @@ namespace AscendantRealms
 
         private void ResetPaladinAuras()
         {
-            foreach (var aura in paladinAuras.Values) if (aura.Visual) Object.Destroy(aura.Visual);
+            foreach (var aura in paladinAuras.Values) DestroyAuraVisuals(aura);
             paladinAuras.Clear();
             auraHitReady.Clear();
             dawnMarkReady.Clear();
@@ -197,7 +225,8 @@ namespace AscendantRealms
         private string AuraDescription(PaladinArt art, int rank)
         {
             int t = PaladinTier(rank);
-            string range = $"you and group members within {AuraRange:0}m";
+            string range = art == BannerArt ? $"you and group members within {BannerRadius:0}m of the planted banner"
+                : $"you and group members within {AuraRange:0}m of you";
             return AuraDescriptionCore(art, t, range) + "\nOnly one Paladin aura can be active; raising another replaces it." + AuraMasteryText(art);
         }
 
@@ -216,7 +245,7 @@ namespace AscendantRealms
                     + (t >= 2 ? "\nEach pulse also restores 0.5% maximum mana." : "")
                     + (t >= 3 ? $"\nThe most endangered member below {(t >= 5 ? 50 : 40)}% HP gets a {(t >= 5 ? 10 : 6)}% maximum-HP ward, once every 8s." : "")
                     + (t >= 4 ? "\nLasts 4s longer." : ""),
-                _ => $"Plant a Banner of Conviction for {AuraDuration(art, t):0}s. Direct hits by {range} heal the attacker for {BannerLifesteal(t)}% of the damage "
+                _ => $"Plant a Banner of Conviction at your feet for {AuraDuration(art, t):0}s. Direct hits by {range} heal the attacker for {BannerLifesteal(t)}% of the damage "
                     + $"and build your orbs, alternating Sun and Moon, once every {BannerOrbInterval(t):0.#}s."
                     + (t >= 2 ? "\nA hit on a stunned enemy builds two orbs." : "")
                     + (t >= 3 ? "\nThe group gains +5 armor while it stands." : "")

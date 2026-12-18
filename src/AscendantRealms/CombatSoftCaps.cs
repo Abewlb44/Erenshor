@@ -161,11 +161,21 @@ namespace AscendantRealms
             if (___DispAC.text != value) ___DispAC.SetText(value);
         }
 
-        private static void RefreshVisibleArmorCap(Stats ___PlayerStats, TextMeshProUGUI ___DispAC, TextMeshProUGUI ___DispMR,
+        // The game only redraws the sheet when the inventory opens or a vanilla status effect changes, so buffs this mod
+        // applies (auras, keystone buffs) left attack bonus, haste, Resonance and attributes frozen while it was open.
+        private static float nextSheetRedraw;
+
+        private static void RefreshVisibleArmorCap(CalcStats __instance, Stats ___PlayerStats, TextMeshProUGUI ___DispAC, TextMeshProUGUI ___DispMR,
             TextMeshProUGUI ___DispER, TextMeshProUGUI ___DispPR, TextMeshProUGUI ___DispVR)
         {
-            if (___DispAC != null && ___DispAC.isActiveAndEnabled)
-                UpdateArmorCapDisplay(___PlayerStats, ___DispAC, ___DispMR, ___DispER, ___DispPR, ___DispVR);
+            if (___DispAC == null || !___DispAC.isActiveAndEnabled) return;
+            if (Time.unscaledTime >= nextSheetRedraw)
+            {
+                nextSheetRedraw = Time.unscaledTime + .5f;
+                __instance.UpdateDisplayStats(); // its postfix redraws AC and resists too
+                return;
+            }
+            UpdateArmorCapDisplay(___PlayerStats, ___DispAC, ___DispMR, ___DispER, ___DispPR, ___DispVR);
         }
 
         // "95 (63%)": the resistance value, then the damage it blocks against your target (or a same-level mob).

@@ -93,6 +93,7 @@ namespace AscendantRealms
                 gameplay.InstallKeystoneHooks();
                 gameplay.InstallPaladinHooks();
                 gameplay.InstallSkillMasteryTooltips();
+                ClassMasters.Install();
                 gameplay.InstallDreamPrisonHooks();
                 gameplay.InstallEscapeHooks();
                 gameplay.InstallRebirthRolls();

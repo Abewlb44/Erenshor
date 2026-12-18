@@ -12,7 +12,7 @@ namespace AscendantRealms
         private readonly Dictionary<Character, (StatusEffect Effect, float Ends)> blightDebuffs
             = new Dictionary<Character, (StatusEffect, float)>();
 
-        private enum EnemyDebuff { Chill, Freeze, Ignition, Venom, Bleed, SerpentVenom, Root, Stun, ArmorCrack, Scorch, Slow, Airborne, BramblePoison, FlameCrown, ThunderMark, DreamPrison, DreamPrisonSlow, PaladinMoonlit, PaladinSunlit, PaladinSunder, SpreadingPoison, DreamBond, ConvergenceBind, StarlightPin, BrambleResistance, TangleResistance, ToxicityResistance, MeltingBonesResistance, JudgmentOfDawn, JudgmentOfTheChalice, MercyJudgment, JudgmentOfTheWellspring }
+        private enum EnemyDebuff { Chill, Freeze, Ignition, Venom, Bleed, SerpentVenom, Root, Stun, ArmorCrack, Scorch, Slow, Airborne, BramblePoison, FlameCrown, ThunderMark, DreamPrison, DreamPrisonSlow, PaladinMoonlit, PaladinSunlit, PaladinSunder, SpreadingPoison, DreamBond, ConvergenceBind, StarlightPin, BrambleResistance, TangleResistance, ToxicityResistance, MeltingBonesResistance, JudgmentOfDawn, JudgmentOfTheChalice, MercyJudgment, JudgmentOfTheWellspring, LunarMadness }
         private readonly Dictionary<(Character Target, EnemyDebuff Kind), (StatusEffect Effect, float Ends)> enemyDebuffs
             = new Dictionary<(Character, EnemyDebuff), (StatusEffect, float)>();
         private readonly Dictionary<EnemyDebuff, Spell> enemyDebuffSpells = new Dictionary<EnemyDebuff, Spell>();
@@ -96,6 +96,7 @@ namespace AscendantRealms
                     EnemyDebuff.JudgmentOfTheWellspring => ("Judgment of the Wellspring", 6, 18),
                     EnemyDebuff.JudgmentOfTheChalice => ("Judgment of the Chalice", 6, 18),
                     EnemyDebuff.MercyJudgment => ("Judgment of Mercy", 6, 18),
+                    EnemyDebuff.LunarMadness => ("Lunar Madness · Armor and attack reduced", 8, 19),
                     _ => ("Scorched", 5, 19)
                 };
                 var iconSource = (kind switch
@@ -105,6 +106,7 @@ namespace AscendantRealms
                         EnemyDebuff.JudgmentOfTheWellspring => PaladinSpell(PaladinArt.SealOfTheWellspring),
                         EnemyDebuff.JudgmentOfTheChalice => PaladinSpell(PaladinArt.HallowedChalice),
                         EnemyDebuff.MercyJudgment => PaladinSpell(PaladinArt.MeasuredMercy),
+                        EnemyDebuff.LunarMadness => GameData.SpellDatabase?.GetSpellByID(LunarMadnessId),
                         _ => null
                     })
                     ?? KeystoneSpell(branch, node);
@@ -130,6 +132,7 @@ namespace AscendantRealms
                     EnemyDebuff.JudgmentOfTheWellspring => "Your landed melee strikes restore mana while this mark has uses remaining.",
                     EnemyDebuff.JudgmentOfTheChalice => "Direct hits from injured allies heal them while this mark has uses remaining.",
                     EnemyDebuff.MercyJudgment => "Injured allies recover health on direct hits while this mark has uses remaining.",
+                    EnemyDebuff.LunarMadness => "Armor and attack roll reduced. Stronger with the caster's Lunar Madness mastery.",
                     _ => name
                 };
                 spell.SpellIcon = iconSource.SpellIcon;

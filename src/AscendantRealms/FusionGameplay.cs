@@ -597,6 +597,7 @@ namespace AscendantRealms
 #endif
             if (__state.LunarCast) game.RefundLunar(__state);
             if (!__state.IsPlayerCast) return null;
+            game.ApplyLunarMadness(__state);
             if (IsDefensiveSpell(__state.Spell) && Friendly(__state.Target.Myself, __state.Caster))
                 game.GrantDefensiveMasteryWard(__state.Target.Myself, MasteryKey(__state.Spell), __state.RefreshedDuration());
             if (__state.EquipmentSource is { } equipment)

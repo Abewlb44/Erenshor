@@ -256,6 +256,9 @@ namespace AscendantRealms
             return nextVanillaExperience;
         }
 
+        // Flat base mana every class gets from level 1, before percentage mana bonuses.
+        internal const int StartingManaBonus = 150;
+
         private static int Scale(int amount, int percent) => ScalePercent(amount, percent);
 
         private static int ScalePercent(int amount, float percent) => percent == 0 ? amount :
@@ -268,9 +271,11 @@ namespace AscendantRealms
             FusionGameplay.ApplySummonRankStats(__instance, ref ___CurrentAC, ___CurrentMaxMana, ref ___CurrentMR, ref ___CurrentER,
                 ___CurrentPR, ___CurrentVR);
             FusionGameplay.ApplyRankResists(__instance, ref ___CurrentMR, ref ___CurrentER, ref ___CurrentPR);
+            FusionGameplay.ApplyLunarMadnessStats(__instance, ref ___CurrentAC, ref ___AtkRollModifier);
             var atlas = AtlasFor(__instance);
             if (atlas == null) return;
             ___AtkRollModifier += SquiresDiscipline.AttackRoll(__instance);
+            ___CurrentMaxMana += StartingManaBonus;
             __instance.CurrentMaxHP = ScalePercent(__instance.CurrentMaxHP,
                 CombinedBonus(__instance, AtlasStat.Health, EquipmentEnchantments.Kind.Fortified))
                 + Mathf.RoundToInt(EquipmentEnchantments.Bonus(__instance, EquipmentEnchantments.Kind.Vitality));

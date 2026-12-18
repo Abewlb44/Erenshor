@@ -19,6 +19,7 @@ namespace AscendantRealms
             if (game?.GetLedger(player) == null || game.currentMastery == null)
                 return Array.Empty<(Spell, string, int, long)>();
             return WithKeystones(player.Myself.MySpells).Concat(EquippedProcMasterySpells(player))
+                .Concat(game.RebirthableSkillEntries(player))
                 .Where(spell => spell != null && !spell.WornEffect && MasteryKey(spell) != null)
                 .GroupBy(MasteryKey, StringComparer.Ordinal).Select(group => (Spell: group.First(), Key: group.Key,
                     Level: game.MasteryLevel(group.Key), Rebirths: game.currentMastery.SkillRebirths(group.Key)))
@@ -31,6 +32,12 @@ namespace AscendantRealms
             var game = active;
             if (game?.GetLedger(player) == null || game.currentMastery == null) yield break;
             string key = MasteryKey(spell);
+            if (IsPaladinSkillKey(key))
+            {
+                float run = game.currentMastery.RunPower(key) * (SpellMasteryBook.RebirthRetention / 100f);
+                if (run > 0) yield return $"+{MasteryBonus(run, false, false):0.###} direct damage";
+                yield break;
+            }
             bool keystone = Decode(spell.Id, KeystonePrefix, out int branch, out int node);
             bool summon = IsMasterySummon(spell, keystone, branch, node);
             bool utility = keystone ? IsUtilityKeystone(branch, node) : IsUtilitySpell(spell);
@@ -65,6 +72,30 @@ namespace AscendantRealms
             int armor = game.currentMastery.ArmorRunBonus(key);
             if (armor > 0 && HasFlatArmorEffect(spell, keystone, branch, node))
                 yield return $"+{armor * retention:0.##} AC per flat armor effect";
+        }
+
+        // Native combat skills that can be rebirthed like spells. They show up in the Skill Rebirth list as stand-in spells
+        // whose Id is the skill's mastery key, so the rest of the rebirth flow treats them the same way.
+        private static readonly HashSet<string> RebirthableSkillNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Kick" };
+        private readonly Dictionary<string, Spell> skillRebirthEntries = new Dictionary<string, Spell>(StringComparer.Ordinal);
+
+        private IEnumerable<Spell> RebirthableSkillEntries(Stats player)
+        {
+            foreach (var skill in KnownPaladinSkills(player))
+            {
+                if (!RebirthableSkillNames.Contains(skill.SkillName)) continue;
+                string key = PaladinNativeSkillKey(skill);
+                if (!skillRebirthEntries.TryGetValue(key, out var entry) || entry == null)
+                {
+                    entry = ScriptableObject.CreateInstance<Spell>();
+                    entry.hideFlags = HideFlags.HideAndDontSave;
+                    entry.Id = key;
+                    entry.name = entry.SpellName = skill.SkillName;
+                    entry.SpellIcon = skill.SkillIcon;
+                    skillRebirthEntries[key] = entry;
+                }
+                yield return entry;
+            }
         }
 
         internal static int RebirthScrollCount(Inventory inventory) =>

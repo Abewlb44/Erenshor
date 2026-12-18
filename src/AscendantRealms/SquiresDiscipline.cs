@@ -2,33 +2,35 @@ using UnityEngine;
 
 namespace AscendantRealms
 {
-    // Early-level Paladin support: full strength at level 1, fading linearly to nothing at level 25.
+    // Paladin support: strongest at level 1, fading linearly until level 25, then holding at a permanent floor.
     internal static class SquiresDiscipline
     {
         internal const string Name = "Squire's Discipline";
         internal const int FadeLevel = 25;
-        private const int MaxAttackRoll = 10;
-        private const float MaxMeleeDamagePercent = 50f;
-        private const float MaxManaRegenerationPercent = 100f;
+        private const float MaxAttackRoll = 10f, FloorAttackRoll = 8f;
+        private const float MaxMeleeDamagePercent = 50f, FloorMeleeDamagePercent = 37.5f;
+        private const float MaxManaRegenerationPercent = 100f, FloorManaRegenerationPercent = 25f;
 
-        internal static float Strength(Stats stats)
-        {
-            if (stats == null || stats != GameData.PlayerStats || !FusionGameplay.IsPaladin(stats)
-                || !FusionTestSession.IsActive(stats)) return 0f;
-            return Mathf.Clamp01((FadeLevel - stats.Level) / (float)(FadeLevel - 1));
-        }
+        private static bool Applies(Stats stats) => stats != null && stats == GameData.PlayerStats
+            && FusionGameplay.IsPaladin(stats) && FusionTestSession.IsActive(stats);
 
-        internal static int AttackRoll(Stats stats) => Mathf.RoundToInt(MaxAttackRoll * Strength(stats));
-        internal static float MeleeDamagePercent(Stats stats) => MaxMeleeDamagePercent * Strength(stats);
-        internal static float ManaRegenerationPercent(Stats stats) => MaxManaRegenerationPercent * Strength(stats);
+        // 1 at level 1, 0 from level 25 on.
+        private static float Fade(Stats stats) => Mathf.Clamp01((FadeLevel - stats.Level) / (float)(FadeLevel - 1));
+
+        private static float Value(Stats stats, float max, float floor) =>
+            !Applies(stats) ? 0f : Mathf.Max(floor, max * Fade(stats));
+
+        internal static int AttackRoll(Stats stats) => Mathf.RoundToInt(Value(stats, MaxAttackRoll, FloorAttackRoll));
+        internal static float MeleeDamagePercent(Stats stats) => Value(stats, MaxMeleeDamagePercent, FloorMeleeDamagePercent);
+        internal static float ManaRegenerationPercent(Stats stats) => Value(stats, MaxManaRegenerationPercent, FloorManaRegenerationPercent);
 
         internal static string[] Describe(Stats stats)
         {
-            if (Strength(stats) <= 0f) return null;
+            if (!Applies(stats)) return null;
             return new[]
             {
                 $"+{AttackRoll(stats)} attack roll · +{MeleeDamagePercent(stats):0.#}% auto-attack damage · +{ManaRegenerationPercent(stats):0.#}% mana regeneration",
-                $"Fades with each level and ends at level {FadeLevel}."
+                $"Stronger at low levels. From level {FadeLevel}: +{FloorAttackRoll:0} attack roll, +{FloorMeleeDamagePercent:0.#}% auto-attack damage, +{FloorManaRegenerationPercent:0}% mana regeneration."
             };
         }
     }

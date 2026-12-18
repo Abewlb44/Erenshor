@@ -78,6 +78,7 @@ namespace AscendantRealms
 
         private static string MasteryKey(Spell spell)
         {
+            if (IsPaladinSkillKey(spell?.Id)) return spell.Id;
             return DungeonWornEffects.MasteryKey(spell) ?? DungeonLoot.ProcMasteryKey(spell)
                 ?? (spell != null && Decode(spell.Id, KeystonePrefix, out int branch, out int node)
                 ? AbilityKey(branch, node) : DecodePaladin(spell?.Id, PaladinSpellPrefix, out var art) ? PaladinKey(art) : SpellKey(spell));
@@ -514,6 +515,9 @@ namespace AscendantRealms
             if (spell == null || game?.GetLedger(player) == null || game.currentMastery == null)
                 return (Array.Empty<string>(), Array.Empty<string>());
             string key = MasteryKey(spell);
+            if (IsPaladinSkillKey(key))
+                return (new[] { $"+{MasteryBonus(game.currentMastery.RunPower(key), false, false):0.###} direct damage" },
+                    new[] { $"+{MasteryBonus(game.currentMastery.BankedPower(key), false, false):0.###} direct damage" });
             bool keystone = Decode(spell.Id, KeystonePrefix, out int branch, out int node);
             bool summon = IsMasterySummon(spell, keystone, branch, node);
             bool utility = keystone ? IsUtilityKeystone(branch, node) : IsUtilitySpell(spell);

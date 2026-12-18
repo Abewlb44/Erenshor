@@ -113,6 +113,10 @@ namespace AscendantRealms
             }
         }
 
+        // One aura stat at the item's current mastery plus Atlas Aura Potency.
+        internal static int LevelledAuraAmount(Spell aura, int amount, Stats player) => amount <= 0 ? amount
+            : BoostAuraStat(FusionGameplay.AuraMasteryStat(aura, amount, player), Bonus(player, AtlasStat.AuraPotency));
+
         internal static int BoostAuraStat(int amount, int potency) => amount <= 0 || potency <= 0 ? amount
             : amount + Math.Max(1, (int)Math.Round(amount * potency / 100.0, MidpointRounding.AwayFromZero));
 

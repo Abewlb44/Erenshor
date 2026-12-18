@@ -46,7 +46,8 @@ namespace AscendantRealms
             harmony.Patch(AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CompareItems"),
                 postfix: PatchMethod(nameof(ArrangeComparisonPanels)));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "LoadSpellDetails", new[] { typeof(Spell), typeof(bool) }),
-                postfix: PatchMethod(nameof(ShowItemProcDetails)));
+                prefix: PatchMethod(nameof(NoteDetailedAura)), postfix: PatchMethod(nameof(ShowItemProcDetails)),
+                transpiler: PatchMethod(nameof(PatchAuraDetailStats)));
         }
 
         private static void PrepareItemDescription(ItemInfoWindow __instance, GameObject ___ParentWindow, out bool __state)

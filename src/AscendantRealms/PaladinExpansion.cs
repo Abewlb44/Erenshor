@@ -287,6 +287,7 @@ namespace AscendantRealms
             string key = PaladinKey(art), name = PaladinArtName(art);
             var resonance = BeginKeystoneResonance(player, key, name);
             KeystoneVisuals.PaladinField(art, center, radius, 1.2f * pulses);
+            RegisterConsecration(center, radius, .5f + 1.2f * pulses);
             bool spentSunder = false;
             for (int pulse = 0; pulse < pulses; pulse++)
                 Schedule(player, .15f + pulse * 1.2f, () =>

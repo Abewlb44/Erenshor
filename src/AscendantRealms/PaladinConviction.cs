@@ -34,12 +34,9 @@ namespace AscendantRealms
             bool sameOwner = CurrentConvictionOwner(owner);
             if (sameOwner && conviction.NextGain > Time.time) return;
             var (sun, moon) = sameOwner && conviction.Expires > Time.time ? (conviction.Sun, conviction.Moon) : (0, 0);
-            if (sun + moon < MaxConviction)
-            {
-                gained = Math.Min(gained, MaxConviction - sun - moon);
-                if (aspect == CelestialMark.Moon) moon += gained;
-                else sun += gained;
-            }
+            // Sun and Moon orbs each cap at MaxConviction, so a full pool is 5 Sun and 5 Moon.
+            if (aspect == CelestialMark.Moon) moon = Math.Min(MaxConviction, moon + gained);
+            else sun = Math.Min(MaxConviction, sun + gained);
             conviction = (owner, SceneManager.GetActiveScene().handle, sun, moon,
                 Time.time + ConvictionLifetime, Time.time + ConvictionGainInterval);
         }
@@ -50,7 +47,7 @@ namespace AscendantRealms
             int spent = conviction.Sun + conviction.Moon;
             conviction.Sun = conviction.Moon = 0;
             if (spent > 0) ReportSpellResult(PaladinArtName(art), $"spends {spent} Conviction.");
-            return spent;
+            return Math.Min(spent, MaxConviction);
         }
 
         private static CelestialMark NativePaladinAspect(string name) => name switch
@@ -101,6 +98,7 @@ namespace AscendantRealms
             if (healing)
             {
                 nextSupportTier = Time.time + SupportTierCooldown;
+                ObserveNativeGuardian(effect.Spell);
                 if (rank < 4) return true;
                 int amount = Pct(effect.Amount, rank >= 10 ? 22 : rank >= 8 ? 18 : 12);
                 float duration = rank >= 6 ? 7f : 5f;

@@ -286,7 +286,12 @@ namespace AscendantRealms
                         TriggerHallowedEdge(caster, enemy, landed);
                         if (!PaladinTargetSurvives(enemy)) continue;
                         if (enemy.BossXp < 1f)
+                        {
                             BladeKnockback.Push(enemy, enemy.transform.position - caster.transform.position, TidePush(tier), delay);
+                            var pushed = enemy;
+                            int struck = landed;
+                            Schedule(player, delay + .3f, () => CheckPushedIntoConsecration(player, pushed, struck, tier));
+                        }
                         if (final && tier >= 1) ArmorCrack(enemy, 6, 6f);
                         if (final && tier >= 3 && enemy.BossXp < 1f) Stun(caster, enemy, .8f);
                     }

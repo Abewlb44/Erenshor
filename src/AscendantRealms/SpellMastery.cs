@@ -604,6 +604,7 @@ namespace AscendantRealms
             var (level, progress, next) = game.currentMastery?.Progress(key) ?? SpellMasteryBook.ProgressAt(0);
             yield return next > 0 ? $"Spell Lv {level}/50 · {progress:N0}/{next:N0} XP" : $"Spell Lv {level}/50";
             if (LunarMadnessMasteryLine(spell, level) is string lunar) yield return lunar;
+            if (IsNativePaladinSpell(spell) && game.NativeSpellRotationLine(spell) is string role) yield return role;
             if (WorldrootGameplay.IsDruid(player) && !spell.WornEffect && NativeDruidResource(spell) is { } resource)
                 yield return game.ResourceUnlocked(resource)
                     ? $"Builds {ResourceName(resource)} on a successful cast · {NativeGeneratorInterval:0}s shared per resource"

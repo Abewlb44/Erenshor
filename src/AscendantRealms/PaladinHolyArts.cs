@@ -98,6 +98,7 @@ namespace AscendantRealms
                 float radius = SunspireRadius(rank);
                 bool interrupted = false;
                 KeystoneVisuals.SunspireGround(center, radius, SunspirePulses(rank));
+                RegisterConsecration(center, radius, 1f + 1.5f * SunspirePulses(rank));
                 for (int pulse = 0; pulse < SunspirePulses(rank); pulse++)
                 {
                     bool first = pulse == 0;

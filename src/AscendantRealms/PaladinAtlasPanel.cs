@@ -31,7 +31,7 @@ public partial class AscendantRealmsPlugin
             showPaladinSkills = true;
         }
         var (sun, moon) = fusion.ConvictionOrbs;
-        Text(new Rect(665, 67, 143, 24), $"Sun {sun} · Moon {moon} · {sun + moon}/{FusionGameplay.MaxConviction}",
+        Text(new Rect(665, 67, 143, 24), $"Sun {sun}/{FusionGameplay.MaxConviction} · Moon {moon}/{FusionGameplay.MaxConviction}",
             detail, AtlasBoardSkin.Gold);
         Text(new Rect(809, 66, 372, 25), worldroot.StorageStatus ?? status, centered, AtlasBoardSkin.Gold);
         if (showSpellCatalog) { DrawSpellCatalog(); return; }

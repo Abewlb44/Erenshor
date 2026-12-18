@@ -191,7 +191,8 @@ namespace AscendantRealms
         }
 
         private string PaladinSkillMasteryText(Skill skill) =>
-            AtlasTextSection.Rich(PaladinNativeSkillSections(skill).Where(section => section.Title != "Effects"));
+            AtlasTextSection.Rich(PaladinNativeSkillSections(skill).Where(section => section.Title != "Effects"))
+            + "\n\n" + NativeSkillRotationLine(skill);
 
         // Hotbar hover on a combat skill: the game shows only the skill's description, so add its mastery and tiers.
         private static void ShowPaladinSkillHover(Skill skill)

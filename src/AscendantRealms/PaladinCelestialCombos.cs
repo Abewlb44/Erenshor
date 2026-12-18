@@ -44,6 +44,8 @@ namespace AscendantRealms
         private sealed class ComboCast
         {
             internal Art Art;
+            internal string Name;
+            internal ComboSpec SunSpec, MoonSpec;
             internal int Sun, Moon;
             internal float Expires;
             internal bool Splashed, Stunned;
@@ -113,24 +115,35 @@ namespace AscendantRealms
             effect is ComboEffect.Ward or ComboEffect.Resist or ComboEffect.Armor or ComboEffect.Heal or ComboEffect.Mana;
 
         // Called as a keystone is released, after its mana is paid and before its effect runs.
-        private void BeginCelestialCombo(Stats player, Character target, Art art)
+        private void BeginCelestialCombo(Stats player, Character target, Art art, bool eclipse = false)
         {
             if ((int)art >= CelestialCombos.Length) return;
             var (sun, moon) = ConvictionOrbs;
-            if (sun + moon <= 0) return;
-            // Combos spend the orbs that power them. Conviction spenders empty the pool themselves for their own bonus.
-            if (!ConvictionSpenders.Contains(art)) conviction.Sun = conviction.Moon = 0;
-            var cast = new ComboCast { Art = art, Sun = sun, Moon = moon, Expires = Time.time + ComboWindow };
+            if (sun + moon <= 0 && !eclipse) return;
+            // Finishers use the orbs: they spend every Sun and Moon orb and fire both combos. Builders, Openers and Guardians
+            // make orbs instead; their combos fire at the strength of the orbs you hold and leave them for your Finisher.
+            // Keystones that spend Conviction for their own bonus empty the pool themselves.
+            bool finisher = KeystoneJobs[(int)art].Role == PaladinRole.Finisher;
+            if (finisher && !ConvictionSpenders.Contains(art)) conviction.Sun = conviction.Moon = 0;
+            // Eclipse: each firing combo counts one orb higher; with no orbs it fires a one-orb combo of the keystone's aspect.
+            if (eclipse)
+            {
+                if (sun > 0) sun++;
+                if (moon > 0) moon++;
+                if (sun + moon == 0) { if (KeystoneJobs[(int)art].Aspect == CelestialMark.Moon) moon = 1; else sun = 1; }
+            }
+            var (sunSpec, moonSpec) = CelestialCombos[(int)art];
+            var cast = new ComboCast { Art = art, Name = PaladinArtName(art), SunSpec = sunSpec, MoonSpec = moonSpec,
+                Sun = sun, Moon = moon, Expires = Time.time + ComboWindow };
             comboCasts[art] = cast;
 
             var caster = player.Myself;
             var recipient = target != null && target != caster && Friendly(target, caster) && target.Alive ? target : caster;
             string name = PaladinArtName(art);
-            var (sunSpec, moonSpec) = CelestialCombos[(int)art];
             foreach (var step in sunSpec.Active(sun).Concat(moonSpec.Active(moon)).Where(step => OnCast(step.Effect)))
                 ApplyComboToAlly(player, recipient, step, name);
             KeystoneVisuals.CelestialCombo(caster.transform, sun, moon);
-            ReportSpellResult(name, ComboReport(sun, moon));
+            ReportSpellResult(name, ComboReport(sun, moon) + (finisher || ConvictionSpenders.Contains(art) ? "" : " Your orbs are kept for a Finisher."));
         }
 
         private static string ComboReport(int sun, int moon) =>
@@ -170,7 +183,13 @@ namespace AscendantRealms
             if (cast.Expires <= Time.time) { comboCasts.Remove(art); return; }
             var player = GameData.PlayerStats;
             if (player == null || !player.Myself.Alive) return;
-            var (sunSpec, moonSpec) = CelestialCombos[(int)art];
+            ApplyComboHits(player, enemy, dealt, cast);
+        }
+
+        private void ApplyComboHits(Stats player, Character enemy, int dealt, ComboCast cast)
+        {
+            var sunSpec = cast.SunSpec;
+            var moonSpec = cast.MoonSpec;
             bool first = cast.Touched.Add(enemy);
             applyingCombo = true;
             try
@@ -184,7 +203,7 @@ namespace AscendantRealms
         private void ApplyComboHit(Stats player, Character enemy, int dealt, ComboStep step, ComboCast cast, bool first, bool lunar)
         {
             var caster = player.Myself;
-            string name = PaladinArtName(cast.Art) + (lunar ? " · Moon combo" : " · Sun combo");
+            string name = cast.Name + (lunar ? " · Moon combo" : " · Sun combo");
             int value = Mathf.RoundToInt(step.Value);
             bool alive = PaladinTargetSurvives(enemy);
             switch (step.Effect)
@@ -279,7 +298,9 @@ namespace AscendantRealms
             var (sunSpec, moonSpec) = CelestialCombos[(int)art];
             return $"\n\n☀ Sun combo{(sun > 0 ? $" (you hold {sun})" : "")}: {ComboSpecText(sunSpec)}."
                 + $"\n☾ Moon combo{(moon > 0 ? $" (you hold {moon})" : "")}: {ComboSpecText(moonSpec)}."
-                + "\nCasting spends your orbs to fire the matching combos.";
+                + (KeystoneJobs[(int)art].Role == PaladinRole.Finisher
+                    ? "\nAs a Finisher, casting spends all your Sun and Moon orbs and fires both combos."
+                    : "\nCombos fire at the strength of the orbs you hold; this keystone makes orbs rather than spending them.");
         }
     }
 

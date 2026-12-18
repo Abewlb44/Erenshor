@@ -339,7 +339,7 @@ namespace AscendantRealms
             if (!PaladinTarget(player, art, choice, out var target))
             { Status = "Select an eligible target in range and line of sight."; return false; }
             int rank = PaladinRank(art);
-            int mana = PaladinMana(art, rank, player);
+            int mana = KeystoneManaNow(art, rank, player);
             if (player.CurrentMana < mana) { Status = $"Requires {mana} mana."; return false; }
             Vector3? ground = art == PaladinArt.Consecration ? ConsecrationPoint(player, choice) : null;
             float seconds = PaladinCastTime(art, player);
@@ -386,7 +386,7 @@ namespace AscendantRealms
             }
             if (Time.time < cast.End) return;
             ClearPaladinCast();
-            int mana = PaladinMana(cast.Art, cast.Rank, player);
+            int mana = KeystoneManaNow(cast.Art, cast.Rank, player);
             if (!PaladinTarget(player, cast.Art, cast.Target, out var target) || player.CurrentMana < mana)
             { ShowCastFailure("The target or casting cost is no longer valid."); return; }
             ReleasePaladinArt(player, target, cast.Art, cast.Rank, mana, cast.Ground);
@@ -459,7 +459,10 @@ namespace AscendantRealms
             nextAbility = Time.time + WorldrootGameplay.KeystoneSharedRecovery(player, 0);
             abilityCooldown[PaladinKey(art)] = Time.time + PaladinRecharge(art, player);
             ReportSpellCast(info.Name);
-            BeginCelestialCombo(player, target, art);
+            bool eclipse = ConsumeEclipse();
+            BeginRotationCast(player, art, rank);
+            BeginCelestialCombo(player, target, art, eclipse);
+            RegisterAspect(KeystoneJobs[(int)art].Aspect, info.Name);
             KeystoneVisuals.PaladinRelease(art, caster.transform, (target ?? caster).transform, ground);
             if (IsPaladinSeal(art))
             {
@@ -566,6 +569,7 @@ namespace AscendantRealms
                 || (frame.Target.Myself != target && !IsNativeAreaDamage(frame.Spell)) || periodicHitDepth != 0 || addedDamage) return;
             string name = frame.Spell.SpellName;
             if (damage <= 0 || !IsCombatNpc(target)) return;
+            ObserveNativeRotationHit(frame, target, damage);
             bool moonBolt = name == "Moon Bolt" || name == "Moon Bolt II";
             if (moonBolt && PaladinStarReady(PaladinArt.Syzygy))
             {
@@ -631,6 +635,7 @@ namespace AscendantRealms
             int beforeHealth = __state.BeforeHealth;
             if (!__result || beforeHealth <= 0 || game == null || __1 == null || __1.MyStats.CurrentHP >= beforeHealth) return;
             game.ObservePaladinStarterSkill(__0, __1, beforeHealth - Math.Max(0, __1.MyStats.CurrentHP));
+            game.ObserveNativeSkillRotation(__0, __1, beforeHealth - Math.Max(0, __1.MyStats.CurrentHP));
             game.TriggerPaladinSeal(GameData.PlayerStats.Myself, __1, beforeHealth - Math.Max(0, __1.MyStats.CurrentHP));
             if (!__1.Alive) return;
             if (__0.SkillName == "Stunning Strike" && game.OwnPaladinArt(PaladinArt.Verdict))
@@ -815,6 +820,7 @@ namespace AscendantRealms
             ResetPaladinSeals();
             ResetBladeArts();
             ResetCelestialCombos();
+            ResetPaladinRotation();
             ClearPaladinJudgment();
             ClearHolyMercy();
             holyGuard = default;
@@ -835,7 +841,7 @@ namespace AscendantRealms
         }
 
         internal string PaladinDescription(PaladinArt art, int rank, Stats player, Character target = null) =>
-            PaladinDescriptionCore(art, rank, player, target) + CelestialComboDescription(art);
+            PaladinDescriptionCore(art, rank, player, target) + CelestialComboDescription(art) + PaladinRotationDescription(art, rank);
 
         private string PaladinDescriptionCore(PaladinArt art, int rank, Stats player, Character target = null)
         {
@@ -899,7 +905,7 @@ namespace AscendantRealms
         private void UpdatePaladinCard(Spell spell, PaladinArt art, Stats player, bool showLastResult = false)
         {
             int rank = PaladinRank(art);
-            spell.ManaCost = PaladinMana(art, rank, player);
+            spell.ManaCost = KeystoneManaNow(art, rank, player);
             float seconds = PaladinCastTime(art, player);
             spell.SpellChargeTime = 60f * seconds;
             spell.SpellRange = PaladinRange(art, player);

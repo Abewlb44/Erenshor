@@ -335,10 +335,10 @@ namespace AscendantRealms
                 float left = Mathf.Clamp(hp.x, 0f, Mathf.Max(0f, Screen.width - 144f * scale));
                 float top = statusBottom + 3f * scale;
                 if (top + 38f * scale > Screen.height) top = Mathf.Max(0f, hp.y - 41f * scale);
-                if (DrawConvictionOrbs(left, top, scale, sun, moon, lunar: false).Contains(mouse))
-                    tooltip = $"Sun Conviction {sun} · {sun + moon}/{MaxConviction} total\nSolar spells and Paladin strikes build Sun orbs. Spenders use both types.";
-                if (DrawConvictionOrbs(left, top + 20f * scale, scale, moon, sun, lunar: true).Contains(mouse))
-                    tooltip = $"Moon Conviction {moon} · {sun + moon}/{MaxConviction} total\nLunar spells and effective combat heals build Moon orbs. Spenders use both types.";
+                if (DrawConvictionOrbs(left, top, scale, sun, 0, lunar: false).Contains(mouse))
+                    tooltip = $"Sun Conviction {sun}/{MaxConviction}\nSun Builders, Openers and Guardians make Sun orbs. Finishers spend Sun and Moon orbs together to fire both combos.";
+                if (DrawConvictionOrbs(left, top + 20f * scale, scale, moon, 0, lunar: true).Contains(mouse))
+                    tooltip = $"Moon Conviction {moon}/{MaxConviction}\nMoon Builders, Openers and Guardians make Moon orbs. Finishers spend Sun and Moon orbs together to fire both combos.";
             }
             if (ascensionRows.Length > 0)
                 tooltip = DrawAscensionResources(player, ascensionRows, hp, statusBottom, scale, mouse) ?? tooltip;

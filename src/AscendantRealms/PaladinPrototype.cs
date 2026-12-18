@@ -459,6 +459,7 @@ namespace AscendantRealms
             nextAbility = Time.time + WorldrootGameplay.KeystoneSharedRecovery(player, 0);
             abilityCooldown[PaladinKey(art)] = Time.time + PaladinRecharge(art, player);
             ReportSpellCast(info.Name);
+            BeginCelestialCombo(player, target, art);
             KeystoneVisuals.PaladinRelease(art, caster.transform, (target ?? caster).transform, ground);
             if (IsPaladinSeal(art))
             {
@@ -813,6 +814,7 @@ namespace AscendantRealms
         {
             ResetPaladinSeals();
             ResetBladeArts();
+            ResetCelestialCombos();
             ClearPaladinJudgment();
             ClearHolyMercy();
             holyGuard = default;
@@ -832,7 +834,10 @@ namespace AscendantRealms
             dawnseal = default;
         }
 
-        internal string PaladinDescription(PaladinArt art, int rank, Stats player, Character target = null)
+        internal string PaladinDescription(PaladinArt art, int rank, Stats player, Character target = null) =>
+            PaladinDescriptionCore(art, rank, player, target) + CelestialComboDescription(art);
+
+        private string PaladinDescriptionCore(PaladinArt art, int rank, Stats player, Character target = null)
         {
             if (IsBladeArt(art))
                 return BladeArtDescription(art, rank, player)

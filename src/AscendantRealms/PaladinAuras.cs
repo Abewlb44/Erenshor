@@ -22,7 +22,7 @@ namespace AscendantRealms
             new Dictionary<PaladinArt, (float, int, GameObject)>();
         private readonly Dictionary<Character, float> auraHitReady = new Dictionary<Character, float>();
         private readonly Dictionary<Character, float> dawnMarkReady = new Dictionary<Character, float>();
-        private float nextVigilPulse, nextVigilWard, nextBannerOrb;
+        private float nextVigilPulse, nextVigilWard, nextBannerOrb, auraCombatUntil;
         private bool bannerMoonNext;
 
         internal static bool IsAuraArt(PaladinArt art) => art is DawnAuraArt or VigilAuraArt or BannerArt;
@@ -30,18 +30,19 @@ namespace AscendantRealms
         private static float AuraDuration(PaladinArt art, int tier) =>
             ExtendBuff(20f + 2f * tier + (art == VigilAuraArt && tier >= 4 ? 4f : 0f));
 
-        private static int DawnHolyShare(int tier) => 6 + tier;
+        private static int DawnHolyShare(int tier) => 4 + tier;
         private static int VigilArmor(int tier) => 8 + 2 * tier;
         private static int VigilResist(int tier) => 6 + tier;
         private static float VigilRegen(int tier) => 1f + .2f * tier;
-        private static int BannerLifesteal(int tier) => 3 + tier;
+        private static int BannerLifesteal(int tier) => 2 + tier;
         private static float BannerOrbInterval(int tier) => tier >= 4 ? 1.5f : 2.5f;
 
-        // Aura mastery: effects grow 1% per point of mastery power (current level plus the permanent rebirth bank).
+        // Aura mastery: effects grow 0.5% per point of mastery power (current level plus the permanent rebirth bank).
         // Auras earn mastery while they work: empowered hits, lifesteal and Vigil pulses, at most once every 3s each.
         private readonly Dictionary<PaladinArt, float> auraTrainingReady = new Dictionary<PaladinArt, float>();
 
-        private float AuraMasteryPower(PaladinArt art) => currentMastery?.EquipmentEffectPower(PaladinKey(art)) ?? 0f;
+        private const float AuraPercentPerPoint = .5f;
+        private float AuraMasteryPower(PaladinArt art) => (currentMastery?.EquipmentEffectPower(PaladinKey(art)) ?? 0f) * AuraPercentPerPoint;
         private float AuraScale(PaladinArt art) => 1f + AuraMasteryPower(art) / 100f;
         private int AuraScaled(PaladinArt art, float amount) => Mathf.Max(1, Mathf.RoundToInt(amount * AuraScale(art)));
 
@@ -55,8 +56,8 @@ namespace AscendantRealms
         private string AuraMasteryText(PaladinArt art)
         {
             float power = AuraMasteryPower(art);
-            int level = currentMastery?.Progress(PaladinKey(art)).Level ?? 0;
-            return $"\nMastery: +{power:0.#}% aura strength (current +{Mathf.Min(power, level):0.#}%, permanent +{Mathf.Max(0f, power - level):0.#}%). Trains while the aura is working.";
+            float level = (currentMastery?.Progress(PaladinKey(art)).Level ?? 0) * AuraPercentPerPoint;
+            return $"\nMastery: +{power:0.#}% aura strength (current +{Mathf.Min(power, level):0.#}%, permanent +{Mathf.Max(0f, power - level):0.#}%). Trains in combat while the aura is working.";
         }
 
         private bool AuraActive(PaladinArt art, out int tier)
@@ -75,7 +76,9 @@ namespace AscendantRealms
             var caster = player.Myself;
             int tier = PaladinTier(rank);
             float duration = AuraDuration(art, tier);
-            if (paladinAuras.TryGetValue(art, out var old) && old.Visual) Object.Destroy(old.Visual);
+            // Only one Paladin aura at a time: raising one lowers any other.
+            foreach (var old in paladinAuras.Values) if (old.Visual) Object.Destroy(old.Visual);
+            paladinAuras.Clear();
             var visual = KeystoneVisuals.PaladinAuraRing(art, caster.transform, duration);
             paladinAuras[art] = (Time.time + duration, rank, visual);
             string name = PaladinArtName(art);
@@ -115,12 +118,13 @@ namespace AscendantRealms
             {
                 var stats = ally.MyStats;
                 int resist = AuraScaled(VigilAuraArt, VigilResist(tier));
-                FortifyRank(ally, 0, 2.6f, AuraScaled(VigilAuraArt, VigilArmor(tier)), armorMasteryKey: PaladinKey(VigilAuraArt));
+                // Armor uses the standard flat AC mastery of armor effects, not the aura percentage too.
+                FortifyRank(ally, 0, 2.6f, VigilArmor(tier), armorMasteryKey: PaladinKey(VigilAuraArt));
                 GrantRankResists(ally, resist, resist, resist, 2.6f, name);
                 if (stats.CurrentHP < stats.CurrentMaxHP)
                 {
                     Heal(ally, AuraScaled(VigilAuraArt, stats.CurrentMaxHP * VigilRegen(tier) / 100f), periodic: true);
-                    TrainAura(VigilAuraArt);
+                    if (Time.time < auraCombatUntil) TrainAura(VigilAuraArt);
                 }
                 if (tier >= 2) RestoreMana(stats, Mathf.Max(1, Pct(stats.GetCurrentMaxMana(), 1) / 2), name);
             }
@@ -141,6 +145,7 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             var caster = player?.Myself;
             if (caster == null || !caster.Alive || !Friendly(attacker, caster) || Friendly(enemy, caster) || !Near(caster, attacker, AuraRange)) return;
+            auraCombatUntil = Time.time + 6f;
             if (auraHitReady.TryGetValue(attacker, out float ready) && ready > Time.time) return;
             auraHitReady[attacker] = Time.time + .5f;
 
@@ -193,7 +198,7 @@ namespace AscendantRealms
         {
             int t = PaladinTier(rank);
             string range = $"you and group members within {AuraRange:0}m";
-            return AuraDescriptionCore(art, t, range) + AuraMasteryText(art);
+            return AuraDescriptionCore(art, t, range) + "\nOnly one Paladin aura can be active; raising another replaces it." + AuraMasteryText(art);
         }
 
         private string AuraDescriptionCore(PaladinArt art, int t, string range)

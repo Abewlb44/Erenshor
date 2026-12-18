@@ -173,7 +173,7 @@ namespace AscendantRealms
             var cast = new ComboCast { Name = name, SunSpec = NativeSunCombo, MoonSpec = NativeMoonCombo, Sun = sun, Moon = moon,
                 Expires = Time.time + 5f };
             foreach (var step in NativeSunCombo.Active(sun).Concat(NativeMoonCombo.Active(moon)).Where(step => OnCast(step.Effect)))
-                ApplyComboToAlly(player, player.Myself, step, name);
+                ApplyComboToAlly(player, player.Myself, step, name, MasteryKey(spell));
             KeystoneVisuals.CelestialCombo(player.Myself.transform, sun, moon);
             ReportSpellResult(name, ComboReport(sun, moon));
             return cast;

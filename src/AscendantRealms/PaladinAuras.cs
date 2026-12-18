@@ -63,7 +63,7 @@ namespace AscendantRealms
                 members++;
                 KeystoneVisuals.AuraTouch(art, ally.transform);
                 if (art == DawnAuraArt && tier >= 3) GrantRankResists(ally, 0, 6, 0, duration, name);
-                if (art == BannerArt && tier >= 3) FortifyRank(ally, 0, duration, 5);
+                if (art == BannerArt && tier >= 3) FortifyRank(ally, 0, duration, 5, armorMasteryKey: PaladinKey(art));
             }
             if (art == VigilAuraArt) { nextVigilPulse = 0f; PulseVigil(player, tier); }
             AddMasteryExperience(caster, PaladinKey(art));
@@ -92,7 +92,7 @@ namespace AscendantRealms
             foreach (var ally in AuraGroup(caster))
             {
                 var stats = ally.MyStats;
-                FortifyRank(ally, 0, 2.6f, VigilArmor(tier));
+                FortifyRank(ally, 0, 2.6f, VigilArmor(tier), armorMasteryKey: PaladinKey(VigilAuraArt));
                 GrantRankResists(ally, VigilResist(tier), VigilResist(tier), VigilResist(tier), 2.6f, name);
                 if (stats.CurrentHP < stats.CurrentMaxHP)
                     Heal(ally, Mathf.Max(1, Mathf.RoundToInt(stats.CurrentMaxHP * VigilRegen(tier) / 100f)), periodic: true);

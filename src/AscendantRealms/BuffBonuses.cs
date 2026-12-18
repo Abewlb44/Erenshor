@@ -28,7 +28,7 @@ namespace AscendantRealms
         {
             if (amount <= 0) return amount;
             int fusionRank = rank ?? FusionGameplay.CastingRank(spell, caster);
-            return amount + Mathf.RoundToInt(amount * (BuffPotency(caster)
+            return amount + Mathf.RoundToInt(amount * (BuffPotency(caster) + FusionGameplay.BuffStatMasteryPercent(spell)
                 + 2 * fusionRank + SpellLineProgression.BuffPotency(spell, fusionRank)) / 100f);
         }
 

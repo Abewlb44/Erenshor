@@ -575,6 +575,11 @@ namespace AscendantRealms
                 var (armor, bankedArmor) = game.FlatArmorMastery(key);
                 Pair(armor, bankedArmor, " AC per armor effect");
             }
+            if (!keystone && !linear && HasMasteryStatBuff(spell))
+            {
+                var (stat, bankedStat) = game.BuffStatMastery(key, utility);
+                Pair(stat, bankedStat, "% buff stats");
+            }
             return (current.ToArray(), banked.ToArray());
         }
 

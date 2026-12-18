@@ -148,7 +148,7 @@ namespace AscendantRealms
             // Group buffs share their combo with every group member in range.
             var recipients = IsAuraArt(art) ? AuraGroup(caster).ToArray() : new[] { recipient };
             foreach (var step in sunSpec.Active(sun).Concat(moonSpec.Active(moon)).Where(step => OnCast(step.Effect)))
-                foreach (var member in recipients) ApplyComboToAlly(player, member, step, name);
+                foreach (var member in recipients) ApplyComboToAlly(player, member, step, name, PaladinKey(art));
             KeystoneVisuals.CelestialCombo(caster.transform, sun, moon);
             ReportSpellResult(name, ComboReport(sun, moon) + (finisher || ConvictionSpenders.Contains(art) ? "" : " Your orbs are kept for a Finisher."));
         }
@@ -158,7 +158,7 @@ namespace AscendantRealms
             + (sun > 0 && moon > 0 ? " and " : "")
             + (moon > 0 ? $"Moon combo ({moon} orb{(moon == 1 ? "" : "s")})" : "") + "!";
 
-        private void ApplyComboToAlly(Stats player, Character ally, ComboStep step, string name)
+        private void ApplyComboToAlly(Stats player, Character ally, ComboStep step, string name, string masteryKey = null)
         {
             var stats = ally.MyStats;
             int value = Mathf.RoundToInt(step.Value);
@@ -171,7 +171,7 @@ namespace AscendantRealms
                     GrantRankResists(ally, value, value, value, 8f, name + " combo");
                     break;
                 case ComboEffect.Armor:
-                    FortifyRank(ally, 0, 8f, value);
+                    FortifyRank(ally, 0, 8f, value, armorMasteryKey: masteryKey);
                     break;
                 case ComboEffect.Heal:
                     Heal(ally, Pct(stats.CurrentMaxHP, value));

@@ -175,7 +175,7 @@ namespace AscendantRealms
             string name = use.Skill.SkillName;
             GrantRankResists(recipient, 6, 6, 0, 6f, name);
             if (use.Tier >= 2) Ward(recipient, Pct(stats.CurrentMaxHP, 4), 6f, spellName: name);
-            if (use.Tier >= 3) FortifyRank(recipient, 0, 6f, 10);
+            if (use.Tier >= 3) FortifyRank(recipient, 0, 6f, 10, armorMasteryKey: PaladinNativeSkillKey(use.Skill));
             if (use.Tier >= 4 && LowestInjuredAlly(use.Caster, 8f, recipient) is Character ally)
                 Ward(ally, Pct(ally.MyStats.CurrentMaxHP, 3), 5f, spellName: name);
             if (use.Tier >= 5) RestoreMana(stats, Math.Min(Pct(stats.GetCurrentMaxMana(), 2), 3 * use.Caster.MyStats.Level), name);

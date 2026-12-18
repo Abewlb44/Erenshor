@@ -100,7 +100,7 @@ namespace AscendantRealms
         }
 
         private static bool HasEquipmentEffects(Item item) => item != null
-            && (item.WornEffect != null || item.ItemEffectOnClick != null || ItemProcSpells(item).Any());
+            && (item.WornEffect != null || item.ItemEffectOnClick != null || item.Aura != null || ItemProcSpells(item).Any());
 
         private static string DungeonTooltipLore(Item item, int quality, string lore = null)
         {
@@ -118,6 +118,7 @@ namespace AscendantRealms
                 if (lore.Contains(baseText)) lore = lore.Replace(baseText, "").TrimEnd();
                 lore += $"\n{heading}\n{text} · {EquipmentMasteryProgress(item.WornEffect, player)}";
             }
+            if (AuraMasteryLine(item, player) is string auraLine) lore += "\n" + auraLine;
             if (item.ItemEffectOnClick is Spell use && use != null)
             {
                 string values = EquipmentUseValues(use, player, rank);

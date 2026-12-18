@@ -52,7 +52,7 @@ namespace AscendantRealms
             return code;
         }
 
-        private static Spell EquippedAura(Stats player)
+        internal static Spell EquippedAura(Stats player)
         {
             if (player == null || player != GameData.PlayerStats) return null;
             var slot = GameData.PlayerInv?.AuraSlot;
@@ -60,10 +60,10 @@ namespace AscendantRealms
         }
 
         private static int ApplyAuraStat(Spell aura, int amount, Stats player) => amount <= 0 || !IsEquippedAura(aura, player)
-            ? amount : BoostAuraStat(amount, Bonus(player, AtlasStat.AuraPotency));
+            ? amount : BoostAuraStat(FusionGameplay.AuraMasteryStat(EquippedAura(player), amount, player), Bonus(player, AtlasStat.AuraPotency));
 
         private static int ApplyAuraProc(Spell aura, int chance, Stats player) => chance <= 0 || !IsEquippedAura(aura, player)
-            ? chance : BoostAuraProc(chance, Bonus(player, AtlasStat.AuraPotency));
+            ? chance : BoostAuraProc(chance, Bonus(player, AtlasStat.AuraPotency) + FusionGameplay.AuraMasteryProcPotency(EquippedAura(player), player));
 
         internal static bool IsEquippedAura(Spell aura, Stats player)
         {

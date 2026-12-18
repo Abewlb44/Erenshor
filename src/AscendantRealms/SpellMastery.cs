@@ -232,7 +232,8 @@ namespace AscendantRealms
         {
             if (key.StartsWith("spell_", StringComparison.Ordinal))
                 return SpellConstellations.FromKey(key)?.SpellName
-                    ?? EquippedProcMasterySpells(GameData.PlayerStats).FirstOrDefault(spell => MasteryKey(spell) == key)?.SpellName;
+                    ?? EquippedProcMasterySpells(GameData.PlayerStats).FirstOrDefault(spell => MasteryKey(spell) == key)?.SpellName
+                ?? (WorldrootGameplay.EquippedAura(GameData.PlayerStats) is Spell aura && aura != null && MasteryKey(aura) == key ? aura.SpellName : null);
 
             return PaladinMasteryName(key) ?? PaladinNativeSkillFromKey(key)?.SkillName
                 ?? (TryKeystoneMasteryKey(key, out int branch, out int node) ? GrandAtlas.Name(branch, node) : null);

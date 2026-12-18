@@ -898,6 +898,7 @@ namespace AscendantRealms
                 if (!game.addedDamage && game.periodicHitDepth == 0)
                 {
                     DungeonWornEffects.Train(__3, offensive: true);
+                    game.TrainEquippedAura(__3.MyStats);
                     DungeonGearBonuses.Train(__3);
                 }
                 var cast = game.resolver;

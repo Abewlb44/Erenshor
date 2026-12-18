@@ -37,6 +37,28 @@ namespace AscendantRealms
         private static int BannerLifesteal(int tier) => 3 + tier;
         private static float BannerOrbInterval(int tier) => tier >= 4 ? 1.5f : 2.5f;
 
+        // Aura mastery: effects grow 1% per point of mastery power (current level plus the permanent rebirth bank).
+        // Auras earn mastery while they work: empowered hits, lifesteal and Vigil pulses, at most once every 3s each.
+        private readonly Dictionary<PaladinArt, float> auraTrainingReady = new Dictionary<PaladinArt, float>();
+
+        private float AuraMasteryPower(PaladinArt art) => currentMastery?.EquipmentEffectPower(PaladinKey(art)) ?? 0f;
+        private float AuraScale(PaladinArt art) => 1f + AuraMasteryPower(art) / 100f;
+        private int AuraScaled(PaladinArt art, float amount) => Mathf.Max(1, Mathf.RoundToInt(amount * AuraScale(art)));
+
+        private void TrainAura(PaladinArt art)
+        {
+            if (auraTrainingReady.TryGetValue(art, out float ready) && ready > Time.time) return;
+            auraTrainingReady[art] = Time.time + 3f;
+            AddMasteryExperience(GameData.PlayerStats?.Myself, PaladinKey(art));
+        }
+
+        private string AuraMasteryText(PaladinArt art)
+        {
+            float power = AuraMasteryPower(art);
+            int level = currentMastery?.Progress(PaladinKey(art)).Level ?? 0;
+            return $"\nMastery: +{power:0.#}% aura strength (current +{Mathf.Min(power, level):0.#}%, permanent +{Mathf.Max(0f, power - level):0.#}%). Trains while the aura is working.";
+        }
+
         private bool AuraActive(PaladinArt art, out int tier)
         {
             tier = 0;
@@ -92,10 +114,14 @@ namespace AscendantRealms
             foreach (var ally in AuraGroup(caster))
             {
                 var stats = ally.MyStats;
-                FortifyRank(ally, 0, 2.6f, VigilArmor(tier), armorMasteryKey: PaladinKey(VigilAuraArt));
-                GrantRankResists(ally, VigilResist(tier), VigilResist(tier), VigilResist(tier), 2.6f, name);
+                int resist = AuraScaled(VigilAuraArt, VigilResist(tier));
+                FortifyRank(ally, 0, 2.6f, AuraScaled(VigilAuraArt, VigilArmor(tier)), armorMasteryKey: PaladinKey(VigilAuraArt));
+                GrantRankResists(ally, resist, resist, resist, 2.6f, name);
                 if (stats.CurrentHP < stats.CurrentMaxHP)
-                    Heal(ally, Mathf.Max(1, Mathf.RoundToInt(stats.CurrentMaxHP * VigilRegen(tier) / 100f)), periodic: true);
+                {
+                    Heal(ally, AuraScaled(VigilAuraArt, stats.CurrentMaxHP * VigilRegen(tier) / 100f), periodic: true);
+                    TrainAura(VigilAuraArt);
+                }
                 if (tier >= 2) RestoreMana(stats, Mathf.Max(1, Pct(stats.GetCurrentMaxMana(), 1) / 2), name);
             }
             if (tier < 3 || Time.time < nextVigilWard) return;
@@ -124,7 +150,8 @@ namespace AscendantRealms
                     || paladinMarks.TryGetValue(enemy, out var mark) && mark.Until > Time.time && !mark.Lunar
                     || dawnTier >= 4 && InConsecration(enemy);
                 int share = DawnHolyShare(dawnTier) * (opened ? 2 : 1);
-                if (Hit(caster, enemy, Mathf.Max(1, Pct(damage, share)), type: GameData.DamageType.Magic,
+                TrainAura(DawnAuraArt);
+                if (Hit(caster, enemy, AuraScaled(DawnAuraArt, damage * share / 100f), type: GameData.DamageType.Magic,
                         spellName: PaladinArtName(DawnAuraArt), masteryScaled: false, damageLabelOverride: "Holy") > 0)
                     KeystoneVisuals.ComboSpark(enemy.transform, lunar: false);
                 if (dawnTier >= 2 && attacker == caster && PaladinTargetSurvives(enemy)
@@ -138,7 +165,8 @@ namespace AscendantRealms
 
             if (AuraActive(BannerArt, out int bannerTier))
             {
-                Heal(attacker, Mathf.Max(1, Pct(damage, BannerLifesteal(bannerTier))), fromDamage: true, damageHealLabel: PaladinArtName(BannerArt));
+                TrainAura(BannerArt);
+                Heal(attacker, AuraScaled(BannerArt, damage * BannerLifesteal(bannerTier) / 100f), fromDamage: true, damageHealLabel: PaladinArtName(BannerArt));
                 if (Time.time >= nextBannerOrb)
                 {
                     nextBannerOrb = Time.time + BannerOrbInterval(bannerTier);
@@ -158,12 +186,18 @@ namespace AscendantRealms
             paladinAuras.Clear();
             auraHitReady.Clear();
             dawnMarkReady.Clear();
+            auraTrainingReady.Clear();
         }
 
         private string AuraDescription(PaladinArt art, int rank)
         {
             int t = PaladinTier(rank);
             string range = $"you and group members within {AuraRange:0}m";
+            return AuraDescriptionCore(art, t, range) + AuraMasteryText(art);
+        }
+
+        private string AuraDescriptionCore(PaladinArt art, int t, string range)
+        {
             return art switch
             {
                 DawnAuraArt => $"Raise an Aura of Dawn for {AuraDuration(art, t):0}s. Every direct hit by {range} adds {DawnHolyShare(t)}% of its damage as Holy damage, "

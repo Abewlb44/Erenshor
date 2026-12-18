@@ -205,6 +205,38 @@ namespace AscendantRealms
                 ? ItemEffectProgress(spell, owner, rank) : null;
         }
 
+        // Equipped auras level through spell mastery like other item effects. Their stats grow 1% per point of
+        // mastery power (current level plus the permanent bank from rebirths) and their proc chance 0.5% per point.
+        internal static int AuraMasteryStat(Spell aura, int amount, Stats owner) => aura == null ? amount
+            : EquipmentEffectScaling.ScaleStatusStat(amount, 0, ItemEffectMasteryPower(MasteryKey(aura), owner));
+
+        internal static int AuraMasteryProcPotency(Spell aura, Stats owner) => aura == null ? 0
+            : Mathf.RoundToInt(ItemEffectMasteryPower(MasteryKey(aura), owner) * .5f);
+
+        private float nextAuraTraining;
+        private const float AuraTrainingInterval = 6f;
+
+        private void TrainEquippedAura(Stats player)
+        {
+            var aura = WorldrootGameplay.EquippedAura(player);
+            if (aura == null || Time.time < nextAuraTraining || GameData.Zoning) return;
+            nextAuraTraining = Time.time + AuraTrainingInterval;
+            string key = MasteryKey(aura);
+            int before = MasteryLevel(key);
+            AddMasteryExperience(player.Myself, key);
+            if (MasteryLevel(key) != before) recalculateStatusEffects(player);
+        }
+
+        private static string AuraMasteryLine(Item item, Stats player)
+        {
+            if (item?.Aura == null) return null;
+            float power = ItemEffectMasteryPower(MasteryKey(item.Aura), player);
+            var book = active?.GetLedger(player) != null ? active.currentMastery : null;
+            float current = book == null ? 0f : book.Progress(MasteryKey(item.Aura)).Level;
+            return $"Aura · {item.Aura.SpellName}\n+{power:0.#}% aura stats (current +{Mathf.Min(power, current):0.#}%, permanent +{Mathf.Max(0f, power - current):0.#}%)"
+                + $" · +{Mathf.RoundToInt(power * .5f)}% proc chance\nTrains while you fight with it equipped · {EquipmentMasteryProgress(item.Aura, player)}";
+        }
+
         internal static void TrainItemEffect(Character owner, Spell spell) => AddMasteryExperience(owner, MasteryKey(spell));
         internal static void TrainItemEffect(Character owner, string key) => AddMasteryExperience(owner, key);
 

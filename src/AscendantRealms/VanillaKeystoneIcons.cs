@@ -5,7 +5,8 @@ using UnityEngine;
 
 namespace AscendantRealms
 {
-    // Keystones borrow the game's own spell and skill art, like the Paladin melee and aura keystones do.
+    // Paladin keystones borrow the game's own spell and skill art, like the Paladin melee and aura keystones do.
+    // (Druid keystones keep their own illustrations, restyled as square framed icons in KeystoneIcons.png.)
     // Each keystone first tries the vanilla spell or skill it is themed on; when another keystone already uses that icon,
     // it takes an unused icon from another class's vanilla spells of the same kind (attack, heal, buff, summon) and element,
     // so it does not look identical to a spell already in your spellbook, then any unused spell of that kind. Assignments are made for a whole class at once, so they are stable between sessions.
@@ -22,7 +23,7 @@ namespace AscendantRealms
             { Kind = kind; Element = element; Preferred = preferred; }
         }
 
-        private Sprite[] vanillaPaladinIcons, vanillaDruidIcons;
+        private Sprite[] vanillaPaladinIcons;
 
         private static IconKind KindOf(Spell spell) =>
             spell.PetToSummon != null ? IconKind.Summon
@@ -88,27 +89,5 @@ namespace AscendantRealms
             return vanillaPaladinIcons[(int)art];
         }
 
-        private Sprite VanillaDruidIcon(int branch, int node)
-        {
-            if (vanillaDruidIcons == null)
-            {
-                int branches = EndStars.GetLength(0);
-                var requests = new List<IconRequest>();
-                for (int b = 0; b < branches; b++)
-                    for (int n = 18; n <= 19; n++)
-                    {
-                        var role = EndStars[b, n - 18];
-                        var kind = role == Ability.Summon ? IconKind.Summon
-                            : KeystoneUsesHealingExperience(b, n) ? IconKind.Heal
-                            : OffensiveTier(KeystoneTierStyle(b, n)) ? IconKind.Attack
-                            : IconKind.Buff;
-                        requests.Add(new IconRequest(kind, KeystoneElement(b, n), null));
-                    }
-                vanillaDruidIcons = AssignVanillaIcons(requests, GameData.ClassDB?.Druid, new Dictionary<int, Sprite>());
-                if (vanillaDruidIcons == null) return null;
-            }
-            int index = branch * 2 + node - 18;
-            return index >= 0 && index < vanillaDruidIcons.Length ? vanillaDruidIcons[index] : null;
-        }
     }
 }

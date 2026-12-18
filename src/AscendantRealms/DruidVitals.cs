@@ -281,6 +281,16 @@ namespace AscendantRealms
             if (absolutionActive)
                 DrawStatusSprite(PaladinSpell(PaladinArt.RestoringVow).SpellIcon, absolutionGrace.Until, ExtendBuff(8f),
                     $"Absolution · +{absolutionGrace.Percent}% healing received");
+            if (HallowedEdgeActive(player.Myself))
+            {
+                int edgeTier = PaladinTier(hallowedEdge.Rank);
+                DrawStatusSprite(PaladinSpell(HallowedEdgeArt).SpellIcon, hallowedEdge.Expires, EdgeDuration(edgeTier),
+                    $"{PaladinArtName(HallowedEdgeArt)} · Weapon hits release a Holy shock every {EdgeInterval(edgeTier):0.#}s");
+            }
+            foreach (var aura in paladinAuras)
+                if (aura.Value.Until > Time.time && OwnPaladinArt(aura.Key))
+                    DrawStatusSprite(PaladinSpell(aura.Key).SpellIcon, aura.Value.Until, AuraDuration(aura.Key, PaladinTier(aura.Value.Rank)),
+                        $"{PaladinArtName(aura.Key)} · Group aura within {AuraRange:0}m");
             foreach (var effect in boons)
             {
                 if (effect.Value.End <= Time.time || (effect.Key.Target != player.Myself

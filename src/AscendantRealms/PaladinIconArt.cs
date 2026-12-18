@@ -53,7 +53,18 @@ namespace AscendantRealms
         internal Sprite PaladinTalentIcon(PaladinArt art, int node)
         {
             int branch = PaladinConstellations.ArtBranch(art);
-            if (node == 28 || node == 30) return PaladinSpell(art).SpellIcon;
+            // The two "Greater" stat nodes get their own art instead of repeating the constellation's keystone icon.
+            if (node == GrandAtlas.HealthSecondary || node == GrandAtlas.HealingSecondary)
+            {
+                bool health = node == GrandAtlas.HealthSecondary;
+                return PaladinExpansionIcon(GrandAtlas.MotherOf(branch) switch
+                {
+                    0 => health ? PaladinArt.EnduringWard : PaladinArt.GraceUnderPressure,
+                    1 => health ? PaladinArt.UnyieldingSentence : PaladinArt.Judgment,
+                    7 => health ? PaladinArt.HallowedChalice : PaladinArt.Consecration,
+                    _ => health ? PaladinArt.EclipseFocus : PaladinArt.SlashAndBash
+                });
+            }
             var school = GrandAtlas.MotherOf(branch) switch
             {
                 0 => node % 2 == 0 ? PaladinArt.IronVigil : PaladinArt.FaithAegis,

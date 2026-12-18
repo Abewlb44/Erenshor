@@ -211,6 +211,12 @@ namespace AscendantRealms
         internal static int AuraMasteryStat(Spell aura, int amount, Stats owner) => aura == null ? amount
             : EquipmentEffectScaling.ScaleStatusStat(amount, 0, ItemEffectMasteryPower(MasteryKey(aura), owner) * AuraStatPercentPerPoint);
 
+        // Haste and lifesteal on an aura grow more slowly than its flat stats: +2% of the base value per mastery point.
+        private const float AuraRatePercentPerPoint = 2f;
+
+        internal static float AuraMasteryRate(Spell aura, float amount, Stats owner) => aura == null || amount <= 0f ? amount
+            : amount * (1f + ItemEffectMasteryPower(MasteryKey(aura), owner) * AuraRatePercentPerPoint / 100f);
+
         internal static int AuraMasteryProcPotency(Spell aura, Stats owner) => aura == null ? 0
             : Mathf.RoundToInt(ItemEffectMasteryPower(MasteryKey(aura), owner) * .5f);
 

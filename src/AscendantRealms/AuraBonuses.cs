@@ -103,6 +103,12 @@ namespace AscendantRealms
                 int levelled = BoostAuraStat(FusionGameplay.AuraMasteryStat(aura, amount, player), potency);
                 yield return levelled == amount ? $"+{amount} {label}" : $"+{levelled} {label} (base {amount})";
             }
+            foreach (var (rate, label) in new[] { (effect.Haste, "haste"), (effect.percentLifesteal, "lifesteal") })
+            {
+                if (rate <= 0f) continue;
+                float levelled = LevelledAuraRate(aura, rate, player);
+                yield return levelled == rate ? $"+{rate:0.#}% {label}" : $"+{levelled:0.#}% {label} (base {rate:0.#}%)";
+            }
             if (effect.AddProc != null && effect.AddProcChance > 0)
             {
                 int geared = player == null ? effect.AddProcChance : Mathf.RoundToInt(DungeonGearBonuses.AdjustProcChance(effect.AddProcChance, player));
@@ -116,6 +122,13 @@ namespace AscendantRealms
         // One aura stat at the item's current mastery plus Atlas Aura Potency.
         internal static int LevelledAuraAmount(Spell aura, int amount, Stats player) => amount <= 0 ? amount
             : BoostAuraStat(FusionGameplay.AuraMasteryStat(aura, amount, player), Bonus(player, AtlasStat.AuraPotency));
+
+        // Haste or lifesteal at the item's current mastery plus Atlas Aura Potency, to one decimal like the game shows it.
+        internal static float LevelledAuraRate(Spell aura, float amount, Stats player) => amount <= 0f ? amount
+            : (float)Math.Round(FusionGameplay.AuraMasteryRate(aura, amount, player) * (1f + Bonus(player, AtlasStat.AuraPotency) / 100f), 1);
+
+        private static float ApplyAuraRate(float amount, StatusEffect status, Stats recipient) =>
+            status != null && IsEquippedAura(status.Effect, recipient) ? LevelledAuraRate(status.Effect, amount, recipient) : amount;
 
         internal static int BoostAuraStat(int amount, int potency) => amount <= 0 || potency <= 0 ? amount
             : amount + Math.Max(1, (int)Math.Round(amount * potency / 100.0, MidpointRounding.AwayFromZero));

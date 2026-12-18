@@ -69,6 +69,19 @@ namespace AscendantRealms
                     code.InsertRange(read + 1, new[] { new CodeInstruction(OpCodes.Ldloc_0),
                         new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Call, helper) });
             }
+            var rate = OwnMethod(nameof(ApplyAuraRate));
+            foreach (string name in new[] { nameof(Spell.Haste), nameof(Spell.percentLifesteal) })
+            {
+                var field = AccessTools.Field(typeof(Spell), name);
+                if (field?.FieldType != typeof(float)) throw new InvalidOperationException("Unexpected spell stat field " + name + ".");
+                var reads = Enumerable.Range(2, code.Count - 2)
+                    .Where(i => code[i].LoadsField(field) && code[i - 1].LoadsField(effect)
+                        && code[i - 2].opcode == OpCodes.Ldloc_0).Reverse().ToArray();
+                if (reads.Length == 0) throw new InvalidOperationException("Could not locate spell stat " + name + ".");
+                foreach (int read in reads)
+                    code.InsertRange(read + 1, new[] { new CodeInstruction(OpCodes.Ldloc_0),
+                        new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Call, rate) });
+            }
             return code;
         }
 

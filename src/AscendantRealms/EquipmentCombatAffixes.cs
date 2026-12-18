@@ -151,7 +151,7 @@ namespace AscendantRealms
             }
             int before = target.MyStats.CurrentHP;
             int result = target.DamageMe(amount, fromPlayer, element, source, animate, critical, bonus);
-            PresentAutoProjectile(target, source, before);
+            PresentAutoProjectile(target, source, before, critical);
             ApplyRangedWeaponSustain(target, source, before, result);
             return result;
         }

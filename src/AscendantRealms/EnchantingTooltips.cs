@@ -133,6 +133,9 @@ namespace AscendantRealms
                     ? item.BowProcChance : item.WeaponProcChance;
                 string header = FormattableString.Invariant($"On hit · {proc.SpellName} · {chance:0.#}%");
                 lore = lore.Replace("\n" + header, "");
+                float total = proc == item.WandEffect || proc == item.BowEffect
+                    ? ProcChanceDisplay.Ranged(chance, player) : ProcChanceDisplay.MeleeWeapon(chance, player);
+                header = $"On hit · {proc.SpellName} · {ProcChanceDisplay.Format(chance, total)}";
                 string values = string.Join(" · ", ItemProcValues(proc, player, rank));
                 if (values.Length == 0) values = proc.SpellDesc ?? "";
                 lore += $"\n{header}\n{values} · {EquipmentMasteryProgress(proc, player)}";

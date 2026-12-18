@@ -87,7 +87,7 @@ namespace AscendantRealms
                 string[] buffs = NativeBuffValues(spell, effect, caster, rank, equipmentRank).ToArray();
                 if (buffs.Length > 0) yield return string.Join(" · ", compact ? buffs.Take(3) : buffs);
                 if (effect.AddProc != null && effect.AddProcChance > 0)
-                    yield return $"{WorldrootGameplay.PreviewStatusProc(effect, caster)}% proc chance";
+                    yield return $"{ProcChanceDisplay.Format(effect.AddProcChance, ProcChanceDisplay.Status(effect, caster))} proc chance";
                 if (effect.ChannelingFocus > 0f) yield return $"+{effect.ChannelingFocus:P0} Spell Focus";
                 if (effect.MovementSpeed > 0f) yield return $"+{effect.MovementSpeed:P0} movement";
                 float bonus = WorldrootGameplay.BuffDuration(caster);

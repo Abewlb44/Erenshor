@@ -77,6 +77,11 @@ namespace AscendantRealms
             IsEquippedAura(effect, player) ? ApplyAuraStat(effect, amount, player)
                 : StrengthenRankedBuff(spell, amount, player, rank);
 
+        // Same order as the game's on-hit roll: dungeon gear points, then the equipped aura's mastery and Aura Potency, then rebirths.
+        internal static int RolledStatusProc(Spell effect, Stats player) => Mathf.RoundToInt(RebirthBonuses.ProcChance(
+            ApplyAuraProc(effect, Mathf.RoundToInt(DungeonGearBonuses.AdjustProcChance(effect.AddProcChance, player)), player),
+            RebirthBonuses.Progress(player)));
+
         internal static int PreviewStatusProc(Spell effect, Stats player) => Mathf.RoundToInt(
             RebirthBonuses.ProcChance(ApplyAuraProc(effect, effect.AddProcChance, player), RebirthBonuses.Progress(player)));
 
@@ -100,9 +105,11 @@ namespace AscendantRealms
             }
             if (effect.AddProc != null && effect.AddProcChance > 0)
             {
-                int chance = Mathf.RoundToInt(RebirthBonuses.ProcChance(BoostAuraProc(effect.AddProcChance,
+                int geared = player == null ? effect.AddProcChance : Mathf.RoundToInt(DungeonGearBonuses.AdjustProcChance(effect.AddProcChance, player));
+                float chance = Mathf.RoundToInt(RebirthBonuses.ProcChance(BoostAuraProc(geared,
                     potency + FusionGameplay.AuraMasteryProcPotency(aura, player)), RebirthBonuses.Progress(player)));
-                yield return $"{chance}% chance: {effect.AddProc.SpellName}" + (chance == effect.AddProcChance ? "" : $" (base {effect.AddProcChance}%)");
+                chance = Mathf.Min(100f, chance * ProcChanceDisplay.StanceRate(player));
+                yield return $"{ProcChanceDisplay.Format(effect.AddProcChance, chance)} chance: {effect.AddProc.SpellName}";
             }
         }
 

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string] $GameDirectory, [switch] $Launch)
+param([string] $GameDirectory, [switch] $Launch, [switch] $SkipUpdate)
 
 $ErrorActionPreference = 'Stop'
 $payload = Join-Path $PSScriptRoot 'payload'
@@ -103,37 +103,71 @@ foreach ($entry in $destinations.GetEnumerator()) {
 $current = Join-Path $plugins 'AscendantRealms.dll'
 $built = Join-Path $payload $build[0].file
 if ((Get-Sha256 $built) -ne $build[0].dllSha256) { throw 'The packaged mod failed its checksum.' }
-if ((Test-Path -LiteralPath $current -PathType Leaf) -and
-    [Reflection.AssemblyName]::GetAssemblyName($current).Version -gt [version]$manifest.version) {
-    throw 'This game folder already has a newer Ascendant Realms build.'
+$stateFile = Join-Path $game '.ascendant-realms-install.json'
+
+# Keep a build that the GitHub updater installed for this exact game copy, or any newer build,
+# instead of rolling it back to the packaged one on every launch.
+$keepReason = $null
+if (Test-Path -LiteralPath $current -PathType Leaf) {
+    if ([Reflection.AssemblyName]::GetAssemblyName($current).Version -gt [version]$manifest.version) {
+        $keepReason = 'a newer Ascendant Realms build is already installed'
+    } elseif (Test-Path -LiteralPath $stateFile -PathType Leaf) {
+        $state = try { Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json } catch { $null }
+        if ($state -and $state.commit -and $state.gameSha256 -eq $gameHash -and $state.dllSha256 -eq (Get-Sha256 $current)) {
+            $keepReason = "the installed build came from GitHub commit $("$($state.commit)".Substring(0, 12))"
+        }
+    }
 }
 
-$backupRoot = Join-Path $game ('AscendantRealmsBackups\installer-' + (Get-Date -Format 'yyyyMMdd-HHmmssfff'))
-$stateFile = Join-Path $game '.ascendant-realms-install.json'
-if (Test-Path -LiteralPath $stateFile -PathType Leaf) {
-    New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
-    Copy-Item -LiteralPath $stateFile -Destination $backupRoot
-}
-foreach ($entry in $destinations.GetEnumerator()) {
-    $source = Join-Path $payload $entry.Value
-    $target = Join-Path $game $entry.Key
-    New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-    if (Test-Path -LiteralPath $target -PathType Leaf) {
-        $backup = Join-Path $backupRoot $entry.Key
-        New-Item -ItemType Directory -Path (Split-Path -Parent $backup) -Force | Out-Null
-        Copy-Item -LiteralPath $target -Destination $backup
+if ($keepReason) {
+    Write-Host "Keeping the installed mod files because $keepReason."
+} else {
+    $backupRoot = Join-Path $game ('AscendantRealmsBackups\installer-' + (Get-Date -Format 'yyyyMMdd-HHmmssfff'))
+    if (Test-Path -LiteralPath $stateFile -PathType Leaf) {
+        New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
+        Copy-Item -LiteralPath $stateFile -Destination $backupRoot
     }
-    Copy-Item -LiteralPath $source -Destination $target -Force
+    foreach ($entry in $destinations.GetEnumerator()) {
+        $source = Join-Path $payload $entry.Value
+        $target = Join-Path $game $entry.Key
+        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+        if (Test-Path -LiteralPath $target -PathType Leaf) {
+            $backup = Join-Path $backupRoot $entry.Key
+            New-Item -ItemType Directory -Path (Split-Path -Parent $backup) -Force | Out-Null
+            Copy-Item -LiteralPath $target -Destination $backup
+        }
+        Copy-Item -LiteralPath $source -Destination $target -Force
+    }
+    [ordered]@{
+        updateBaseCommit = $manifest.updateBaseCommit
+        version = $manifest.version
+        gameSha256 = $gameHash
+        dllSha256 = $build[0].dllSha256
+        coopSha256 = Get-Sha256 (Join-Path $payload 'shared/ErenshorCoop80Runtime.dll')
+        embeddedHeroic = $true
+    } | ConvertTo-Json | Set-Content -LiteralPath $stateFile -Encoding UTF8
+    Write-Host "Installed the packaged Ascendant Realms $($manifest.version)."
 }
-[ordered]@{
-    updateBaseCommit = $manifest.updateBaseCommit
-    version = $manifest.version
-    gameSha256 = $gameHash
-    dllSha256 = $build[0].dllSha256
-    coopSha256 = Get-Sha256 (Join-Path $payload 'shared/ErenshorCoop80Runtime.dll')
-    embeddedHeroic = $true
-} | ConvertTo-Json | Set-Content -LiteralPath $stateFile -Encoding UTF8
-Write-Host "Installed Ascendant Realms $($manifest.version). Use Play-With-Updates.bat from the game folder."
+
+# Bring the game copy up to date with GitHub's main branch. A failure leaves the installed build in place.
+if (!$SkipUpdate) {
+    $updater = Join-Path $game 'Update-AscendantRealms.ps1'
+    Write-Host 'Checking GitHub for Ascendant Realms updates...'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $updater -GameDirectory $game
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning ('Ascendant Realms could not update from GitHub, so this copy keeps its current build. ' +
+            'Automatic updates need an internet connection and the .NET SDK. ' +
+            'Co-op partners must be on the same build.')
+        if ($Launch) {
+            Write-Host 'Starting Erenshor in 15 seconds...'
+            Start-Sleep -Seconds 15
+        }
+    }
+}
+
 if ($Launch) {
+    foreach ($process in @(Get-Process Erenshor -ErrorAction SilentlyContinue)) {
+        if (!$process.Path -or $process.Path -eq $executable) { throw 'Close this copy of Erenshor before launching it again.' }
+    }
     Start-Process -FilePath $executable -WorkingDirectory $game -WindowStyle Normal
 }

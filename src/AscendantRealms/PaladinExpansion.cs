@@ -118,7 +118,7 @@ namespace AscendantRealms
             if (critical > 1f) critical += bonusCritical;
             int dealt = Hit(caster, enemy, Mathf.RoundToInt(amount * critical), canOpen: true,
                 type: element, spellName: name, periodic: periodic, masteryScaled: false,
-                damageLabelOverride: element == GameData.DamageType.Magic && (IsHolyRework(art) || art == PaladinArt.SealOfDawn || art == HallowedEdgeArt) ? "Holy" : null);
+                damageLabelOverride: element == GameData.DamageType.Magic && (IsHolyRework(art) || art == PaladinArt.SealOfDawn || art == HallowedEdgeArt || IsTwinLightsArt(art)) ? "Holy" : null);
             ConsiderKeystoneResonance(resonance, caster, enemy, dealt, element);
             if (dealt <= 0) return 0;
 #if PALADIN_FIXTURE
@@ -461,7 +461,7 @@ namespace AscendantRealms
                     + (t >= 3 ? $"\nRicochets slow enemies by {8 + t}% for 3s." : "")
                     + (t >= 4 ? "\nThe first hit generates 30% more threat." : "")
                     + (t >= 5 ? "\nThe first hit interrupts eligible spells and reduces armor by 6% for 6s." : ""),
-                PaladinArt.MoonlitReach => $"Smite a distant enemy for {damage} magic damage before resistance and apply a lunar mark for {6 + t}s. Syzygy and Eclipse Focus can consume it."
+                PaladinArt.MoonlitReach => $"Smite a distant enemy for {damage} magic damage before resistance and apply a lunar mark for {6 + t}s. Eclipse Focus can consume it."
                     + (t >= 3 ? $"\nSlows the target by {8 + t}% for 4s." : "")
                     + (t >= 5 ? "\nHitting an already marked enemy refunds 12% of the mana cost." : ""),
                 PaladinArt.Judgment => $"Deliver a close-range smite for {damage} physical damage and reduce armor by {3 + t}% for {5 + t}s. A landed hit releases your active seal."

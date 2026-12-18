@@ -130,7 +130,7 @@ namespace AscendantRealms
         }
 
         private static int ConvictionDamagePercent(PaladinArt art, int spent) =>
-            spent * (art == PaladinArt.Verdict ? 7 : art == PaladinArt.Syzygy ? 6 : 8);
+            spent * (art == PaladinArt.Verdict ? 7 : art == PaladinArt.Syzygy ? WhirlOrbPercent : 8);
 
         private static string ConvictionDescription(PaladinArt art, int rank)
         {
@@ -139,9 +139,6 @@ namespace AscendantRealms
                 PaladinArt.Verdict => $"Spends your Conviction for {ConvictionDamagePercent(art, 1)}% more damage per orb, up to 5 orbs."
                     + (rank >= 8 ? " Each spent stack also adds 5 percentage points to critical damage." : "")
                     + (rank >= 10 ? " Spending at least 3 on a sundered target releases the shockwave even if it survives." : ""),
-                PaladinArt.Syzygy => $"Spends your Conviction for {ConvictionDamagePercent(art, 1)}% more damage per orb, up to 5 orbs."
-                    + (rank >= 6 ? " Spending at least 2 on a marked target echoes to one nearby marked enemy." : "")
-                    + (rank >= 10 ? " Spending at least 3 allows the echo to reach two marked enemies." : ""),
                 PaladinArt.GuardiansResolve => "Spends your Conviction for a 12% larger initial ward per orb, up to 5 orbs."
                     + (rank >= 4 ? " Spending at least 2 adds a counterattack." : "")
                     + (rank >= 10 ? " Spending at least 3 exposes enemies struck by your counters." : ""),
@@ -158,17 +155,6 @@ namespace AscendantRealms
                 _ => ""
             };
             return spend.Length == 0 ? "" : "\n\n" + spend;
-        }
-
-        private void EchoSyzygy(Stats player, Character primary, int amount, int targets)
-        {
-            var caster = player.Myself;
-            foreach (var target in EnemiesNear(caster, primary.transform.position, 7f)
-                .Where(enemy => enemy != primary && HasPaladinMark(enemy)).Take(targets))
-            {
-                KeystoneVisuals.PaladinTransfer(PaladinArt.Syzygy, primary.transform, target.transform);
-                ExpansionHit(player, target, PaladinArt.Syzygy, amount, award: false);
-            }
         }
 
         private void ScheduleConvictionHeal(Stats player, Character ally, int spent, int rank)

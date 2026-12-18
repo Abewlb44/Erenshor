@@ -28,7 +28,7 @@ namespace AscendantRealms
         {
             /* 0 Last Rampart */            (Guardian, NoAspect, OpenerState.None),
             /* 1 Judgment of Reckoning */   (Finisher, SunAspect, OpenerState.None),
-            /* 2 Syzygy */                  (Finisher, MoonAspect, OpenerState.None),
+            /* 2 Solstice Whirl */          (Finisher, MoonAspect, OpenerState.None),
             /* 3 Dawnseal */                (Guardian, SunAspect, OpenerState.None),
             /* 4 Judgment of the Bulwark */ (Opener, SunAspect, OpenerState.Sunder),
             /* 5 Slash and Bash */          (Builder, SunAspect, OpenerState.None),
@@ -65,7 +65,7 @@ namespace AscendantRealms
             /* 36 Radiant Arsenal */        (Builder, SunAspect, OpenerState.None),
             /* 37 Seal of the Wellspring */ (Builder, MoonAspect, OpenerState.None),
             /* 38 Everlasting Light */      (Guardian, MoonAspect, OpenerState.None),
-            /* 39 Balanced Orbit */         (Opener, MoonAspect, OpenerState.Moonlit)
+            /* 39 Eclipse Parry */          (Opener, MoonAspect, OpenerState.Moonlit)
         };
 
         private sealed class RoleCast
@@ -470,7 +470,7 @@ namespace AscendantRealms
             var chest = caster.position + Vector3.up * 1.05f;
             KeystoneParticles.Emit(chest, new Color(1f, .8f, .35f), KeystoneParticles.Motion.Stars, 14, .9f, .8f, caster);
             KeystoneParticles.Emit(chest, new Color(.62f, .76f, 1f), KeystoneParticles.Motion.Wisps, 14, .9f, .8f, caster);
-            PaladinImpact(FusionGameplay.PaladinArt.Syzygy, caster.position, .7f, sound: true, secondary: false);
+            PaladinImpact(FusionGameplay.PaladinArt.EclipseFocus, caster.position, .7f, sound: true, secondary: false);
         }
     }
 }

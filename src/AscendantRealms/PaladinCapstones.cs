@@ -69,6 +69,7 @@ namespace AscendantRealms
                 => "a two-handed melee weapon",
             PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte => "a one-handed melee weapon and shield",
             PaladinArt.Rampart => "a shield",
+            _ when IsTwinLightsArt(art) => "a melee weapon",
             _ => null
         };
 
@@ -80,6 +81,7 @@ namespace AscendantRealms
             PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte => HasPaladinShield
                 && PaladinPrimary is Item weapon && weapon.ThisWeaponType == Item.WeaponType.OneHandMelee && weapon.WeaponDmg > 0,
             PaladinArt.Rampart => HasPaladinShield,
+            _ when IsTwinLightsArt(art) => HasPaladinMeleeWeapon,
             _ => true
         };
 

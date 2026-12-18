@@ -22,7 +22,8 @@ namespace AscendantRealms
             PaladinArt.PiercingLight => 3200,
             PaladinArt.LightForTheWounded => 2875,
             PaladinArt.MindOfTheFirmament => 3850,
-            PaladinArt.BalancedOrbit => 2950,
+            PaladinArt.BalancedOrbit => 2400, // Eclipse Parry counter
+            PaladinArt.Syzygy => 2200,        // Solstice Whirl (hits every enemy in range)
             _ => 0
         };
 
@@ -40,7 +41,8 @@ namespace AscendantRealms
 
         private static School PaladinRoleSchool(PaladinArt art) => art switch
         {
-            PaladinArt.CircleOfStone or PaladinArt.MarchOfTheResolute or PaladinArt.VowOfSteel => School.Physical,
+            PaladinArt.CircleOfStone or PaladinArt.MarchOfTheResolute or PaladinArt.VowOfSteel
+                or PaladinArt.Syzygy or PaladinArt.BalancedOrbit => School.Physical,
             PaladinArt.SolarReserve => School.Elemental,
             PaladinArt.SilverSanctuary => School.Void,
             _ => School.Magic
@@ -298,19 +300,6 @@ namespace AscendantRealms
                     }
                     if (tier >= 5 && prisms.Length == 0) MarkTierExposure(target, 7);
                     break;
-                case PaladinArt.BalancedOrbit:
-                    ApplyPaladinOppositeMark(target, name, tier >= 2 ? 9f : 6f);
-                    if (!priorMark) break;
-                    var partner = TierEnemies(caster, center, target, 4, tier >= 4 ? 9f : 6f)
-                        .FirstOrDefault(HasPaladinMark);
-                    if (partner != null)
-                    {
-                        KeystoneVisuals.PaladinTransfer(art, target.transform, partner.transform);
-                        if (Strike(partner, tier >= 3 ? .49f : .36f) > 0 && tier >= 5)
-                            ApplyPaladinOppositeMark(partner, name, 9f);
-                    }
-                    else if (tier >= 1) ApplyShortSlow(target, 16, 4f);
-                    break;
             }
 
             void HealFromRole(int percent, int landed, Character ally, int healingPercentCap)
@@ -356,7 +345,7 @@ namespace AscendantRealms
                 PaladinArt.PiercingLight => $"Strike for {hit}, with {(tier >= 3 ? 38 : 25)}% bonus damage if the enemy is casting.",
                 PaladinArt.LightForTheWounded => $"Strike for {hit}. If an ally within range is below {WoundedLightHealthThreshold(tier)}% HP, deal {WoundedLightDamageBonus(tier)}% bonus damage and spend your Conviction for 6% more damage per orb, up to 5 orbs.",
                 PaladinArt.MindOfTheFirmament => $"Strike for {Pct(power, 55):N0} magic damage before resistance, then release two prisms. A prism hits a different nearby engaged enemy for {(tier >= 4 ? 35 : 28)}% of the damage budget, or returns to the first target for 22.5%.",
-                PaladinArt.BalancedOrbit => $"Strike for {hit} and flip the enemy’s solar or lunar mark. If the first target was already marked, the hit can arc to one other marked enemy for {(tier >= 3 ? 49 : 36)}% damage.",
+                _ when IsTwinLightsArt(art) => TwinLightsDescription(art, rank, player),
                 _ => throw new ArgumentOutOfRangeException(nameof(art))
             };
             return effect;
@@ -379,7 +368,7 @@ namespace AscendantRealms
             PaladinArt.PiercingLight => new[] { "Expose the enemy to 4% extra damage from the next group hit, or 8% if they were casting.", "Hitting during a cast slows by 16% for 4s.", "The bonus against a casting enemy reaches 38%.", "A landed hit against a surviving caster refunds 12% of this cast’s mana.", "Punishing a cast also Sunders the enemy for 7s." },
             PaladinArt.LightForTheWounded => new[] { "Look for wounded allies within 14m.", "A qualifying ally gains a 4% maximum-HP ward for 5s.", "The qualifying health threshold rises to 55%.", "The ally’s ward rises to 7% maximum HP.", "The damage bonus for defending a wounded ally reaches 35%, before Conviction." },
             PaladinArt.MindOfTheFirmament => new[] { "Prisms seek enemies within 8m.", "The two prisms can seek two different enemies.", "Prisms that split off mark their targets for 5s.", "A prism that changes targets deals 35% of the damage budget.", "If both prisms return, expose the first target to 7% more damage from the next group hit." },
-            PaladinArt.BalancedOrbit => new[] { "Slow the first target by 16% for 4s if a marked hit has nobody to arc to.", "The mark lasts 9s.", "The arc rises to 49% damage.", "The arc can reach a marked enemy within 9m.", "A landed arc also flips the recipient’s mark." },
+            _ when IsTwinLightsArt(art) => TwinLightsMilestones(art),
             _ => Array.Empty<string>()
         };
     }

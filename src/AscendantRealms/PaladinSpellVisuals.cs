@@ -32,7 +32,7 @@ namespace AscendantRealms
         {
             Art.Rampart => new("Minor Protection", "Indestructability", "MagicShield", Delivery.Ward, 1.18f),
             Art.Verdict => new("Brax's Fury", "Smite", "FX_SwordSlash_01", Delivery.Scripted, 1.15f, "Stunning Strike"),
-            Art.Syzygy => new("Moon Bolt", "Moonburst", "FX_SunBlast", Delivery.Bolt),
+            Art.Syzygy => new("Moon Bolt", "Moonburst", "FX_SwordSlash_01", Delivery.Strike, 1.2f, "Sever"),
             Art.Dawnseal => new("Healing", "Protection", "Magic circle Stars", Delivery.Ward),
             Art.IronVigil => new("Concuss", "Mithril Shards", "MagicShield", Delivery.Scripted, 1f, "Shield Bash"),
             Art.SlashAndBash => new("Sever", "Concuss", "FX_SwordSlash_01", Delivery.Strike, 1.14f, "Sever"),
@@ -69,7 +69,7 @@ namespace AscendantRealms
             Art.RadiantArsenal => new("Soluna's Solar Invigoration", "Sunburst", "RedOrbit", Delivery.Ward, .92f),
             Art.SealOfTheWellspring => new("Windblessed", "Windblessed", "Wind", Delivery.Ward, 1.04f),
             Art.EverlastingLight => new("Group Regrowth", "Planar Healing", "FX_Healing", Delivery.Ward, 1.1f),
-            Art.BalancedOrbit => new("Moon Bolt", "Solar Winds", "FX_MoonBlast", Delivery.Bolt),
+            Art.BalancedOrbit => new("Minor Protection", "Moonburst", "MagicShield", Delivery.Ward, 1.1f),
             _ => throw new ArgumentOutOfRangeException(nameof(art))
         };
 

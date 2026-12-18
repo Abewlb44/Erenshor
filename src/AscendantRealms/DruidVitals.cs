@@ -287,13 +287,17 @@ namespace AscendantRealms
                 DrawStatusSprite(PaladinSpell(HallowedEdgeArt).SpellIcon, hallowedEdge.Expires, EdgeDuration(edgeTier),
                     $"{PaladinArtName(HallowedEdgeArt)} · Weapon hits release a Holy shock every {EdgeInterval(edgeTier):0.#}s");
             }
+            if (EclipseParryActive(player.Myself))
+                DrawStatusSprite(PaladinSpell(EclipseParryArt).SpellIcon, eclipseParry.Until, EclipseParrySeconds,
+                    $"{PaladinArtName(EclipseParryArt)} · Parries {ParryBlockPercent(PaladinTier(eclipseParry.Rank))}% of a melee hit and counters",
+                    eclipseParry.Charges);
             foreach (var aura in paladinAuras)
                 if (aura.Value.Until > Time.time && OwnPaladinArt(aura.Key))
                     DrawStatusSprite(PaladinSpell(aura.Key).SpellIcon, aura.Value.Until, AuraDuration(aura.Key, PaladinTier(aura.Value.Rank)),
                         $"{PaladinArtName(aura.Key)} · Group aura within {AuraRadius(aura.Key):0}m · {AuraStatSummary(aura.Key, PaladinTier(aura.Value.Rank))}"
                         + (InAura(aura.Key, player.Myself, player.Myself) ? "" : " · You are outside its area"));
             if (EclipseReady)
-                DrawStatusSprite(PaladinSpell(PaladinArt.Syzygy).SpellIcon, eclipseReadyUntil, EclipseHold,
+                DrawStatusSprite(PaladinSpell(PaladinArt.EclipseFocus).SpellIcon, eclipseReadyUntil, EclipseHold,
                     "Eclipse · Your next keystone is free and its combos count one orb higher");
             foreach (var effect in boons)
             {

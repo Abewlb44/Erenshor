@@ -21,7 +21,7 @@ namespace AscendantRealms
         {
             PaladinArt.Rampart => "A landed Shield Bash wards you for half its damage, up to 3% of your maximum HP, for 5s. Once every 12s.",
             PaladinArt.Verdict => "With a two-handed melee weapon, Celestial Smite follows a landed strike with bonus Magic damage equal to 8% of its hit, up to 4 per character level. Once every 8s.",
-            PaladinArt.Syzygy => "Moon Bolt and Moon Bolt II restore 4% of the HP they remove as mana, up to 1% of your maximum mana. Once every 8s. Their Syzygy marks also last 3s longer.",
+            PaladinArt.Syzygy => "Moon Bolt and Moon Bolt II restore 4% of the HP they remove as mana, up to 1% of your maximum mana. Once every 8s. Their lunar marks also last 3s longer.",
             _ => "When Minor Healing restores HP, its recipient gains +4 Magic, Elemental, and Poison resistance for 6s. A recipient can gain this protection once every 8s."
         };
 

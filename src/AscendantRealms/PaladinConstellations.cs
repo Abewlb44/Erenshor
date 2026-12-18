@@ -40,7 +40,7 @@ namespace AscendantRealms
             new Branch("Sunforged", "Hammer of Daybreak", "Radiant Arsenal", AtlasStat.MeleeDamage, AtlasStat.Strength, AtlasStat.FireDamage, AtlasStat.ElementalResistance),
             new Branch("Oathsworn", "Seal of the Dawn", "Seal of the Wellspring", AtlasStat.Armor, AtlasStat.Dexterity, AtlasStat.MeleeDamage, AtlasStat.Health),
             new Branch("Chalice Keeper", "Hallowed Chalice", "Everlasting Light", AtlasStat.ManaRegeneration, AtlasStat.Wisdom, AtlasStat.Healing, AtlasStat.Mana),
-            new Branch("Twin Lights", "Syzygy", "Balanced Orbit", AtlasStat.MagicDamage, AtlasStat.Intelligence, AtlasStat.ManaEfficiency, AtlasStat.Mana)
+            new Branch("Twin Lights", "Solstice Whirl", "Eclipse Parry", AtlasStat.MeleeDamage, AtlasStat.Intelligence, AtlasStat.MagicDamage, AtlasStat.Strength)
         };
         private static readonly int[] ArtBranches = { 0, 1, 19, 6, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 };
         private static int CapstoneBranch(int branch) => branch == 1 ? 5 : branch == 5 ? 1 : branch;

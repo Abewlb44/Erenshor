@@ -38,7 +38,7 @@ namespace AscendantRealms
         {
             new PaladinArtInfo("Last Rampart", "Bastion of Soluna", "Shield Bash", 58, 45, 0, 0),
             new PaladinArtInfo("Judgment of Reckoning", "Oathblade", "Celestial Smite", 60, 38, 0, 4),
-            new PaladinArtInfo("Syzygy", "Twin Lights", "Moon Bolt", 45, 35, .65f, 30),
+            new PaladinArtInfo("Solstice Whirl", "Twin Lights", "Moon Bolt", 45, 18, 0f, 5),
             new PaladinArtInfo("Dawnseal", "Faithguard", "Minor Healing", 70, 50, .45f, 60),
             new PaladinArtInfo("Judgment of the Bulwark", "Shieldbearer", "Shield Bash", 58, 36, .25f, 24),
             new PaladinArtInfo("Slash and Bash", "Vanguard", "Shield Bash", 54, 35, .22f, 4.5f),
@@ -75,7 +75,7 @@ namespace AscendantRealms
             new PaladinArtInfo("Radiant Arsenal", "Sunforged", "Sunburst", 64, 44, .25f, 0),
             new PaladinArtInfo("Seal of the Wellspring", "Oathsworn", "Minor Healing", 32, 8, 0, 0),
             new PaladinArtInfo("Everlasting Light", "Chalice Keeper", "Minor Healing", 67, 45, .45f, 27),
-            new PaladinArtInfo("Balanced Orbit", "Twin Lights", "Moon Bolt", 64, 41, .55f, 29)
+            new PaladinArtInfo("Eclipse Parry", "Twin Lights", "Moon Bolt", 40, 24, 0f, 0)
         };
         private const string PaladinSpellPrefix = "ar_paladin_";
         private const string PaladinScrollPrefix = "ar_paladin_scroll_";
@@ -230,7 +230,7 @@ namespace AscendantRealms
 
         private static bool IsPaladinAttack(PaladinArt art) =>
             IsBladeArt(art) ? IsBladeAttack(art) : art == PaladinArt.SealOfDawn || IsCelestialWeaponArt(art) || (!IsPaladinSeal(art) && (IsHolyRework(art) ? IsHolyJudgment(art) || art == PaladinArt.KeepTheCandle
-                : art is PaladinArt.Verdict or PaladinArt.Syzygy or PaladinArt.IronVigil or PaladinArt.MoonlitReach
+                : art is PaladinArt.Verdict or PaladinArt.IronVigil or PaladinArt.MoonlitReach
                 or PaladinArt.Judgment or PaladinArt.EclipseFocus or PaladinArt.Consecration or PaladinArt.UnyieldingSentence
                 || HasPaladinRole(art) || IsPaladinCapstone(art) && CapstoneAttack(art)));
 
@@ -311,6 +311,7 @@ namespace AscendantRealms
                 return CanOpenAgainst(target, player.Myself) && Near(player.Myself, target, PaladinRange(art, player)) && Visible(target);
             }
             if (IsHolyRework(art)) return HolyArtTarget(player, art, choice, out target);
+            if (IsTwinLightsArt(art)) return TwinLightsTarget(player, art, out target);
             if (HasPaladinRole(art)) return PaladinRoleTarget(player, art, choice, out target);
             if (IsPaladinCapstone(art)) return CapstoneTarget(player, art, choice, out target);
             if (ExtendedPaladinArt(art)) return ExpansionTarget(player, art, choice, out target);
@@ -420,8 +421,7 @@ namespace AscendantRealms
             amount += PaladinIntelligenceDamage(player, art == PaladinArt.Verdict ? GameData.DamageType.Physical : PaladinElement(art));
             float school = art == PaladinArt.Verdict ? WorldrootGameplay.PhysicalDamagePercent(player) : 0f;
             var (spellBonus, specific) = WorldrootGameplay.SpellDamageModifiers(player, PaladinSpell(art), periodic: false);
-            float payoff = !marked ? 1f : art == PaladinArt.Syzygy ? (rank >= 10 ? 1.35f : 1.25f)
-                : rank >= 10 ? 1.12f : 1.06f;
+            float payoff = !marked ? 1f : rank >= 10 ? 1.12f : 1.06f;
             return Mathf.Max(1, Mathf.RoundToInt(RankedDamage(amount * (1f + school / 100f)
                 * (1f + spellBonus / 100f) * (1f + specific / 100f), rank)
                 * payoff * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
@@ -485,6 +485,11 @@ namespace AscendantRealms
                 ReleaseHolyArt(player, target, art, rank);
                 return;
             }
+            if (IsTwinLightsArt(art))
+            {
+                ReleaseTwinLights(player, art, rank);
+                return;
+            }
             if (HasPaladinRole(art))
             {
                 ReleasePaladinRole(player, target, art, rank, mana);
@@ -517,7 +522,7 @@ namespace AscendantRealms
                 return;
             }
 
-            bool marked = art == PaladinArt.Syzygy ? HasPaladinMark(target) : rank >= 4 && HasSunder(target);
+            bool marked = rank >= 4 && HasSunder(target);
             int spent = SpendConviction(caster, art);
             string key = PaladinKey(art);
             var resonance = BeginKeystoneResonance(player, key, info.Name);
@@ -543,19 +548,7 @@ namespace AscendantRealms
             if (art == PaladinArt.Verdict && rank >= 10 && dealt > 0 && (!survived || marked && spent >= 3))
                 CapstoneSplash(player, target, art, Pct(dealt, 25), 2, GameData.DamageType.Magic);
             if (!marked) return;
-            if (art == PaladinArt.Syzygy)
-            {
-                if (dealt > 0 && rank >= 6 && spent >= 2)
-                    EchoSyzygy(player, target, Math.Max(1, Pct(dealt, 25)), rank >= 10 && spent >= 3 ? 2 : 1);
-                if (dealt > 0 || rank < 8)
-                {
-                    if (paladinMarks.TryGetValue(target, out var mark))
-                        ClearEnemyDebuff(target, mark.Lunar ? EnemyDebuff.PaladinMoonlit : EnemyDebuff.PaladinSunlit);
-                    paladinMarks.Remove(target);
-                }
-                if (dealt > 0 && rank >= 4) RestoreMana(player, Mathf.Max(1, Pct(mana, 15)), info.Name);
-            }
-            else if (dealt > 0)
+            if (dealt > 0)
             {
                 ConsumePaladinSunder(target);
                 if (rank >= 6 && (!survived || rank >= 8 && target.MyStats.Level >= player.Level + 2))
@@ -713,6 +706,7 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             if (defender == attacker || Friendly(attacker, player.Myself)) return damage;
             damage = ResolveHolyGuard(defender, attacker, damage, physical);
+            damage = ResolveEclipseParry(defender, attacker, damage, physical);
             if (physical && periodicHitDepth == 0 && !periodicKeystoneHit
                 && rampart.Owner == defender && rampart.End > Time.time && rampart.Charges > 0 && HasPaladinShield)
             {
@@ -825,6 +819,7 @@ namespace AscendantRealms
             ResetCelestialCombos();
             ResetPaladinRotation();
             ResetPaladinAuras();
+            eclipseParry = default;
             ClearPaladinJudgment();
             ClearHolyMercy();
             holyGuard = default;
@@ -858,6 +853,9 @@ namespace AscendantRealms
             if (IsHolyRework(art))
                 return HolyArtDescription(art, rank, player)
                     + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.##}s recharge";
+            if (IsTwinLightsArt(art))
+                return TwinLightsDescription(art, rank, player)
+                    + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.##}s recharge";
             if (HasPaladinRole(art))
                 return PaladinRoleDescription(art, rank, player)
                     + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.##}s recharge";
@@ -886,12 +884,6 @@ namespace AscendantRealms
                         + (rank >= 6 ? "\nA sundered kill returns some mana." : "")
                         + (rank >= 8 ? "\nCritical damage rises by 15 percentage points. A hit against a sundered higher-level enemy can return mana without a kill." : "")
                         + (rank >= 10 ? "\nA finishing blow sends 25% of its landed damage as Magic damage to up to two nearby engaged enemies." : "");
-                    break;
-                case PaladinArt.Syzygy:
-                    effect = $"Deals {PaladinDamage(player, art, rank, false)} magic damage before resists. A landed native Moon Bolt, Moonburst, or Sunburst primes the target for {PaladinDamage(player, art, rank, true)} damage."
-                        + $"\nThe mark lasts {(rank >= 6 ? 10 : rank >= 2 ? 9 : 8)} seconds before starter-star bonuses."
-                        + (rank >= 4 ? "\nA landed marked hit refunds 15% of the mana cost." : "")
-                        + (rank >= 8 ? "\nA fully resisted hit leaves the mark in place." : "");
                     break;
                 default:
                     var ally = target != null && Friendly(target, player.Myself) ? target : player.Myself;

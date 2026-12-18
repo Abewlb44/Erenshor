@@ -9,7 +9,7 @@ namespace AscendantRealms
     // Sun and Moon combos. Casting a Paladin keystone spends your stored Conviction: Sun orbs fire that keystone's
     // Sun combo, Moon orbs its Moon combo, and holding both fires both. A combo's main effect scales with the orbs
     // it spent; spending 3+ adds a second effect and 5 a third. Keystones that already spend Conviction for their own
-    // bonus (Verdict, Syzygy, ...) keep doing so, and their combos use the same orbs.
+    // bonus (Verdict, Solstice Whirl, ...) keep doing so, and their combos use the same orbs.
     // Effects that touch enemies apply when that keystone's damage lands during the next 10 seconds; effects on you or
     // an ally apply when it is cast. These stack on top of the mastery and fusion tiers.
     internal sealed partial class FusionGameplay
@@ -67,7 +67,7 @@ namespace AscendantRealms
         {
             /* 0 Last Rampart */            (C(ArmorFx, 3, S(WardFx, 5), S(HealFx, 8)),   C(Resist, 2, S(WardFx, 4), S(ManaFx, 5))),
             /* 1 Judgment of Reckoning */   (C(Holy, 4, S(Break, 8), S(Burn, 30)),        C(Leech, 3, S(ManaFx, 3), S(StunFx, 1f))),
-            /* 2 Syzygy */                  (C(Holy, 3, S(SunMark), S(Splash, 40)),       C(ManaFx, 1, S(Slow, 20), S(Expose, 6))),
+            /* 2 Solstice Whirl */          (C(Holy, 3, S(Splash, 30), S(Break, 5)),      C(Slow, 4, S(Expose, 5), S(HealFx, 6))),
             /* 3 Dawnseal */                (C(WardFx, 2, S(ArmorFx, 8), S(HealFx, 8)),   C(Resist, 2, S(WardFx, 4), S(ManaFx, 4))),
             /* 4 Judgment of the Bulwark */ (C(Holy, 5, S(Splash, 35), S(Break, 5)),     C(Threat, 10, S(Slow, 25), S(WardFx, 5))),
             /* 5 Slash and Bash */          (C(Holy, 4, S(Burn, 20), S(StunFx, .8f)),     C(Slow, 5, S(Kick), S(ArmorFx, 8))),
@@ -104,7 +104,7 @@ namespace AscendantRealms
             /* 36 Radiant Arsenal */        (C(Holy, 5, S(Burn, 20), S(Splash, 30)),      C(Leech, 2, S(ManaFx, 3), S(Slow, 25))),
             /* 37 Seal of the Wellspring */ (C(Holy, 2, S(Burn, 15), S(Splash, 25)),      C(ManaFx, 1, S(Resist, 6), S(HealFx, 5))),
             /* 38 Everlasting Light */      (C(HealFx, 2, S(WardFx, 5), S(ArmorFx, 8)),   C(Resist, 2, S(ManaFx, 3), S(WardFx, 6))),
-            /* 39 Balanced Orbit */         (C(Holy, 4, S(SunMark), S(Splash, 35)),       C(Holy, 4, S(MoonMark), S(Expose, 6)))
+            /* 39 Eclipse Parry */          (C(WardFx, 3, S(ArmorFx, 8), S(Holy, 25)),    C(Resist, 2, S(Leech, 6), S(MoonMark)))
         };
 
         private const float ComboWindow = 10f;

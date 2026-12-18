@@ -68,7 +68,12 @@ namespace AscendantRealms
 
         private static bool ApplyPlayerHasteCurve(Stats stats)
         {
-            if (!HeroicCombatCaps.UsesCurves(stats.Myself)) return false;
+            if (!HeroicCombatCaps.UsesCurves(stats.Myself))
+            {
+                // Group members use the vanilla haste clamp; Silver Vigil's attack haste is added before it.
+                NativeHaste(stats) += AuraStatFor(stats, AuraStat.AttackHaste);
+                return false;
+            }
             ref float haste = ref NativeHaste(stats);
             float progress = RebirthBonuses.Progress(stats);
             haste = RebirthBonuses.Haste(haste + EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Quickstrike)
@@ -112,9 +117,16 @@ namespace AscendantRealms
         {
             var game = active;
             var player = GameData.PlayerStats;
-            if (__0 <= 0 || !__5 || game == null || !game.weaponHit || game.resolver != null || game.addedDamage ||
-                __3 != player?.Myself || __instance == null || Friendly(__instance, __3)) return;
-            __0 = Scale(__0, RebirthBonuses.WeaponCriticalDamageBonus(player) + AuraStatFor(player, AuraStat.CritDamage));
+            if (__0 <= 0 || !__5 || game == null || game.resolver != null || game.addedDamage || player == null ||
+                __3 == null || __instance == null || Friendly(__instance, __3)) return;
+            if (__3 == player.Myself)
+            {
+                if (game.weaponHit) __0 = Scale(__0, RebirthBonuses.WeaponCriticalDamageBonus(player) + AuraStatFor(player, AuraStat.CritDamage));
+                return;
+            }
+            // Group members' critical hits get Banner of Conviction's critical damage.
+            float banner = AuraStatFor(__3.MyStats, AuraStat.CritDamage);
+            if (banner > 0f) __0 = Scale(__0, banner);
         }
 
         private static IEnumerable<CodeInstruction> ApplyProjectileSustain(IEnumerable<CodeInstruction> instructions)

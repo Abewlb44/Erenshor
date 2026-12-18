@@ -191,9 +191,15 @@ namespace AscendantRealms
                     || dawnTier >= 4 && InConsecration(enemy);
                 int share = DawnHolyShare(dawnTier) * (opened ? 2 : 1);
                 TrainAura(DawnAuraArt);
-                if (Hit(caster, enemy, AuraScaled(DawnAuraArt, damage * share / 100f), type: GameData.DamageType.Magic,
-                        spellName: PaladinArtName(DawnAuraArt), masteryScaled: false, damageLabelOverride: "Holy") > 0)
-                    KeystoneVisuals.ComboSpark(enemy.transform, lunar: false);
+                int shareHit;
+                dawnShareHit = true;
+                try
+                {
+                    shareHit = Hit(caster, enemy, AuraScaled(DawnAuraArt, damage * share / 100f), type: GameData.DamageType.Magic,
+                        spellName: PaladinArtName(DawnAuraArt), masteryScaled: false, damageLabelOverride: "Holy");
+                }
+                finally { dawnShareHit = false; }
+                if (shareHit > 0) KeystoneVisuals.ComboSpark(enemy.transform, lunar: false);
                 if (dawnTier >= 2 && attacker == caster && PaladinTargetSurvives(enemy)
                     && (!dawnMarkReady.TryGetValue(enemy, out float markReady) || markReady <= Time.time))
                 {

@@ -78,7 +78,8 @@ namespace AscendantRealms
         private static void BoostAuraDamage(Character __instance, ref int __0, GameData.DamageType __2, Character __3)
         {
             var game = active;
-            if (game == null || __0 <= 0 || __3 == null || game.addedDamage || game.paladinAuras.Count == 0) return;
+            // Keystone and other mod hits arrive here too (flagged as added damage); only Dawn's own Holy share is skipped.
+            if (game == null || __0 <= 0 || __3 == null || game.dawnShareHit || game.paladinAuras.Count == 0) return;
             if (__2 != GameData.DamageType.Physical && __2 != GameData.DamageType.Magic && __2 != GameData.DamageType.Elemental) return;
             var caster = GameData.PlayerStats?.Myself;
             if (caster == null || Friendly(__instance, caster)) return;
@@ -88,6 +89,7 @@ namespace AscendantRealms
 
         // Stats that are read when stats are recalculated (attack bonus, Resonance, attack haste) need a refresh as
         // allies walk in and out of the area and when an aura starts or ends.
+        private bool dawnShareHit;
         private float nextAuraStatRefresh;
         private bool auraStatsDirty;
 

@@ -12,15 +12,12 @@ namespace AscendantRealms
         private static int PaladinRolePower(PaladinArt art) => art switch
         {
             PaladinArt.EnduringWard => 2340,
-            PaladinArt.GraceUnderPressure => 2250,
             PaladinArt.DawnsBlessing => 2650,
 
-            PaladinArt.MarchOfTheResolute => 2800,
             PaladinArt.PatientOrbit => 3240,
             PaladinArt.VowOfSteel => 3100,
             PaladinArt.SilverSanctuary => 2460,
             PaladinArt.RestoringVow => 1320,
-            PaladinArt.SolarReserve => 3320,
             PaladinArt.CircleOfStone => 790,
             PaladinArt.PiercingLight => 3200,
             PaladinArt.LightForTheWounded => 2875,

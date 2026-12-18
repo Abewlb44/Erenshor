@@ -51,7 +51,7 @@ namespace AscendantRealms
             new PaladinArtInfo("Enduring Ward", "Wardkeeper", "Minor Healing", 67, 48, .55f, 27),
             new PaladinArtInfo("Sundering Tide", "Inquisitor", "Stunning Strike", 40, 20, 0, 8),
             new PaladinArtInfo("Dawn’s Blessing", "Dawnkeeper", "Healing", 63, 45, .55f, 22),
-            new PaladinArtInfo("Grace Under Pressure", "Sanctuary", "Minor Healing", 66, 45, .35f, 0),
+            new PaladinArtInfo("Silver Vigil", "Sanctuary", "Protection", 38, 45, .3f, 0),
             new PaladinArtInfo("Bulwark Quake", "Astral Litany", "Shield Bash", 42, 24, 0, 0),
             new PaladinArtInfo("Hammer of Daybreak", "Sunforged", "Sunburst", 65, 45, .55f, 6),
             new PaladinArtInfo("Seal of the Dawn", "Oathsworn", "Celestial Smite", 30, 8, 0, 0),
@@ -59,14 +59,14 @@ namespace AscendantRealms
             new PaladinArtInfo("Crescent Riposte", "Bastion of Soluna", "Shield Bash", 57, 38, .25f, 4.5f),
             new PaladinArtInfo("Moonfall Cleave", "Templar", "Celestial Smite", 66, 42, .30f, 5),
             new PaladinArtInfo("Intercession", "Shieldbearer", "Shield Bash", 48, 34, .25f, 14),
-            new PaladinArtInfo("March of the Resolute", "Vanguard", "Minor Protection", 63, 46, .30f, 15),
+            new PaladinArtInfo("Banner of Conviction", "Vanguard", "Minor Protection", 36, 45, .3f, 0),
             new PaladinArtInfo("Patient Orbit", "Moon Sentinel", "Moonburst", 59, 39, .60f, 29),
             new PaladinArtInfo("Vow of Steel", "Oathblade", "Stunning Strike", 47, 32, .15f, 0),
             new PaladinArtInfo("Shelter of Soluna", "Faithguard", "Major Healing", 66, 46, .40f, 30),
             new PaladinArtInfo("Sunspire", "Solunarian Covenant", "Sunburst", 68, 45, .65f, 28),
             new PaladinArtInfo("Silver Sanctuary", "Eclipse Watch", "Minor Protection", 65, 45, .35f, 22),
             new PaladinArtInfo("Absolution", "Merciful Hand", "Major Healing", 57, 34, .45f, 30),
-            new PaladinArtInfo("Solar Reserve", "Sun Herald", "Sunburst", 62, 44, .50f, 30),
+            new PaladinArtInfo("Aura of Dawn", "Sun Herald", "Sunburst", 38, 45, .3f, 0),
             new PaladinArtInfo("Circle of Stone", "Wardkeeper", "Minor Protection", 69, 48, .55f, 25),
             new PaladinArtInfo("Piercing Light", "Inquisitor", "Moon Bolt II", 61, 42, .45f, 25),
             new PaladinArtInfo("Light for the Wounded", "Dawnkeeper", "Healing", 68, 43, .45f, 28),
@@ -369,6 +369,7 @@ namespace AscendantRealms
 
         private void UpdatePaladinCast(Stats player)
         {
+            UpdatePaladinAuras(player);
             if (paladinMarks.Count > 0)
                 foreach (var expired in paladinMarks.Where(entry => entry.Key == null || !entry.Key.Alive || entry.Value.Until <= Time.time)
                     .Select(entry => entry.Key).ToArray()) paladinMarks.Remove(expired);
@@ -821,6 +822,7 @@ namespace AscendantRealms
             ResetBladeArts();
             ResetCelestialCombos();
             ResetPaladinRotation();
+            ResetPaladinAuras();
             ClearPaladinJudgment();
             ClearHolyMercy();
             holyGuard = default;

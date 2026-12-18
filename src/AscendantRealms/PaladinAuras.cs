@@ -1,0 +1,221 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace AscendantRealms
+{
+    // Three group-buff keystones (Guardians) that replace weaker utility keystones in the same Atlas slots:
+    //   Sun Herald · Solar Reserve        -> Aura of Dawn: you and your group deal bonus Holy damage on every hit,
+    //                                         doubled against stunned, Sundered or Sunlit enemies.
+    //   Sanctuary · Grace Under Pressure  -> Silver Vigil: group armor, resists and regeneration, with an emergency ward.
+    //   Vanguard · March of the Resolute  -> Banner of Conviction: your group's hits build your Sun and Moon orbs and
+    //                                         heal them; at the top tier your Finisher combos count one orb higher.
+    // Their Sun/Moon combo effects reach every group member in range.
+    internal sealed partial class FusionGameplay
+    {
+        private const PaladinArt DawnAuraArt = PaladinArt.SolarReserve;
+        private const PaladinArt VigilAuraArt = PaladinArt.GraceUnderPressure;
+        private const PaladinArt BannerArt = PaladinArt.MarchOfTheResolute;
+        private const float AuraRange = 25f;
+
+        private readonly Dictionary<PaladinArt, (float Until, int Rank, GameObject Visual)> paladinAuras =
+            new Dictionary<PaladinArt, (float, int, GameObject)>();
+        private readonly Dictionary<Character, float> auraHitReady = new Dictionary<Character, float>();
+        private readonly Dictionary<Character, float> dawnMarkReady = new Dictionary<Character, float>();
+        private float nextVigilPulse, nextVigilWard, nextBannerOrb;
+        private bool bannerMoonNext;
+
+        internal static bool IsAuraArt(PaladinArt art) => art is DawnAuraArt or VigilAuraArt or BannerArt;
+
+        private static float AuraDuration(PaladinArt art, int tier) =>
+            ExtendBuff(20f + 2f * tier + (art == VigilAuraArt && tier >= 4 ? 4f : 0f));
+
+        private static int DawnHolyShare(int tier) => 6 + tier;
+        private static int VigilArmor(int tier) => 8 + 2 * tier;
+        private static int VigilResist(int tier) => 6 + tier;
+        private static float VigilRegen(int tier) => 1f + .2f * tier;
+        private static int BannerLifesteal(int tier) => 3 + tier;
+        private static float BannerOrbInterval(int tier) => tier >= 4 ? 1.5f : 2.5f;
+
+        private bool AuraActive(PaladinArt art, out int tier)
+        {
+            tier = 0;
+            if (!paladinAuras.TryGetValue(art, out var aura) || aura.Until <= Time.time || !OwnPaladinArt(art)) return false;
+            tier = PaladinTier(aura.Rank);
+            return true;
+        }
+
+        private static IEnumerable<Character> AuraGroup(Character caster) => Allies(caster).Distinct()
+            .Where(ally => ally != null && ally.Alive && ally.MyStats != null && Near(caster, ally, AuraRange));
+
+        private void ReleaseAura(Stats player, PaladinArt art, int rank)
+        {
+            var caster = player.Myself;
+            int tier = PaladinTier(rank);
+            float duration = AuraDuration(art, tier);
+            if (paladinAuras.TryGetValue(art, out var old) && old.Visual) Object.Destroy(old.Visual);
+            var visual = KeystoneVisuals.PaladinAuraRing(art, caster.transform, duration);
+            paladinAuras[art] = (Time.time + duration, rank, visual);
+            string name = PaladinArtName(art);
+            int members = 0;
+            foreach (var ally in AuraGroup(caster))
+            {
+                members++;
+                KeystoneVisuals.AuraTouch(art, ally.transform);
+                if (art == DawnAuraArt && tier >= 3) GrantRankResists(ally, 0, 6, 0, duration, name);
+                if (art == BannerArt && tier >= 3) FortifyRank(ally, 0, duration, 5);
+            }
+            if (art == VigilAuraArt) { nextVigilPulse = 0f; PulseVigil(player, tier); }
+            AddMasteryExperience(caster, PaladinKey(art));
+            ReportSpellResult(name, $"empowers {members} {(members == 1 ? "ally" : "allies")} for {duration:0}s.");
+        }
+
+        // Runs every frame from UpdatePaladinCast.
+        private void UpdatePaladinAuras(Stats player)
+        {
+            if (paladinAuras.Count == 0) return;
+            foreach (var art in paladinAuras.Keys.ToArray())
+            {
+                var aura = paladinAuras[art];
+                if (aura.Until > Time.time && player.Myself.Alive && OwnPaladinArt(art)) continue;
+                if (aura.Visual) Object.Destroy(aura.Visual);
+                paladinAuras.Remove(art);
+            }
+            if (AuraActive(VigilAuraArt, out int tier) && Time.time >= nextVigilPulse) PulseVigil(player, tier);
+        }
+
+        private void PulseVigil(Stats player, int tier)
+        {
+            nextVigilPulse = Time.time + 2f;
+            var caster = player.Myself;
+            string name = PaladinArtName(VigilAuraArt);
+            foreach (var ally in AuraGroup(caster))
+            {
+                var stats = ally.MyStats;
+                FortifyRank(ally, 0, 2.6f, VigilArmor(tier));
+                GrantRankResists(ally, VigilResist(tier), VigilResist(tier), VigilResist(tier), 2.6f, name);
+                if (stats.CurrentHP < stats.CurrentMaxHP)
+                    Heal(ally, Mathf.Max(1, Mathf.RoundToInt(stats.CurrentMaxHP * VigilRegen(tier) / 100f)), periodic: true);
+                if (tier >= 2) RestoreMana(stats, Mathf.Max(1, Pct(stats.GetCurrentMaxMana(), 1) / 2), name);
+            }
+            if (tier < 3 || Time.time < nextVigilWard) return;
+            int threshold = tier >= 5 ? 50 : 40;
+            var endangered = AuraGroup(caster).Where(ally => ally.MyStats.CurrentHP * 100L < (long)ally.MyStats.CurrentMaxHP * threshold)
+                .OrderBy(ally => ally.MyStats.CurrentHP / (float)Mathf.Max(1, ally.MyStats.CurrentMaxHP)).FirstOrDefault();
+            if (endangered == null) return;
+            nextVigilWard = Time.time + 8f;
+            Ward(endangered, StrengthenBuff(Pct(endangered.MyStats.CurrentMaxHP, tier >= 5 ? 10 : 6)), ExtendBuff(6f), scaleBuff: false, spellName: name);
+            KeystoneVisuals.AuraTouch(VigilAuraArt, endangered.transform);
+        }
+
+        // Any landed direct hit by you or a group member on an enemy.
+        private void ObserveAuraHit(Character attacker, Character enemy, int damage)
+        {
+            if (paladinAuras.Count == 0 || damage <= 0 || attacker == null || enemy == null || !enemy.Alive) return;
+            var player = GameData.PlayerStats;
+            var caster = player?.Myself;
+            if (caster == null || !caster.Alive || !Friendly(attacker, caster) || Friendly(enemy, caster) || !Near(caster, attacker, AuraRange)) return;
+            if (auraHitReady.TryGetValue(attacker, out float ready) && ready > Time.time) return;
+            auraHitReady[attacker] = Time.time + .5f;
+
+            if (AuraActive(DawnAuraArt, out int dawnTier))
+            {
+                bool opened = IsStunned(enemy) || HasSunder(enemy)
+                    || paladinMarks.TryGetValue(enemy, out var mark) && mark.Until > Time.time && !mark.Lunar
+                    || dawnTier >= 4 && InConsecration(enemy);
+                int share = DawnHolyShare(dawnTier) * (opened ? 2 : 1);
+                if (Hit(caster, enemy, Mathf.Max(1, Pct(damage, share)), type: GameData.DamageType.Magic,
+                        spellName: PaladinArtName(DawnAuraArt), masteryScaled: false, damageLabelOverride: "Holy") > 0)
+                    KeystoneVisuals.ComboSpark(enemy.transform, lunar: false);
+                if (dawnTier >= 2 && attacker == caster && PaladinTargetSurvives(enemy)
+                    && (!dawnMarkReady.TryGetValue(enemy, out float markReady) || markReady <= Time.time))
+                {
+                    dawnMarkReady[enemy] = Time.time + 6f;
+                    ApplyPaladinMark(enemy, lunar: false, 8f, PaladinArtName(DawnAuraArt));
+                }
+                if (dawnTier >= 5) RestoreMana(attacker.MyStats, Mathf.Max(1, Pct(attacker.MyStats.GetCurrentMaxMana(), 1) / 2));
+            }
+
+            if (AuraActive(BannerArt, out int bannerTier))
+            {
+                Heal(attacker, Mathf.Max(1, Pct(damage, BannerLifesteal(bannerTier))), fromDamage: true, damageHealLabel: PaladinArtName(BannerArt));
+                if (Time.time >= nextBannerOrb)
+                {
+                    nextBannerOrb = Time.time + BannerOrbInterval(bannerTier);
+                    int orbs = bannerTier >= 2 && IsStunned(enemy) ? 2 : 1;
+                    GainConviction(caster, inCombat: true, bannerMoonNext ? CelestialMark.Moon : CelestialMark.Sun, orbs);
+                    bannerMoonNext = !bannerMoonNext;
+                }
+            }
+        }
+
+        // Banner of Conviction at its top tier: Finisher combos count one orb higher.
+        private bool BannerEmpowersFinishers => AuraActive(BannerArt, out int tier) && tier >= 5;
+
+        private void ResetPaladinAuras()
+        {
+            foreach (var aura in paladinAuras.Values) if (aura.Visual) Object.Destroy(aura.Visual);
+            paladinAuras.Clear();
+            auraHitReady.Clear();
+            dawnMarkReady.Clear();
+        }
+
+        private string AuraDescription(PaladinArt art, int rank)
+        {
+            int t = PaladinTier(rank);
+            string range = $"you and group members within {AuraRange:0}m";
+            return art switch
+            {
+                DawnAuraArt => $"Raise an Aura of Dawn for {AuraDuration(art, t):0}s. Every direct hit by {range} adds {DawnHolyShare(t)}% of its damage as Holy damage, "
+                    + "doubled against stunned, Sundered or Sunlit enemies (once per 0.5s per attacker)."
+                    + (t >= 2 ? "\nYour hits mark enemies Sunlit, once per enemy every 6s." : "")
+                    + (t >= 3 ? "\nThe group gains +6 Elemental resistance while it lasts." : "")
+                    + (t >= 4 ? "\nThe doubled bonus also applies on hallowed ground." : "")
+                    + (t >= 5 ? "\nEach empowered hit restores 0.5% of the attacker's maximum mana." : ""),
+                VigilAuraArt => $"Raise a Silver Vigil for {AuraDuration(art, t):0}s. Every 2s, {range} gain +{VigilArmor(t)} armor and +{VigilResist(t)} Magic, Elemental and Poison resistance, "
+                    + $"and injured members regenerate {VigilRegen(t):0.#}% of their maximum HP."
+                    + (t >= 2 ? "\nEach pulse also restores 0.5% maximum mana." : "")
+                    + (t >= 3 ? $"\nThe most endangered member below {(t >= 5 ? 50 : 40)}% HP gets a {(t >= 5 ? 10 : 6)}% maximum-HP ward, once every 8s." : "")
+                    + (t >= 4 ? "\nLasts 4s longer." : ""),
+                _ => $"Plant a Banner of Conviction for {AuraDuration(art, t):0}s. Direct hits by {range} heal the attacker for {BannerLifesteal(t)}% of the damage "
+                    + $"and build your orbs, alternating Sun and Moon, once every {BannerOrbInterval(t):0.#}s."
+                    + (t >= 2 ? "\nA hit on a stunned enemy builds two orbs." : "")
+                    + (t >= 3 ? "\nThe group gains +5 armor while it stands." : "")
+                    + (t >= 5 ? "\nWhile it stands, your Finisher combos count one orb higher." : "")
+            };
+        }
+
+        private static string[] AuraMilestones(PaladinArt art) => art switch
+        {
+            DawnAuraArt => new[] { "Lasts longer and the Holy share rises by 1% per tier.", "Your hits mark enemies Sunlit, once per enemy every 6s.", "The group gains +6 Elemental resistance.", "The doubled bonus also applies on hallowed ground.", "Empowered hits restore 0.5% maximum mana." },
+            VigilAuraArt => new[] { "More armor, resistance and regeneration per tier.", "Each pulse restores 0.5% maximum mana.", "A 6% ward catches the most endangered member below 40% HP.", "Lasts 4s longer.", "The ward rises to 10% and triggers below 50% HP." },
+            _ => new[] { "More lifesteal per tier.", "Hits on stunned enemies build two orbs.", "The group gains +5 armor.", "Orbs build every 1.5s.", "Your Finisher combos count one orb higher." }
+        };
+    }
+
+    internal static partial class KeystoneVisuals
+    {
+        private static Color AuraTint(FusionGameplay.PaladinArt art) => art switch
+        {
+            FusionGameplay.PaladinArt.SolarReserve => new Color(1f, .78f, .35f),
+            FusionGameplay.PaladinArt.GraceUnderPressure => new Color(.66f, .8f, 1f),
+            _ => new Color(.95f, .9f, .75f)
+        };
+
+        internal static GameObject PaladinAuraRing(FusionGameplay.PaladinArt art, Transform caster, float duration)
+        {
+            string layer = art switch
+            {
+                FusionGameplay.PaladinArt.SolarReserve => "Magic circle Fire",
+                FusionGameplay.PaladinArt.GraceUnderPressure => "Magic circle Blue",
+                _ => "Magic circle Runes"
+            };
+            PaladinImpact(art, caster.position, 1f);
+            KeystoneParticles.Emit(caster.position + Vector3.up * .3f, AuraTint(art), KeystoneParticles.Motion.Stars, 24, 2.2f, .9f, caster);
+            return DrawPaladinEffect(PaladinNativePrefab(layer), caster.position + Vector3.up * .05f, Quaternion.identity, 1.3f, duration, caster);
+        }
+
+        internal static void AuraTouch(FusionGameplay.PaladinArt art, Transform ally) =>
+            KeystoneParticles.Emit(ally.position + Vector3.up * 1.05f, AuraTint(art), KeystoneParticles.Motion.Wisps, 10, .6f, .6f, ally);
+    }
+}

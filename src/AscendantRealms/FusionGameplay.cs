@@ -932,6 +932,8 @@ namespace AscendantRealms
                 AddMasteryExperience(player, game.CompanionMasteryKey(__3));
                 game.ObserveSummonRankSkill(GameData.PlayerStats, __3, __instance, __state - after);
             }
+            if (!game.addedDamage && game.periodicHitDepth == 0 && player != null && __state - after > 0)
+                game.ObserveAuraHit(__3, __instance, __state - after);
             if (!game.addedDamage && frame != null && frame.Caster == __3)
             {
                 game.SpendFlameCrown(frame.FlameCrown, frame, __instance, __state - after);

@@ -24,9 +24,9 @@ namespace AscendantRealms
         private GameObject hallowedEdgeAura;
 
         internal static bool IsBladeArt(PaladinArt art) =>
-            art is TripleSlashArt or HallowedEdgeArt or ShieldQuakeArt or TideArt;
+            art is TripleSlashArt or HallowedEdgeArt or ShieldQuakeArt or TideArt || IsAuraArt(art);
 
-        private static bool IsBladeAttack(PaladinArt art) => IsBladeArt(art) && art != HallowedEdgeArt;
+        private static bool IsBladeAttack(PaladinArt art) => IsBladeArt(art) && art != HallowedEdgeArt && !IsAuraArt(art);
 
         private static int BladeArtBudget(PaladinArt art) => art switch
         {
@@ -37,7 +37,7 @@ namespace AscendantRealms
             _ => 0
         };
 
-        private static int BladeArtRankTenMana(PaladinArt art) => art == HallowedEdgeArt ? 700 : 950;
+        private static int BladeArtRankTenMana(PaladinArt art) => art == HallowedEdgeArt || IsAuraArt(art) ? 700 : 950;
 
         private static GameData.DamageType BladeArtElement(PaladinArt art) =>
             art == HallowedEdgeArt ? GameData.DamageType.Magic : GameData.DamageType.Physical;
@@ -47,6 +47,7 @@ namespace AscendantRealms
 
         private static string BladeWeaponRequirement(PaladinArt art) => art switch
         {
+            _ when IsAuraArt(art) => "nothing",
             ShieldQuakeArt => "a shield",
             TideArt => "a two-handed melee weapon",
             _ => "a melee weapon"
@@ -54,6 +55,7 @@ namespace AscendantRealms
 
         private static bool HasBladeWeapon(PaladinArt art) => art switch
         {
+            _ when IsAuraArt(art) => true,
             ShieldQuakeArt => HasPaladinShield,
             TideArt => HasPaladinTwoHander,
             _ => HasPaladinMeleeWeapon
@@ -79,7 +81,7 @@ namespace AscendantRealms
             var caster = player.Myself;
             target = caster;
             if (!HasBladeWeapon(art)) return false;
-            if (art == HallowedEdgeArt) return true;
+            if (art == HallowedEdgeArt || IsAuraArt(art)) return true;
             bool chosen = CanOpenAgainst(choice, caster) && Visible(choice);
             if (art == ShieldQuakeArt)
             {
@@ -105,6 +107,7 @@ namespace AscendantRealms
                 case HallowedEdgeArt: ReleaseHallowedEdge(player, rank); break;
                 case ShieldQuakeArt: ReleaseShieldQuake(player, target, rank); break;
                 case TideArt: ReleaseTide(player, target, rank); break;
+                default: if (IsAuraArt(art)) ReleaseAura(player, art, rank); break;
             }
         }
 
@@ -314,6 +317,7 @@ namespace AscendantRealms
 
         private string BladeArtDescription(PaladinArt art, int rank, Stats player)
         {
+            if (IsAuraArt(art)) return AuraDescription(art, rank);
             int t = PaladinTier(rank);
             int damage = ExpansionDamage(player, art, rank);
             string text = art switch
@@ -349,7 +353,7 @@ namespace AscendantRealms
             return text;
         }
 
-        private static string[] BladeArtMilestones(PaladinArt art) => art switch
+        private static string[] BladeArtMilestones(PaladinArt art) => IsAuraArt(art) ? AuraMilestones(art) : art switch
         {
             TripleSlashArt => new[] { "The final slash reduces armor by 5% for 6s.", "The final slash deals 20% more to enemies below half health.", "The final slash slows by 20% for 3s.", "Each landed slash restores 1% maximum mana.", "The final slash cleaves two nearby enemies for 50%." },
             HallowedEdgeArt => new[] { "Shocks every 2.75s and the infusion lasts 22s.", "Shocks arc to one nearby enemy for 50% damage.", "Each shock heals you for 15% of its damage.", "Shocks arc to a second enemy.", "Shocks stun eligible non-boss enemies for 0.6s." },
@@ -366,6 +370,11 @@ namespace AscendantRealms
                 TideArt => "Stunning Strike",
                 _ => null
             };
+            if (IsAuraArt(art))
+            {
+                string spellName = art == DawnAuraArt ? "Soluna's Solar Blessing" : art == VigilAuraArt ? "Protection" : "Gladiator's Blessing";
+                return GameData.SpellDatabase?.SpellDatabase?.FirstOrDefault(spell => spell && spell.SpellName == spellName)?.SpellIcon;
+            }
             if (skillName != null)
                 return GameData.SkillDatabase?.SkillDatabase?.FirstOrDefault(skill => skill && skill.SkillName == skillName)?.SkillIcon;
             return GameData.SpellDatabase?.SpellDatabase?.FirstOrDefault(spell => spell && spell.SpellName == "Smite")?.SpellIcon;

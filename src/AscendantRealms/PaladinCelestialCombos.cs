@@ -80,7 +80,7 @@ namespace AscendantRealms
             /* 12 Enduring Ward */          (C(WardFx, 3, S(ArmorFx, 8), S(HealFx, 8)),   C(Resist, 2, S(ArmorFx, 6), S(WardFx, 6))),
             /* 13 Sundering Tide */         (C(Holy, 4, S(Burn, 20), S(Splash, 30)),      C(Slow, 5, S(Expose, 5), S(Kick))),
             /* 14 Dawn's Blessing */        (C(HealFx, 2, S(WardFx, 5), S(ArmorFx, 8)),   C(Resist, 2, S(ManaFx, 3), S(HealFx, 6))),
-            /* 15 Grace Under Pressure */   (C(HealFx, 2, S(ArmorFx, 10), S(WardFx, 8)),  C(Resist, 3, S(WardFx, 5), S(ManaFx, 5))),
+            /* 15 Silver Vigil */           (C(HealFx, 2, S(ArmorFx, 10), S(WardFx, 8)),  C(Resist, 3, S(WardFx, 5), S(ManaFx, 5))),
             /* 16 Bulwark Quake */          (C(Holy, 5, S(Burn, 20), S(Break, 6)),        C(Slow, 5, S(ArmorFx, 10), S(WardFx, 6))),
             /* 17 Hammer of Daybreak */     (C(Holy, 4, S(Burn, 20), S(SunMark)),         C(Leech, 2, S(Slow, 20), S(MoonMark))),
             /* 18 Seal of the Dawn */       (C(Holy, 2, S(Burn, 15), S(Break, 5)),        C(ManaFx, 1, S(Slow, 15), S(Leech, 8))),
@@ -88,14 +88,14 @@ namespace AscendantRealms
             /* 20 Crescent Riposte */       (C(Holy, 4, S(Burn, 20), S(Splash, 30)),      C(Slow, 3, S(Break, 3), S(StunFx, 1.5f))),
             /* 21 Moonfall Cleave */        (C(Holy, 4, S(Splash, 30), S(SunMark)),       C(Slow, 4, S(Leech, 8), S(ManaFx, 5))),
             /* 22 Intercession */           (C(ArmorFx, 3, S(WardFx, 5), S(HealFx, 6)),   C(Resist, 2, S(WardFx, 6), S(ManaFx, 4))),
-            /* 23 March of the Resolute */  (C(Holy, 4, S(Burn, 15), S(ArmorFx, 8)),      C(Resist, 2, S(Slow, 20), S(WardFx, 5))),
+            /* 23 Banner of Conviction */   (C(ArmorFx, 2, S(HealFx, 5), S(WardFx, 6)),   C(Resist, 2, S(ManaFx, 3), S(WardFx, 5))),
             /* 24 Patient Orbit */          (C(Holy, 4, S(Burn, 15), S(Splash, 30)),      C(Slow, 4, S(ManaFx, 3), S(Expose, 5))),
             /* 25 Vow of Steel */           (C(Holy, 6, S(Break, 6), S(Splash, 40)),      C(ArmorFx, 3, S(WardFx, 5), S(Leech, 15))),
             /* 26 Shelter of Soluna */      (C(HealFx, 2, S(ArmorFx, 8), S(WardFx, 6)),   C(Resist, 2, S(WardFx, 4), S(ManaFx, 4))),
             /* 27 Sunspire */               (C(Holy, 4, S(Burn, 15), S(Expose, 5)),       C(Slow, 3, S(Kick), S(HealFx, 5))),
             /* 28 Silver Sanctuary */       (C(Holy, 2, S(Expose, 6), S(Burn, 20)),       C(Resist, 2, S(Slow, 20), S(ManaFx, 4))),
             /* 29 Absolution */             (C(HealFx, 2, S(WardFx, 5), S(ArmorFx, 8)),   C(Resist, 3, S(ManaFx, 3), S(HealFx, 5))),
-            /* 30 Solar Reserve */          (C(ManaFx, 1, S(Holy, 15), S(HealFx, 6)),     C(Resist, 2, S(ManaFx, 4), S(WardFx, 5))),
+            /* 30 Aura of Dawn */           (C(HealFx, 2, S(WardFx, 5), S(ArmorFx, 8)),   C(Resist, 2, S(ManaFx, 3), S(WardFx, 6))),
             /* 31 Circle of Stone */        (C(Holy, 4, S(Burn, 15), S(Break, 6)),        C(ArmorFx, 2, S(Slow, 20), S(StunFx, 1f))),
             /* 32 Piercing Light */         (C(Holy, 4, S(Splash, 35), S(SunMark)),       C(ManaFx, 1, S(Slow, 20), S(Expose, 6))),
             /* 33 Light for the Wounded */  (C(HealFx, 3, S(WardFx, 5), S(ArmorFx, 8)),   C(Resist, 2, S(HealFx, 5), S(ManaFx, 4))),
@@ -132,6 +132,11 @@ namespace AscendantRealms
                 if (moon > 0) moon++;
                 if (sun + moon == 0) { if (KeystoneJobs[(int)art].Aspect == CelestialMark.Moon) moon = 1; else sun = 1; }
             }
+            if (finisher && BannerEmpowersFinishers)
+            {
+                if (sun > 0) sun++;
+                if (moon > 0) moon++;
+            }
             var (sunSpec, moonSpec) = CelestialCombos[(int)art];
             var cast = new ComboCast { Art = art, Name = PaladinArtName(art), SunSpec = sunSpec, MoonSpec = moonSpec,
                 Sun = sun, Moon = moon, Expires = Time.time + ComboWindow };
@@ -140,8 +145,10 @@ namespace AscendantRealms
             var caster = player.Myself;
             var recipient = target != null && target != caster && Friendly(target, caster) && target.Alive ? target : caster;
             string name = PaladinArtName(art);
+            // Group buffs share their combo with every group member in range.
+            var recipients = IsAuraArt(art) ? AuraGroup(caster).ToArray() : new[] { recipient };
             foreach (var step in sunSpec.Active(sun).Concat(moonSpec.Active(moon)).Where(step => OnCast(step.Effect)))
-                ApplyComboToAlly(player, recipient, step, name);
+                foreach (var member in recipients) ApplyComboToAlly(player, member, step, name);
             KeystoneVisuals.CelestialCombo(caster.transform, sun, moon);
             ReportSpellResult(name, ComboReport(sun, moon) + (finisher || ConvictionSpenders.Contains(art) ? "" : " Your orbs are kept for a Finisher."));
         }
@@ -170,7 +177,7 @@ namespace AscendantRealms
                     Heal(ally, Pct(stats.CurrentMaxHP, value));
                     break;
                 case ComboEffect.Mana:
-                    RestoreMana(player, Mathf.Max(1, Pct(player.GetCurrentMaxMana(), value)), name + " combo");
+                    RestoreMana(stats, Mathf.Max(1, Pct(stats.GetCurrentMaxMana(), value)), name + " combo");
                     break;
             }
         }

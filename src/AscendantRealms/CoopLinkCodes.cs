@@ -68,15 +68,15 @@ namespace AscendantRealms
     {
         internal static float Base(FusionGameplay.AuraStat stat, int tier) => stat switch
         {
-            FusionGameplay.AuraStat.Damage => 9f + 2f * tier,         // 11–19%
-            FusionGameplay.AuraStat.SpellCrit => 3f + .75f * tier,    // 3.75–6.75%
-            FusionGameplay.AuraStat.Healing => 9f + 2f * tier,        // 11–19%
-            FusionGameplay.AuraStat.CastHaste => 7f + 1.5f * tier,    // 8.5–14.5%
-            FusionGameplay.AuraStat.AttackHaste => 7f + 1.5f * tier,  // 8.5–14.5%
-            FusionGameplay.AuraStat.AttackBonus => 3f + 1.5f * tier,  // +4.5–10.5
-            FusionGameplay.AuraStat.CritChance => 4f + .75f * tier,   // 4.75–7.75% (melee, bow and wand auto-attacks)
-            FusionGameplay.AuraStat.CritDamage => 18f + 4f * tier,    // 22–38%
-            _ => 1.5f + .75f * tier                                   // Resonance +2.25–5.25
+            FusionGameplay.AuraStat.Damage => 16f + 4f * tier,        // 20–36%
+            FusionGameplay.AuraStat.SpellCrit => 5f + 1.5f * tier,    // 6.5–12.5%
+            FusionGameplay.AuraStat.Healing => 16f + 4f * tier,       // 20–36%
+            FusionGameplay.AuraStat.CastHaste => 12f + 2.5f * tier,   // 14.5–24.5%
+            FusionGameplay.AuraStat.AttackHaste => 12f + 2.5f * tier, // 14.5–24.5%
+            FusionGameplay.AuraStat.AttackBonus => 6f + 3f * tier,    // +9–21
+            FusionGameplay.AuraStat.CritChance => 7f + 1.5f * tier,   // 8.5–15.5% (melee, bow and wand auto-attacks)
+            FusionGameplay.AuraStat.CritDamage => 30f + 8f * tier,    // 38–70%
+            _ => 3f + 1.5f * tier                                     // Resonance +4.5–10.5
         };
     }
 }

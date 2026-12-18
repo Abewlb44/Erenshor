@@ -31,12 +31,14 @@ namespace AscendantRealms
         private static float AuraDuration(PaladinArt art, int tier) =>
             ExtendBuff(20f + 2f * tier + (art == VigilAuraArt && tier >= 4 ? 4f : 0f));
 
-        private static int DawnHolyShare(int tier) => 4 + tier;
-        private static int VigilArmor(int tier) => 8 + 2 * tier;
-        private static int VigilResist(int tier) => 6 + tier;
-        private static float VigilRegen(int tier) => 1f + .2f * tier;
-        private static int BannerLifesteal(int tier) => 2 + tier;
-        private static float BannerOrbInterval(int tier) => tier >= 4 ? 1.5f : 2.5f;
+        private static int DawnHolyShare(int tier) => 8 + 2 * tier;
+        private static int VigilArmor(int tier) => 16 + 4 * tier;
+        private static int VigilResist(int tier) => 10 + 2 * tier;
+        private static float VigilRegen(int tier) => 2f + .4f * tier;
+        private static int BannerLifesteal(int tier) => 4 + 2 * tier;
+        private static float BannerOrbInterval(int tier) => tier >= 4 ? 1.2f : 2f;
+        private const int DawnElementalResist = 12, BannerArmor = 10;
+        private static int VigilWardPercent(int tier) => tier >= 5 ? 15 : 10;
 
         // Aura mastery: effects grow 0.5% per point of mastery power (current level plus the permanent rebirth bank).
         // Auras earn mastery while they work: empowered hits, lifesteal and Vigil pulses, at most once every 3s each.
@@ -116,8 +118,8 @@ namespace AscendantRealms
             {
                 members++;
                 KeystoneVisuals.AuraTouch(art, ally.transform);
-                if (art == DawnAuraArt && tier >= 3) GrantRankResists(ally, 0, 6, 0, duration, name);
-                if (art == BannerArt && tier >= 3) FortifyRank(ally, 0, duration, 5, defenseKey: PaladinKey(art), armorMasteryKey: PaladinKey(art));
+                if (art == DawnAuraArt && tier >= 3) GrantRankResists(ally, 0, DawnElementalResist, 0, duration, name);
+                if (art == BannerArt && tier >= 3) FortifyRank(ally, 0, duration, BannerArmor,defenseKey: PaladinKey(art), armorMasteryKey: PaladinKey(art));
             }
             if (art == VigilAuraArt) { nextVigilPulse = 0f; PulseVigil(player, tier); }
             AddMasteryExperience(caster, PaladinKey(art));
@@ -169,7 +171,7 @@ namespace AscendantRealms
                 .OrderBy(ally => ally.MyStats.CurrentHP / (float)Mathf.Max(1, ally.MyStats.CurrentMaxHP)).FirstOrDefault();
             if (endangered == null) return;
             nextVigilWard = Time.time + 8f;
-            Ward(endangered, StrengthenBuff(Pct(endangered.MyStats.CurrentMaxHP, tier >= 5 ? 10 : 6)), ExtendBuff(6f), scaleBuff: false, defenseKey: PaladinKey(VigilAuraArt), spellName: name);
+            Ward(endangered, StrengthenBuff(Pct(endangered.MyStats.CurrentMaxHP, VigilWardPercent(tier))), ExtendBuff(6f), scaleBuff: false, defenseKey: PaladinKey(VigilAuraArt), spellName: name);
             KeystoneVisuals.AuraTouch(VigilAuraArt, endangered.transform);
         }
 
@@ -251,27 +253,27 @@ namespace AscendantRealms
                 DawnAuraArt => $"Raise an Aura of Dawn for {AuraDuration(art, t):0}s. Every direct hit by {range} adds {DawnHolyShare(t)}% of its damage as Holy damage, "
                     + "doubled against stunned, Sundered or Sunlit enemies (once per 0.5s per attacker)."
                     + (t >= 2 ? "\nYour hits mark enemies Sunlit, once per enemy every 6s." : "")
-                    + (t >= 3 ? "\nThe group gains +6 Elemental resistance while it lasts." : "")
+                    + (t >= 3 ? $"\nThe group gains +{DawnElementalResist} Elemental resistance while it lasts." : "")
                     + (t >= 4 ? "\nThe doubled bonus also applies on hallowed ground." : "")
                     + (t >= 5 ? "\nEach empowered hit restores 0.5% of the attacker's maximum mana." : ""),
                 VigilAuraArt => $"Raise a Silver Vigil for {AuraDuration(art, t):0}s. Every 2s, {range} gain +{VigilArmor(t)} armor and +{VigilResist(t)} Magic, Elemental and Poison resistance, "
                     + $"and injured members regenerate {VigilRegen(t):0.#}% of their maximum HP."
                     + (t >= 2 ? "\nEach pulse also restores 0.5% maximum mana." : "")
-                    + (t >= 3 ? $"\nThe most endangered member below {(t >= 5 ? 50 : 40)}% HP gets a {(t >= 5 ? 10 : 6)}% maximum-HP ward, once every 8s." : "")
+                    + (t >= 3 ? $"\nThe most endangered member below {(t >= 5 ? 50 : 40)}% HP gets a {VigilWardPercent(t)}% maximum-HP ward, once every 8s." : "")
                     + (t >= 4 ? "\nLasts 4s longer." : ""),
                 _ => $"Plant a Banner of Conviction at your feet for {AuraDuration(art, t):0}s. Direct hits by {range} heal the attacker for {BannerLifesteal(t)}% of the damage "
                     + $"and build your orbs, alternating Sun and Moon, once every {BannerOrbInterval(t):0.#}s."
                     + (t >= 2 ? "\nA hit on a stunned enemy builds two orbs." : "")
-                    + (t >= 3 ? "\nThe group gains +5 armor while it stands." : "")
+                    + (t >= 3 ? $"\nThe group gains +{BannerArmor} armor while it stands." : "")
                     + (t >= 5 ? "\nWhile it stands, your Finisher combos count one orb higher." : "")
             };
         }
 
         private static string[] AuraMilestones(PaladinArt art) => art switch
         {
-            DawnAuraArt => new[] { "Lasts longer; the Holy share and damage bonus rise per tier.", "Your hits mark enemies Sunlit, once per enemy every 6s.", "The group gains +6 Elemental resistance.", "The doubled bonus also applies on hallowed ground.", "Empowered hits restore 0.5% maximum mana." },
-            VigilAuraArt => new[] { "More armor, resistance, regeneration, healing, haste and attack per tier.", "Each pulse restores 0.5% maximum mana.", "A 6% ward catches the most endangered member below 40% HP.", "Lasts 4s longer.", "The ward rises to 10% and triggers below 50% HP." },
-            _ => new[] { "More lifesteal, critical chance, critical damage and Resonance per tier.", "Hits on stunned enemies build two orbs.", "The group gains +5 armor.", "Orbs build every 1.5s.", "Your Finisher combos count one orb higher." }
+            DawnAuraArt => new[] { "Lasts longer; the Holy share and damage bonus rise per tier.", "Your hits mark enemies Sunlit, once per enemy every 6s.", "The group gains +12 Elemental resistance.", "The doubled bonus also applies on hallowed ground.", "Empowered hits restore 0.5% maximum mana." },
+            VigilAuraArt => new[] { "More armor, resistance, regeneration, healing, haste and attack per tier.", "Each pulse restores 0.5% maximum mana.", "A 10% ward catches the most endangered member below 40% HP.", "Lasts 4s longer.", "The ward rises to 15% and triggers below 50% HP." },
+            _ => new[] { "More lifesteal, critical chance, critical damage and Resonance per tier.", "Hits on stunned enemies build two orbs.", "The group gains +10 armor.", "Orbs build every 1.2s.", "Your Finisher combos count one orb higher." }
         };
     }
 

@@ -24,16 +24,25 @@ namespace AscendantRealms
             return (level, Mathf.CeilToInt(level / (float)LunarMadnessLevelsPerAttack));
         }
 
-        private void ApplyLunarMadness(ResolveFrame frame)
+        internal static string LunarMadnessMasteryLine(Spell spell, int masteryLevel)
+        {
+            if (!IsLunarMadness(spell)) return null;
+            var (armor, attack) = LunarMadnessDebuff(masteryLevel);
+            return $"Lunar Madness debuff · −{armor} armor · −{attack} attack for {LunarMadnessSeconds:0}s";
+        }
+
+        // Returns true when the debuff landed, which also earns the spell mastery XP.
+        private bool ApplyLunarMadness(ResolveFrame frame)
         {
             var target = frame.Target;
             if (!IsLunarMadness(frame.Spell) || target?.Myself == null || !target.Myself.Alive
-                || Friendly(target.Myself, frame.Caster)) return;
+                || Friendly(target.Myself, frame.Caster)) return false;
             var (armor, attack) = LunarMadnessDebuff(MasteryLevel(MasteryKey(frame.Spell)));
             lunarMadness[target] = (Time.time + LunarMadnessSeconds, armor, attack);
             MarkEnemyDebuff(target.Myself, EnemyDebuff.LunarMadness, LunarMadnessSeconds, "Lunar Madness", announce: false);
             ReportSpellResult("Lunar Madness", $"lowers {target.MyName}'s armor by {armor} and attack by {attack} for {LunarMadnessSeconds:0}s.");
             target.CalcStats();
+            return true;
         }
 
         // Called after Stats.CalcStats for every character, so the reduction drops off on its own once it expires.

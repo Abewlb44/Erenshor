@@ -92,6 +92,7 @@ namespace AscendantRealms
                 gameplay.harmony.Patch(recalculateEffects, postfix: PatchMethod(nameof(RetainKeystoneStun)));
                 gameplay.InstallKeystoneHooks();
                 gameplay.InstallPaladinHooks();
+                gameplay.InstallSkillMasteryTooltips();
                 gameplay.InstallDreamPrisonHooks();
                 gameplay.InstallEscapeHooks();
                 gameplay.InstallRebirthRolls();
@@ -597,7 +598,7 @@ namespace AscendantRealms
 #endif
             if (__state.LunarCast) game.RefundLunar(__state);
             if (!__state.IsPlayerCast) return null;
-            game.ApplyLunarMadness(__state);
+            bool lunarMadness = game.ApplyLunarMadness(__state);
             if (IsDefensiveSpell(__state.Spell) && Friendly(__state.Target.Myself, __state.Caster))
                 game.GrantDefensiveMasteryWard(__state.Target.Myself, MasteryKey(__state.Spell), __state.RefreshedDuration());
             if (__state.EquipmentSource is { } equipment)
@@ -617,6 +618,7 @@ namespace AscendantRealms
                 int events = __state.MasteryEvents;
                 if (events == 0 && __state.ItemProc && IsUtilitySpell(__state.Spell) && !IsDefensiveSpell(__state.Spell)
                     && __state.FallbackEvent() != null) events = 1;
+                if (events == 0 && lunarMadness) events = 1;
                 AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell), events);
                 return null;
             }
@@ -626,6 +628,8 @@ namespace AscendantRealms
             if (result != null) game.Queue(result);
             if (__state.MasteryEvents > 0)
                 AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell), __state.MasteryEvents);
+            else if (lunarMadness)
+                AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell));
             else if (IsUtilitySpell(__state.Spell) && !IsDefensiveSpell(__state.Spell)
                 && (result != null || __state.Spell.Type == Spell.SpellType.Beneficial
                     || __state.Spell.Type == Spell.SpellType.Misc || IsTravelSpell(__state.Spell)))

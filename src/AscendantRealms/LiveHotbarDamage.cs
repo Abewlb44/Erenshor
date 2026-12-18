@@ -9,11 +9,17 @@ namespace AscendantRealms
         private float nextHotbarRefresh;
         private static readonly AccessTools.FieldRef<Hotkeys, Spell> HotbarSpell = AccessTools.FieldRefAccess<Hotkeys, Spell>("AssignedSpell");
         private static readonly AccessTools.FieldRef<Hotkeys, Hotkeys.HKType> HotbarType = AccessTools.FieldRefAccess<Hotkeys, Hotkeys.HKType>("thisHK");
+        private static readonly AccessTools.FieldRef<Hotkeys, Skill> HotbarSkill = AccessTools.FieldRefAccess<Hotkeys, Skill>("AssignedSkill");
         private static readonly AccessTools.FieldRef<Hotkeys, string> HotbarName = AccessTools.FieldRefAccess<Hotkeys, string>("HKName");
         private static readonly AccessTools.FieldRef<Stats, float> SpellFocus = AccessTools.FieldRefAccess<Stats, float>("seSpellFocus");
 
         private static void TrackHotbarHover(Hotkeys __instance, Spell ___AssignedSpell, Hotkeys.HKType ___thisHK, string ___HKName)
         {
+            if (active != null && ___thisHK == Hotkeys.HKType.Skill)
+            {
+                ShowPaladinSkillHover(HotbarSkill(__instance));
+                return;
+            }
             if (active == null || ___thisHK != Hotkeys.HKType.Spell || ___AssignedSpell == null || string.IsNullOrEmpty(___HKName)) return;
             active.hoveredHotkey = __instance;
             active.nextHotbarRefresh = Time.unscaledTime + .15f;

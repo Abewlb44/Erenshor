@@ -466,6 +466,11 @@ namespace AscendantRealms
             bool spiritReturn = keystone && KeystoneHealingStyle(branch, node) == HealingStyle.Spirit;
             bool pact = key == BloodPactKey;
             bool defensive = !bond && (keystone ? IsDefensiveKeystone(branch, node) : IsDefensiveSpell(spell));
+            if (LunarMadnessMasteryLine(spell, level) is string lunar)
+            {
+                effects.Add(lunar);
+                effects.Add("Earn XP each time the debuff lands on an enemy. Each mastery level adds −1 armor; every 5 levels add −1 attack.");
+            }
             effects.AddRange(MasteryBreakdownLabels(spell, MasteryBreakdown(spell, player)));
             if (summon)
             {
@@ -516,7 +521,8 @@ namespace AscendantRealms
                 return (Array.Empty<string>(), Array.Empty<string>());
             string key = MasteryKey(spell);
             if (IsPaladinSkillKey(key))
-                return (new[] { $"+{MasteryBonus(game.currentMastery.RunPower(key), false, false):0.###} direct damage" },
+                return (new[] { $"+{MasteryBonus(game.currentMastery.RunPower(key), false, false):0.###} direct damage",
+                        $"{Math.Min(5, game.MasteryLevel(key) / 10)}/5 mastery tiers unlocked" },
                     new[] { $"+{MasteryBonus(game.currentMastery.BankedPower(key), false, false):0.###} direct damage" });
             bool keystone = Decode(spell.Id, KeystonePrefix, out int branch, out int node);
             bool summon = IsMasterySummon(spell, keystone, branch, node);
@@ -597,6 +603,7 @@ namespace AscendantRealms
             string key = MasteryKey(spell);
             var (level, progress, next) = game.currentMastery?.Progress(key) ?? SpellMasteryBook.ProgressAt(0);
             yield return next > 0 ? $"Spell Lv {level}/50 · {progress:N0}/{next:N0} XP" : $"Spell Lv {level}/50";
+            if (LunarMadnessMasteryLine(spell, level) is string lunar) yield return lunar;
             if (WorldrootGameplay.IsDruid(player) && !spell.WornEffect && NativeDruidResource(spell) is { } resource)
                 yield return game.ResourceUnlocked(resource)
                     ? $"Builds {ResourceName(resource)} on a successful cast · {NativeGeneratorInterval:0}s shared per resource"

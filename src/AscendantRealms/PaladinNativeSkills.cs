@@ -181,6 +181,40 @@ namespace AscendantRealms
             if (use.Tier >= 5) RestoreMana(stats, Math.Min(Pct(stats.GetCurrentMaxMana(), 2), 3 * use.Caster.MyStats.Level), name);
         }
 
+        private static readonly System.Reflection.FieldInfo SkillbookDesc = AccessTools.Field(typeof(SkillbookSlot), "Desc");
+
+        private static bool HasSkillMastery(Skill skill)
+        {
+            var player = GameData.PlayerStats;
+            return skill != null && active?.GetLedger(player) != null && active.currentMastery != null
+                && KnownPaladinSkills(player).Contains(skill);
+        }
+
+        private string PaladinSkillMasteryText(Skill skill) =>
+            AtlasTextSection.Rich(PaladinNativeSkillSections(skill).Where(section => section.Title != "Effects"));
+
+        // Hotbar hover on a combat skill: the game shows only the skill's description, so add its mastery and tiers.
+        private static void ShowPaladinSkillHover(Skill skill)
+        {
+            if (!HasSkillMastery(skill) || GameData.Misc?.SpellDesc == null) return;
+            GameData.Misc.SpellDesc.text = skill.SkillDesc + "\n\n" + active.PaladinSkillMasteryText(skill);
+            FitSpellHover();
+        }
+
+        // Selecting a skill in the skill book shows its description; add its mastery and tiers underneath.
+        private static void AfterSkillbookSelect(SkillbookSlot __instance, Skill ___AssignedSkill)
+        {
+            if (!HasSkillMastery(___AssignedSkill) || !(SkillbookDesc?.GetValue(__instance) is TMPro.TMP_Text desc)
+                || desc.text != ___AssignedSkill.SkillDesc) return;
+            desc.text = ___AssignedSkill.SkillDesc + "\n\n" + active.PaladinSkillMasteryText(___AssignedSkill);
+        }
+
+        private void InstallSkillMasteryTooltips()
+        {
+            var select = AccessTools.DeclaredMethod(typeof(SkillbookSlot), "ToggleSelect");
+            if (select != null && SkillbookDesc != null) harmony.Patch(select, postfix: PatchMethod(nameof(AfterSkillbookSelect)));
+        }
+
         internal AtlasTextSection[] PaladinNativeSkillSections(Skill skill)
         {
             string key = PaladinNativeSkillKey(skill);

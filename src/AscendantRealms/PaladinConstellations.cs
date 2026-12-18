@@ -27,7 +27,7 @@ namespace AscendantRealms
             new Branch("Vanguard", "Slash and Bash", "Banner of Conviction", AtlasStat.Health, AtlasStat.Endurance, AtlasStat.Regeneration, AtlasStat.Armor),
             new Branch("Moon Sentinel", "Threefold Dawnblade", "Patient Orbit", AtlasStat.MeleeDamage, AtlasStat.Strength, AtlasStat.ManaEfficiency, AtlasStat.MagicResistance),
             new Branch("Templar", "Weight of Judgment", "Moonfall Cleave", AtlasStat.MeleeDamage, AtlasStat.Dexterity, AtlasStat.Armor, AtlasStat.Endurance),
-            new Branch("Faithguard", "Dawnseal", "Shelter of Soluna", AtlasStat.BuffPotency, AtlasStat.Endurance, AtlasStat.AuraPotency, AtlasStat.MagicResistance),
+            new Branch("Faithguard", "Dawnseal", "Aegis Breaker", AtlasStat.BuffPotency, AtlasStat.Endurance, AtlasStat.MeleeDamage, AtlasStat.Armor),
             new Branch("Solunarian Covenant", "Judgment of the Twin Lights", "Sunspire", AtlasStat.MagicDamage, AtlasStat.Intelligence, AtlasStat.CastSpeed, AtlasStat.MagicResistance),
             new Branch("Eclipse Watch", "Hallowed Edge", "Silver Sanctuary", AtlasStat.SpellCriticalChance, AtlasStat.Intelligence, AtlasStat.CastSpeed, AtlasStat.VoidResistance),
             new Branch("Merciful Hand", "Judgment of Mercy", "Absolution", AtlasStat.Healing, AtlasStat.Wisdom, AtlasStat.MagicDamage, AtlasStat.PoisonResistance),

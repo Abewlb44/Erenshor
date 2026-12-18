@@ -35,8 +35,6 @@ namespace AscendantRealms
 
             [PaladinArt.GuardiansResolve] = new Capstone(CapstoneAction.Retaliate, 850, School.Physical, false, (CapstonePerk.Armor, 14), (CapstonePerk.Slow, 18),
                 (CapstonePerk.Charge, 1), (CapstonePerk.Threat, 40), (CapstonePerk.ArmorBreak, 6)),
-            [PaladinArt.ShelterOfSoluna] = new Capstone(CapstoneAction.Ward, 0, School.Magic, false, (CapstonePerk.MagicResist, 10), (CapstonePerk.ElementalResist, 12),
-                (CapstonePerk.WardCaster, 7), (CapstonePerk.PoisonResist, 14), (CapstonePerk.ExtraAlly, 1)),
             [PaladinArt.KeepTheCandle] = new Capstone(CapstoneAction.Heal, 1000, School.Magic, false, (CapstonePerk.Ward, 5), (CapstonePerk.PoisonResist, 12),
                 (CapstonePerk.Mana, 4), (CapstonePerk.ExtraAlly, 1), (CapstonePerk.WardCaster, 6)),
             [PaladinArt.SharedSanctuary] = new Capstone(CapstoneAction.Ward, 10, School.Magic, true, (CapstonePerk.WardCaster, 5), (CapstonePerk.ExtraAlly, 1),
@@ -67,7 +65,8 @@ namespace AscendantRealms
             _ when IsBladeArt(art) => BladeWeaponRequirement(art),
             PaladinArt.Verdict or PaladinArt.MoonfallCleave or PaladinArt.VowOfSteel or PaladinArt.Daybreak or PaladinArt.RadiantArsenal
                 => "a two-handed melee weapon",
-            PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte => "a one-handed melee weapon and shield",
+            PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte
+                or PaladinArt.ShelterOfSoluna => "a one-handed melee weapon and shield",
             PaladinArt.Rampart => "a shield",
             _ when IsTwinLightsArt(art) => "a melee weapon",
             _ => null
@@ -78,7 +77,8 @@ namespace AscendantRealms
             _ when IsBladeArt(art) => HasBladeWeapon(art),
             PaladinArt.Verdict or PaladinArt.MoonfallCleave or PaladinArt.VowOfSteel or PaladinArt.Daybreak or PaladinArt.RadiantArsenal
                 => HasPaladinTwoHander,
-            PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte => HasPaladinShield
+            PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte
+                or PaladinArt.ShelterOfSoluna => HasPaladinShield
                 && PaladinPrimary is Item weapon && weapon.ThisWeaponType == Item.WeaponType.OneHandMelee && weapon.WeaponDmg > 0,
             PaladinArt.Rampart => HasPaladinShield,
             _ when IsTwinLightsArt(art) => HasPaladinMeleeWeapon,

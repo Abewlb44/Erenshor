@@ -24,6 +24,7 @@ namespace AscendantRealms
             PaladinArt.MindOfTheFirmament => 3850,
             PaladinArt.BalancedOrbit => 2400, // Eclipse Parry counter
             PaladinArt.Syzygy => 2200,        // Solstice Whirl (hits every enemy in range)
+            PaladinArt.ShelterOfSoluna => 4300, // Aegis Breaker (one big single-target finisher)
             _ => 0
         };
 
@@ -42,7 +43,7 @@ namespace AscendantRealms
         private static School PaladinRoleSchool(PaladinArt art) => art switch
         {
             PaladinArt.CircleOfStone or PaladinArt.MarchOfTheResolute or PaladinArt.VowOfSteel
-                or PaladinArt.Syzygy or PaladinArt.BalancedOrbit => School.Physical,
+                or PaladinArt.Syzygy or PaladinArt.BalancedOrbit or PaladinArt.ShelterOfSoluna => School.Physical,
             PaladinArt.SolarReserve => School.Elemental,
             PaladinArt.SilverSanctuary => School.Void,
             _ => School.Magic
@@ -346,6 +347,7 @@ namespace AscendantRealms
                 PaladinArt.LightForTheWounded => $"Strike for {hit}. If an ally within range is below {WoundedLightHealthThreshold(tier)}% HP, deal {WoundedLightDamageBonus(tier)}% bonus damage and spend your Conviction for 6% more damage per orb, up to 5 orbs.",
                 PaladinArt.MindOfTheFirmament => $"Strike for {Pct(power, 55):N0} magic damage before resistance, then release two prisms. A prism hits a different nearby engaged enemy for {(tier >= 4 ? 35 : 28)}% of the damage budget, or returns to the first target for 22.5%.",
                 _ when IsTwinLightsArt(art) => TwinLightsDescription(art, rank, player),
+                _ when IsAegisBreakerArt(art) => AegisBreakerDescription(rank, player),
                 _ => throw new ArgumentOutOfRangeException(nameof(art))
             };
             return effect;
@@ -369,6 +371,7 @@ namespace AscendantRealms
             PaladinArt.LightForTheWounded => new[] { "Look for wounded allies within 14m.", "A qualifying ally gains a 4% maximum-HP ward for 5s.", "The qualifying health threshold rises to 55%.", "The ally’s ward rises to 7% maximum HP.", "The damage bonus for defending a wounded ally reaches 35%, before Conviction." },
             PaladinArt.MindOfTheFirmament => new[] { "Prisms seek enemies within 8m.", "The two prisms can seek two different enemies.", "Prisms that split off mark their targets for 5s.", "A prism that changes targets deals 35% of the damage budget.", "If both prisms return, expose the first target to 7% more damage from the next group hit." },
             _ when IsTwinLightsArt(art) => TwinLightsMilestones(art),
+            _ when IsAegisBreakerArt(art) => AegisBreakerMilestones(),
             _ => Array.Empty<string>()
         };
     }

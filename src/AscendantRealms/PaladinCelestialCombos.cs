@@ -91,7 +91,7 @@ namespace AscendantRealms
             /* 23 Banner of Conviction */   (C(ArmorFx, 2, S(HealFx, 5), S(WardFx, 6)),   C(Resist, 2, S(ManaFx, 3), S(WardFx, 5))),
             /* 24 Patient Orbit */          (C(Holy, 4, S(Burn, 15), S(Splash, 30)),      C(Slow, 4, S(ManaFx, 3), S(Expose, 5))),
             /* 25 Vow of Steel */           (C(Holy, 6, S(Break, 6), S(Splash, 40)),      C(ArmorFx, 3, S(WardFx, 5), S(Leech, 15))),
-            /* 26 Shelter of Soluna */      (C(HealFx, 2, S(ArmorFx, 8), S(WardFx, 6)),   C(Resist, 2, S(WardFx, 4), S(ManaFx, 4))),
+            /* 26 Aegis Breaker */          (C(Holy, 4, S(Break, 8), S(ArmorFx, 8)),      C(Leech, 3, S(Slow, 20), S(StunFx, 1f))),
             /* 27 Sunspire */               (C(Holy, 4, S(Burn, 15), S(Expose, 5)),       C(Slow, 3, S(Kick), S(HealFx, 5))),
             /* 28 Silver Sanctuary */       (C(Holy, 2, S(Expose, 6), S(Burn, 20)),       C(Resist, 2, S(Slow, 20), S(ManaFx, 4))),
             /* 29 Absolution */             (C(HealFx, 2, S(WardFx, 5), S(ArmorFx, 8)),   C(Resist, 3, S(ManaFx, 3), S(HealFx, 5))),

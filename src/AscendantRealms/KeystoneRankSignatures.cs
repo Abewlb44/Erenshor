@@ -25,7 +25,8 @@ namespace AscendantRealms
         {
             int percent = active?.ArmorCrackPercent(stats) ?? 0;
             var fortify = active?.RankArmor(stats) ?? (Percent: 0, Flat: 0);
-            return armor >= 0 ? Math.Max(0, Scale(armor, fortify.Percent - percent) + fortify.Flat) : armor;
+            // Paladin aura armor has its own slot and adds on top of every other armor buff.
+            return armor >= 0 ? Math.Max(0, Scale(armor, fortify.Percent - percent) + fortify.Flat + AuraArmor(stats)) : armor;
         }
 
         private static IEnumerable<CodeInstruction> PatchPhysicalArmor(IEnumerable<CodeInstruction> instructions)

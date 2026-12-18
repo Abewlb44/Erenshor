@@ -118,7 +118,7 @@ namespace AscendantRealms
             if (critical > 1f) critical += bonusCritical;
             int dealt = Hit(caster, enemy, Mathf.RoundToInt(amount * critical), canOpen: true,
                 type: element, spellName: name, periodic: periodic, masteryScaled: false,
-                damageLabelOverride: element == GameData.DamageType.Magic && (IsHolyRework(art) || art == PaladinArt.SealOfDawn || art == HallowedEdgeArt || IsTwinLightsArt(art)) ? "Holy" : null);
+                damageLabelOverride: element == GameData.DamageType.Magic && (IsHolyRework(art) || art == PaladinArt.SealOfDawn || art == HallowedEdgeArt || IsTwinLightsArt(art) || IsAegisBreakerArt(art)) ? "Holy" : null);
             ConsiderKeystoneResonance(resonance, caster, enemy, dealt, element);
             if (dealt <= 0) return 0;
 #if PALADIN_FIXTURE

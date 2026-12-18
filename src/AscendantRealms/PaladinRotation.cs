@@ -52,7 +52,7 @@ namespace AscendantRealms
             /* 23 Banner of Conviction */   (Guardian, NoAspect, OpenerState.None),
             /* 24 Patient Orbit */          (Builder, MoonAspect, OpenerState.None),
             /* 25 Vow of Steel */           (Guardian, SunAspect, OpenerState.None),
-            /* 26 Shelter of Soluna */      (Guardian, MoonAspect, OpenerState.None),
+            /* 26 Aegis Breaker */          (Finisher, MoonAspect, OpenerState.None),
             /* 27 Sunspire */               (Opener, SunAspect, OpenerState.Consecrated),
             /* 28 Silver Sanctuary */       (Guardian, MoonAspect, OpenerState.None),
             /* 29 Absolution */             (Guardian, NoAspect, OpenerState.None),
@@ -254,7 +254,7 @@ namespace AscendantRealms
                 case OpenerState.Stun:
                     if (enemy.BossXp < 1f && !enemy.MyStats.Stunned) Stun(caster, enemy, 1f + .1f * tier);
                     break;
-                case OpenerState.Sunder: ApplyPaladinSunder(enemy, seconds, name); break;
+                case OpenerState.Sunder: ApplyPaladinSunder(enemy, seconds, name, stacks: 2); break;
                 case OpenerState.Sunlit: ApplyPaladinMark(enemy, lunar: false, seconds, name); break;
                 case OpenerState.Moonlit: ApplyPaladinMark(enemy, lunar: true, seconds, name); break;
             }
@@ -266,7 +266,11 @@ namespace AscendantRealms
             if (!PaladinTargetSurvives(enemy)) return;
             int orbs = 0;
             if (IsStunned(enemy)) RotationHit(caster, enemy, Pct(dealt, ExploitPercent(tier)), GameData.DamageType.Physical, name + " · exploit", null);
-            if (HasSunder(enemy)) orbs++;
+            if (HasSunder(enemy))
+            {
+                orbs++;
+                ApplyPaladinSunder(enemy, OpenerSeconds(tier), name); // builders deepen an existing Sunder by one stack
+            }
             if (OppositeMark(enemy, aspect)) orbs++;
             if (InConsecration(enemy)) RotationHit(caster, enemy, Pct(dealt, GroundPercent(Builder, tier)), GameData.DamageType.Elemental, name + " · hallowed ground", null);
             if (orbs > 0)
@@ -284,8 +288,10 @@ namespace AscendantRealms
             }
             if (HasSunder(enemy))
             {
-                ConsumePaladinSunder(enemy);
-                RotationHit(caster, enemy, Pct(dealt, SunderCashPercent(tier)), GameData.DamageType.Physical, name + " · sunder", null);
+                int stacks = ConsumePaladinSunder(enemy);
+                // One stack pays the base amount; each further stack adds half again (5 stacks = 3x).
+                RotationHit(caster, enemy, Pct(dealt, SunderCashPercent(tier) * (1 + stacks) / 2), GameData.DamageType.Physical,
+                    name + $" · sunder x{stacks}", null);
                 if (PaladinTargetSurvives(enemy)) ArmorCrack(enemy, 8, 6f);
                 KeystoneVisuals.RotationBurst(enemy.transform, new Color(1f, .6f, .3f));
             }
@@ -417,9 +423,9 @@ namespace AscendantRealms
             {
                 Opener => state == OpenerState.Consecrated
                     ? $"Its ground counts as hallowed: Builders deal +{GroundPercent(Builder, tier)}% and Finishers +{GroundPercent(Finisher, tier)}% to enemies standing in it, and Sundering Tide roots and burns enemies pushed into it."
-                    : $"Its first hit on each enemy applies {StateName(state)}{(state == OpenerState.Stun ? $" ({1f + .1f * tier:0.#}s, non-boss)" : $" for {OpenerSeconds(tier):0}s")}, ready for your Builders and Finishers.",
-                Builder => $"Builds a {(aspect == MoonAspect ? "Moon" : "Sun")} orb on landing. Against a stunned enemy it adds {ExploitPercent(tier)}% damage; a Sundered or opposite-marked enemy gives extra orbs; hallowed ground adds {GroundPercent(Builder, tier)}%.",
-                Finisher => $"Cashes in states: a stun shatters for +{ShatterPercent(tier)}%, Sunder is consumed for +{SunderCashPercent(tier)}% and 8% armor break, an opposite mark is consumed for a +{EclipseBurstPercent(tier)}% Holy burst (a matching mark spreads to two enemies instead), and hallowed ground adds {GroundPercent(Finisher, tier)}%.",
+                    : $"Its first hit on each enemy applies {(state == OpenerState.Sunder ? "two Sunder stacks" : StateName(state))}{(state == OpenerState.Stun ? $" ({1f + .1f * tier:0.#}s, non-boss)" : $" for {OpenerSeconds(tier):0}s")}, ready for your Builders and Finishers.",
+                Builder => $"Builds a {(aspect == MoonAspect ? "Moon" : "Sun")} orb on landing. Against a stunned enemy it adds {ExploitPercent(tier)}% damage; a Sundered or opposite-marked enemy gives extra orbs, and a Sundered enemy gains a Sunder stack (up to {MaxSunderStacks}); hallowed ground adds {GroundPercent(Builder, tier)}%.",
+                Finisher => $"Cashes in states: a stun shatters for +{ShatterPercent(tier)}%, every Sunder stack is consumed for +{SunderCashPercent(tier)}% (each extra stack adds half again) and 8% armor break,an opposite mark is consumed for a +{EclipseBurstPercent(tier)}% Holy burst (a matching mark spreads to two enemies instead), and hallowed ground adds {GroundPercent(Finisher, tier)}%.",
                 _ => (keystone ? "In combat, " : "In combat (once per few seconds), ") + $"shortens your Builder and Opener keystone cooldowns by {GuardianRefund(tier):0.#}s and builds an orb."
             };
             return head + "\n" + body;

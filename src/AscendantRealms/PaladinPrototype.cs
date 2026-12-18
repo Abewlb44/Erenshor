@@ -62,7 +62,7 @@ namespace AscendantRealms
             new PaladinArtInfo("Banner of Conviction", "Vanguard", "Minor Protection", 36, 45, .3f, 0),
             new PaladinArtInfo("Patient Orbit", "Moon Sentinel", "Moonburst", 59, 39, .60f, 29),
             new PaladinArtInfo("Vow of Steel", "Oathblade", "Stunning Strike", 47, 32, .15f, 0),
-            new PaladinArtInfo("Shelter of Soluna", "Faithguard", "Major Healing", 66, 46, .40f, 30),
+            new PaladinArtInfo("Aegis Breaker", "Faithguard", "Shield Bash", 60, 24, 0f, 4.5f),
             new PaladinArtInfo("Sunspire", "Solunarian Covenant", "Sunburst", 68, 45, .65f, 28),
             new PaladinArtInfo("Silver Sanctuary", "Eclipse Watch", "Minor Protection", 65, 45, .35f, 22),
             new PaladinArtInfo("Absolution", "Merciful Hand", "Major Healing", 57, 34, .45f, 30),
@@ -85,6 +85,7 @@ namespace AscendantRealms
         private readonly Dictionary<Character, (float Until, bool Lunar)> paladinMarks =
             new Dictionary<Character, (float, bool)>();
         private readonly Dictionary<Character, float> paladinSunders = new Dictionary<Character, float>();
+        private readonly Dictionary<Character, int> paladinSunderStacks = new Dictionary<Character, int>();
         private (Stats Player, Character Target, PaladinArt Art, int Rank, float Start, float End, Vector3 Position, int Scene, Vector3? Ground)? paladinCast;
         private GameObject paladinChargeVisual;
         private int paladinAnimationSequence;
@@ -271,6 +272,7 @@ namespace AscendantRealms
             {
                 PaladinArt.Verdict => 2200,
                 PaladinArt.Syzygy => 2050,
+                AegisBreakerArt => 2100,
                 PaladinArt.Rampart => 1700,
                 PaladinArt.Dawnseal => 1850,
                 _ when IsBladeArt(art) => BladeArtRankTenMana(art),
@@ -312,6 +314,7 @@ namespace AscendantRealms
             }
             if (IsHolyRework(art)) return HolyArtTarget(player, art, choice, out target);
             if (IsTwinLightsArt(art)) return TwinLightsTarget(player, art, out target);
+            if (IsAegisBreakerArt(art)) return AegisBreakerTarget(player, choice, out target);
             if (HasPaladinRole(art)) return PaladinRoleTarget(player, art, choice, out target);
             if (IsPaladinCapstone(art)) return CapstoneTarget(player, art, choice, out target);
             if (ExtendedPaladinArt(art)) return ExpansionTarget(player, art, choice, out target);
@@ -376,7 +379,7 @@ namespace AscendantRealms
                     .Select(entry => entry.Key).ToArray()) paladinMarks.Remove(expired);
             if (paladinSunders.Count > 0)
                 foreach (var expired in paladinSunders.Where(entry => entry.Key == null || !entry.Key.Alive || entry.Value <= Time.time)
-                    .Select(entry => entry.Key).ToArray()) paladinSunders.Remove(expired);
+                    .Select(entry => entry.Key).ToArray()) { paladinSunders.Remove(expired); paladinSunderStacks.Remove(expired); }
             if (!paladinCast.HasValue) return;
             var cast = paladinCast.Value;
             if (player != cast.Player || !CanCastKeystone(player) || player.gameObject.scene.handle != cast.Scene
@@ -490,6 +493,11 @@ namespace AscendantRealms
                 ReleaseTwinLights(player, art, rank);
                 return;
             }
+            if (IsAegisBreakerArt(art))
+            {
+                ReleaseAegisBreaker(player, target, rank);
+                return;
+            }
             if (HasPaladinRole(art))
             {
                 ReleasePaladinRole(player, target, art, rank, mana);
@@ -593,18 +601,46 @@ namespace AscendantRealms
             ApplyPaladinMark(target, aspect == CelestialMark.Moon, duration, name);
         }
 
-        private void ApplyPaladinSunder(Character target, float duration, string source)
+        // Sunder stacks up to MaxSunderStacks. Each application adds stacks and refreshes the duration to the longer one;
+        // finishers such as Judgment of Reckoning and Aegis Breaker spend every stack for extra damage.
+        internal const int MaxSunderStacks = 5;
+
+        private void ApplyPaladinSunder(Character target, float duration, string source, int stacks = 1)
         {
-            if (paladinSunders.TryGetValue(target, out float expiry) && expiry >= Time.time + duration) return;
-            paladinSunders[target] = Time.time + duration;
-            MarkEnemyDebuff(target, EnemyDebuff.PaladinSunder, duration, source, announce: false);
-            ReportSpellResult(source, $"sunders {target.MyStats.MyName} for {duration:0}s.");
+            if (target == null || !target.Alive) return;
+            float until = Time.time + duration;
+            int current = SunderStacks(target);
+            if (paladinSunders.TryGetValue(target, out float expiry) && expiry > until) until = expiry;
+            int next = Mathf.Min(MaxSunderStacks, current + Mathf.Max(1, stacks));
+            paladinSunders[target] = until;
+            paladinSunderStacks[target] = next;
+            MarkEnemyDebuff(target, EnemyDebuff.PaladinSunder, until - Time.time, source, announce: false);
+            if (next != current) ReportSpellResult(source, $"sunders {target.MyStats.MyName} ({next}/{MaxSunderStacks}).");
         }
 
-        private void ConsumePaladinSunder(Character target)
+        private int SunderStacks(Character target) =>
+            HasSunder(target) && paladinSunderStacks.TryGetValue(target, out int stacks) ? Mathf.Max(1, stacks) : HasSunder(target) ? 1 : 0;
+
+        // Removes all stacks and returns how many there were.
+        private int ConsumePaladinSunder(Character target)
         {
+            int stacks = SunderStacks(target);
             paladinSunders.Remove(target);
+            paladinSunderStacks.Remove(target);
             ClearEnemyDebuff(target, EnemyDebuff.PaladinSunder);
+            return stacks;
+        }
+
+        // Melee auto-attacks by a Paladin who owns a Sunder finisher keep building stacks on an already Sundered enemy.
+        private float nextWeaponSunder;
+        private void BuildSunderFromWeapon(Character caster, Character target)
+        {
+            if (caster != GameData.PlayerStats?.Myself || target == null || !target.Alive || !HasSunder(target) || Time.time < nextWeaponSunder) return;
+            bool verdict = OwnPaladinArt(PaladinArt.Verdict) && HasPaladinTwoHander;
+            bool aegis = OwnPaladinArt(AegisBreakerArt) && HasPaladinWeaponFor(AegisBreakerArt);
+            if (!verdict && !aegis) return;
+            nextWeaponSunder = Time.time + 2.5f;
+            ApplyPaladinSunder(target, 8f, "Sunder");
         }
 
         private void ApplyPaladinMark(Character target, bool lunar, float duration, string name)
@@ -637,6 +673,8 @@ namespace AscendantRealms
                 int duration = game.PaladinRank(PaladinArt.Verdict) >= 2 ? 10 : 8;
                 game.ApplyPaladinSunder(__1, duration, __0.SkillName);
             }
+            if (__0.SkillName == "Shield Bash" && game.OwnPaladinArt(AegisBreakerArt) && HasPaladinWeaponFor(AegisBreakerArt))
+                game.ApplyPaladinSunder(__1, 9f, __0.SkillName, stacks: 2);
             if (__0.SkillName == "Shield Bash" && game.rampartRiposte.Owner == GameData.PlayerStats.Myself
                 && game.rampartRiposte.End > Time.time && HasPaladinShield)
             {
@@ -831,6 +869,7 @@ namespace AscendantRealms
             candleConvictionSpent = 0;
             paladinMarks.Clear();
             paladinSunders.Clear();
+            paladinSunderStacks.Clear();
             paladinGraceReady.Clear();
             ClearPaladinCast();
             paladinAnimationSequence++;
@@ -855,6 +894,9 @@ namespace AscendantRealms
                     + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.##}s recharge";
             if (IsTwinLightsArt(art))
                 return TwinLightsDescription(art, rank, player)
+                    + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.##}s recharge";
+            if (IsAegisBreakerArt(art))
+                return AegisBreakerDescription(rank, player)
                     + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.##}s recharge";
             if (HasPaladinRole(art))
                 return PaladinRoleDescription(art, rank, player)

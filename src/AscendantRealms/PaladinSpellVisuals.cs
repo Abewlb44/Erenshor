@@ -56,7 +56,7 @@ namespace AscendantRealms
             Art.MarchOfTheResolute => new("Vithean Wind", "Concuss", "Wind", Delivery.Scripted),
             Art.PatientOrbit => new("Moonburst", "Moonlit Frenzy", "BlueOrbit", Delivery.Bolt, .90f),
             Art.VowOfSteel => new("Concuss", "Gladiator's Blessing", "FX_SwordSlash_01", Delivery.Scripted, .90f),
-            Art.ShelterOfSoluna => new("Protection", "Planar Healing", "Magic shield Magic", Delivery.Ward, .95f),
+            Art.ShelterOfSoluna => new("Concuss", "Moonburst", "FX_SwordSlash_01", Delivery.Strike, 1.15f, "Shield Bash"),
             Art.KeepTheCandle => new("Sunburst", "Brax's Fury", "FX_ArtilleryStrike_01", Delivery.Scripted, 1.22f),
             Art.SilverSanctuary => new("Winter's Bite", "Frozen Breath", "Magic circle Blue", Delivery.Field, 1.02f),
             Art.RestoringVow => new("Antidote", "Miraculous Healing", "FX_Absorb", Delivery.Scripted),

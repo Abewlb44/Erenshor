@@ -68,6 +68,7 @@ namespace AscendantRealms
                 magic += spirit.Potency;
                 elemental += spirit.Potency;
             }
+            ApplyAuraResists(stats, ref magic, ref elemental, ref poison);
         }
 
         private void TrimRankResists(bool clear = false)

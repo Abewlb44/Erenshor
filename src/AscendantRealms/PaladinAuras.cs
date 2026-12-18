@@ -118,10 +118,10 @@ namespace AscendantRealms
             {
                 members++;
                 KeystoneVisuals.AuraTouch(art, ally.transform);
-                if (art == DawnAuraArt && tier >= 3) GrantRankResists(ally, 0, DawnElementalResist, 0, duration, name);
-                if (art == BannerArt && tier >= 3) FortifyRank(ally, 0, duration, BannerArmor,defenseKey: PaladinKey(art), armorMasteryKey: PaladinKey(art));
             }
             if (art == VigilAuraArt) { nextVigilPulse = 0f; PulseVigil(player, tier); }
+            nextAuraDefense = 0f;
+            RefreshAuraDefense(caster);
             AddMasteryExperience(caster, PaladinKey(art));
             ReportSpellResult(name, $"empowers {members} {(members == 1 ? "ally" : "allies")} for {duration:0}s.");
         }
@@ -129,6 +129,7 @@ namespace AscendantRealms
         // Runs every frame from UpdatePaladinCast.
         private void UpdatePaladinAuras(Stats player)
         {
+            TrimAuraDefense();
             if (paladinAuras.Count == 0)
             {
                 if (auraStatsDirty) RefreshAuraStats(player.Myself);
@@ -144,6 +145,19 @@ namespace AscendantRealms
             }
             if (auraStatsDirty || Time.time >= nextAuraStatRefresh) RefreshAuraStats(player.Myself);
             if (AuraActive(VigilAuraArt, out int tier) && Time.time >= nextVigilPulse) PulseVigil(player, tier);
+            if (Time.time >= nextAuraDefense) RefreshAuraDefense(player.Myself);
+        }
+
+        // Aura of Dawn's Elemental resistance and Banner's armor (tier 3) last only while the ally stands inside.
+        private float nextAuraDefense;
+        private void RefreshAuraDefense(Character caster)
+        {
+            nextAuraDefense = Time.time + 1f;
+            if (caster == null || !caster.Alive) return;
+            if (AuraActive(DawnAuraArt, out int dawn) && dawn >= 3)
+                foreach (var ally in AuraGroup(caster, DawnAuraArt)) GrantAuraDefense(ally, DawnAuraArt, 0, 0, DawnElementalResist, 0, 1.6f);
+            if (AuraActive(BannerArt, out int banner) && banner >= 3)
+                foreach (var ally in AuraGroup(caster, BannerArt)) GrantAuraDefense(ally, BannerArt, BannerArmor, 0, 0, 0, 1.6f);
         }
 
         private void PulseVigil(Stats player, int tier)
@@ -155,9 +169,7 @@ namespace AscendantRealms
             {
                 var stats = ally.MyStats;
                 int resist = AuraScaled(VigilAuraArt, VigilResist(tier));
-                // Armor uses the standard flat AC mastery of armor effects, not the aura percentage too.
-                FortifyRank(ally, 0, 2.6f, VigilArmor(tier), defenseKey: PaladinKey(VigilAuraArt), armorMasteryKey: PaladinKey(VigilAuraArt));
-                GrantRankResists(ally, resist, resist, resist, 2.6f, name);
+                GrantAuraDefense(ally, VigilAuraArt, VigilArmor(tier), resist, resist, resist, 2.6f);
                 if (stats.CurrentHP < stats.CurrentMaxHP)
                 {
                     Heal(ally, AuraScaled(VigilAuraArt, stats.CurrentMaxHP * VigilRegen(tier) / 100f), periodic: true);
@@ -178,7 +190,15 @@ namespace AscendantRealms
         // Any landed direct hit by you or a group member on an enemy.
         private void ObserveAuraHit(Character attacker, Character enemy, int damage)
         {
-            if (paladinAuras.Count == 0 || damage <= 0 || attacker == null || enemy == null || !enemy.Alive) return;
+            if (damage <= 0 || attacker == null || enemy == null || !enemy.Alive) return;
+            if (paladinAuras.Count == 0)
+            {
+                ObserveLinkedAuraHit(attacker, enemy, damage);
+                return;
+            }
+            // A co-op friend's Holy share and lifesteal are applied on their own game from the aura marker; doing them here
+            // too would double them. Their hits still build your Banner orbs.
+            bool remote = CoopRoster.IsRemote(attacker);
             var player = GameData.PlayerStats;
             var caster = player?.Myself;
             if (caster == null || !caster.Alive || !Friendly(attacker, caster) || Friendly(enemy, caster)) return;
@@ -186,7 +206,7 @@ namespace AscendantRealms
             if (auraHitReady.TryGetValue(attacker, out float ready) && ready > Time.time) return;
             auraHitReady[attacker] = Time.time + .5f;
 
-            if (AuraActive(DawnAuraArt, out int dawnTier) && InAura(DawnAuraArt, caster, attacker))
+            if (!remote && AuraActive(DawnAuraArt, out int dawnTier) && InAura(DawnAuraArt, caster, attacker))
             {
                 bool opened = IsStunned(enemy) || HasSunder(enemy)
                     || paladinMarks.TryGetValue(enemy, out var mark) && mark.Until > Time.time && !mark.Lunar
@@ -214,7 +234,8 @@ namespace AscendantRealms
             if (AuraActive(BannerArt, out int bannerTier) && InAura(BannerArt, caster, attacker))
             {
                 TrainAura(BannerArt);
-                Heal(attacker, AuraScaled(BannerArt, damage * BannerLifesteal(bannerTier) / 100f), fromDamage: true, damageHealLabel: PaladinArtName(BannerArt));
+                if (!remote)
+                    Heal(attacker, AuraScaled(BannerArt, damage * BannerLifesteal(bannerTier) / 100f), fromDamage: true, damageHealLabel: PaladinArtName(BannerArt));
                 if (Time.time >= nextBannerOrb)
                 {
                     nextBannerOrb = Time.time + BannerOrbInterval(bannerTier);
@@ -222,6 +243,98 @@ namespace AscendantRealms
                     GainConviction(caster, inCombat: true, bannerMoonNext ? CelestialMark.Moon : CelestialMark.Sun, orbs);
                     bannerMoonNext = !bannerMoonNext;
                 }
+            }
+        }
+
+        // You are a co-op friend standing in another player's aura: their Dawn's Holy share and Banner's lifesteal
+        // apply to your own hits here, on your game (the Paladin's game never sees them as group hits).
+        private void ObserveLinkedAuraHit(Character attacker, Character enemy, int damage)
+        {
+            var me = GameData.PlayerStats?.Myself;
+            if (me == null || attacker != me || !me.Alive || Friendly(enemy, me) || !CoopRoster.Running) return;
+            if (auraHitReady.TryGetValue(attacker, out float ready) && ready > Time.time) return;
+            var stats = me.MyStats;
+            bool dawn = LinkedAuraTier(stats, DawnAuraArt, out int dawnTier, out float dawnScale);
+            bool banner = LinkedAuraTier(stats, BannerArt, out int bannerTier, out float bannerScale);
+            if (!dawn && !banner) return;
+            auraHitReady[attacker] = Time.time + .5f;
+            if (dawn)
+            {
+                bool opened = IsStunned(enemy) || HasSunder(enemy)
+                    || paladinMarks.TryGetValue(enemy, out var mark) && mark.Until > Time.time && !mark.Lunar;
+                int share = DawnHolyShare(dawnTier) * (opened ? 2 : 1);
+                dawnShareHit = true;
+                try
+                {
+                    Hit(me, enemy, Mathf.Max(1, Mathf.RoundToInt(damage * share / 100f * dawnScale)), type: GameData.DamageType.Magic,
+                        spellName: PaladinArtName(DawnAuraArt), masteryScaled: false, damageLabelOverride: "Holy");
+                }
+                finally { dawnShareHit = false; }
+            }
+            if (banner)
+                Heal(me, Mathf.Max(1, Mathf.RoundToInt(damage * BannerLifesteal(bannerTier) / 100f * bannerScale)),
+                    fromDamage: true, damageHealLabel: PaladinArtName(BannerArt));
+        }
+
+        // ---- aura armor and resistances ---------------------------------------------------------------------------
+        // Auras keep their own armor/resist slot, added on top of every other buff. (The shared "rank" armor and resist
+        // slot keeps only the strongest single grant, so Silver Vigil used to push out Last Rampart, Eclipse Parry and the
+        // like, or be pushed out by them.) Only one aura runs at a time, so this slot never needs to merge auras.
+        private readonly Dictionary<Stats, (float End, int Armor, int Magic, int Elemental, int Poison)> auraDefense =
+            new Dictionary<Stats, (float, int, int, int, int)>();
+
+        private void GrantAuraDefense(Character ally, PaladinArt art, int armor, int magic, int elemental, int poison, float duration)
+        {
+            var stats = ally?.MyStats;
+            if (stats == null || !ally.Alive) return;
+            // Armor uses the standard flat AC mastery of armor effects, not the aura percentage too.
+            if (armor > 0) armor = StrengthenBuff(FlatArmorWithMastery(armor, PaladinKey(art)));
+            magic = StrengthenBuff(magic);
+            elemental = StrengthenBuff(elemental);
+            poison = StrengthenBuff(poison);
+            bool resistsChanged = !auraDefense.TryGetValue(stats, out var old) || old.End <= Time.time
+                || old.Magic != magic || old.Elemental != elemental || old.Poison != poison;
+            auraDefense[stats] = (Time.time + duration, armor, magic, elemental, poison);
+            if (resistsChanged) stats.CalcStats();
+        }
+
+        // What this character gets: your own aura's slot, or the one a co-op Paladin's aura marker grants on this game.
+        private (int Armor, int Magic, int Elemental, int Poison) AuraDefense(Stats stats)
+        {
+            if (stats == null) return default;
+            if (auraDefense.TryGetValue(stats, out var own) && own.End > Time.time)
+                return (own.Armor, own.Magic, own.Elemental, own.Poison);
+            if (stats.Myself != GameData.PlayerStats?.Myself) return default;
+            (int, int, int, int) linked = default;
+            if (LinkedAuraTier(stats, VigilAuraArt, out int tier, out float scale))
+            {
+                int resist = Mathf.Max(1, Mathf.RoundToInt(VigilResist(tier) * scale));
+                linked = (VigilArmor(tier), resist, resist, resist);
+            }
+            else if (LinkedAuraTier(stats, BannerArt, out tier, out _) && tier >= 3) linked = (BannerArmor, 0, 0, 0);
+            else if (LinkedAuraTier(stats, DawnAuraArt, out tier, out _) && tier >= 3) linked = (0, 0, DawnElementalResist, 0);
+            return linked;
+        }
+
+        internal static int AuraArmor(Stats stats) => active?.AuraDefense(stats).Armor ?? 0;
+
+        internal static void ApplyAuraResists(Stats stats, ref int magic, ref int elemental, ref int poison)
+        {
+            var game = active;
+            if (game == null) return;
+            var defense = game.AuraDefense(stats);
+            magic += defense.Magic;
+            elemental += defense.Elemental;
+            poison += defense.Poison;
+        }
+
+        private void TrimAuraDefense()
+        {
+            if (auraDefense.Count == 0) return;
+            foreach (var stats in auraDefense.Where(entry => entry.Key == null || entry.Value.End <= Time.time).Select(entry => entry.Key).ToArray())
+            {
+                auraDefense.Remove(stats);
+                if (stats != null) stats.CalcStats();
             }
         }
 
@@ -235,6 +348,7 @@ namespace AscendantRealms
             auraStatsDirty = true;
             auraHitReady.Clear();
             dawnMarkReady.Clear();
+            auraDefense.Clear();
             auraTrainingReady.Clear();
         }
 

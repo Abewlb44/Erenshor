@@ -13,7 +13,7 @@ namespace AscendantRealms
         private static readonly PaladinArt[] ConvictionSpenders =
         {
             PaladinArt.Verdict, PaladinArt.IronVigil, PaladinArt.FaithAegis, PaladinArt.MeasuredMercy,
-            PaladinArt.Syzygy, PaladinArt.RadiantArsenal, PaladinArt.LightForTheWounded
+            PaladinArt.Syzygy, PaladinArt.RadiantArsenal, PaladinArt.LightForTheWounded, PaladinArt.ShelterOfSoluna
         };
         private enum CelestialMark { None, Sun, Moon }
         private (Character Owner, int Scene, int Sun, int Moon, float Expires, float NextGain) conviction;

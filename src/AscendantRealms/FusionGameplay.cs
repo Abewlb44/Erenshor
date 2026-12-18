@@ -925,6 +925,7 @@ namespace AscendantRealms
                     game.TriggerCapstoneStance(__3, __instance, retaliating: false);
                     game.TriggerPaladinSeal(__3, __instance, __state - after);
                     game.TriggerHallowedEdge(__3, __instance, __state - after);
+                    if (IsPaladin(GameData.PlayerStats) && __state - after > 0) game.BuildSunderFromWeapon(__3, __instance);
                 }
             }
             var frame = game.resolver;

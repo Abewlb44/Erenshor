@@ -17,6 +17,8 @@ namespace AscendantRealms
             || art is PaladinArt.VowOfSteel or PaladinArt.GuardiansResolve or PaladinArt.KeepTheCandle or PaladinArt.RestoringVow;
         private static int HolyOrbBonus(PaladinArt art, int orbs) => orbs * (art == PaladinArt.MeasuredMercy ? 10 : 7);
         private static int HolyRicochets(int rank) => rank >= 8 ? 4 : rank >= 4 ? 3 : 2;
+        // Judgment of Reckoning and Aegis Breaker: extra damage per Sunder stack spent (5 stacks = +75%, +100% from tier 2).
+        private static int SunderStackPercent(int rank) => rank >= 4 ? 20 : 15;
         private static int SunspirePulses(int rank) => rank >= 8 ? 5 : 4;
         private static float SunspireRadius(int rank) => rank >= 4 ? 6f : 5f;
 
@@ -125,18 +127,21 @@ namespace AscendantRealms
             bool marked = paladinMarks.TryGetValue(target, out var mark) && mark.Until > Time.time;
             if (art == PaladinArt.Verdict)
             {
-                int opening = ExpansionHit(player, target, art, HolyArtDamage(player, art, rank, physical: true),
+                // Take every Sunder stack before the first hit lands, so the generic Finisher payoff cannot spend them first.
+                int stacks = ConsumePaladinSunder(target);
+                int sunderBonus = stacks * SunderStackPercent(rank);
+                int opening = ExpansionHit(player, target, art, Scale(HolyArtDamage(player, art, rank, physical: true), sunderBonus),
                     resonance, school: GameData.DamageType.Physical);
                 if (opening <= 0) return;
+                if (stacks > 0) ReportSpellResult(PaladinArtName(art), $"shatters {stacks} Sunder stack{(stacks == 1 ? "" : "s")} for +{sunderBonus}% damage.");
                 if (PaladinTargetSurvives(target))
                 {
                     if (rank >= 2) ArmorCrack(target, 5, 6f);
                     int bonus = HolyOrbBonus(art, spent);
                     if (rank >= 6 && spent >= 4 && target.MyStats.CurrentHP * 100L <= target.MyStats.CurrentMaxHP * 35L)
                         bonus += rank >= 10 ? 25 : 15;
-                    ExpansionHit(player, target, art, Scale(power, bonus + (rank >= 4 && HasSunder(target) ? 12 : 0)),
+                    ExpansionHit(player, target, art, Scale(power, bonus + sunderBonus),
                         resonance, award: false, school: GameData.DamageType.Magic);
-                    if (rank >= 4) ConsumePaladinSunder(target);
                     if (rank >= 8 && spent == MaxConviction)
                         foreach (var foe in EnemiesNear(caster, target.transform.position, 6f).Where(foe => foe != target && Visible(foe)).Take(rank >= 10 ? 2 : 1))
                             ExpansionHit(player, foe, art, Pct(power, 30), resonance, award: false, visualEcho: true);
@@ -299,6 +304,7 @@ namespace AscendantRealms
             return (art switch
             {
                 PaladinArt.Verdict => $"Requires a two-handed weapon. Strike for {HolyArtDamage(player, art, rank, physical: true):N0} physical damage, then burst for {hit:N0} Holy damage. Each of up to five Conviction orbs adds 7% to the burst."
+                    + $"\nSpends every Sunder stack on the target: each adds {SunderStackPercent(rank)}% to both hits (up to {MaxSunderStacks} stacks). While you own this, your two-handed auto-attacks add a Sunder stack to a Sundered enemy every 2.5s."
                     + (rank >= 6 ? $"\nSpending at least four orbs adds {(rank >= 10 ? 25 : 15)}% burst damage below 35% enemy health." : ""),
                 PaladinArt.IronVigil => $"Requires a one-handed weapon and shield. Throw your shield for {hit:N0} Holy damage. Hits up to {HolyRicochets(rank)} enemies total. Each orb adds 7% primary damage and 10 percentage points of threat to the primary hit and ricochets.",
                 PaladinArt.FaithAegis => $"Judge the target for {hit:N0} Holy damage, plus 7% per Conviction orb. Spend a Moon mark for {(rank >= 6 ? 32 : 20)}% more damage. A Sun mark sends an echo to a nearby enemy.",
@@ -313,7 +319,7 @@ namespace AscendantRealms
 
         private static string[] HolyArtMilestones(PaladinArt art) => art switch
         {
-            PaladinArt.Verdict => new[] { "The weapon strike reduces armor by 5%.", "Spend Sunder for 12% more Holy burst damage.", "Four or more orbs empower the burst below 35% enemy health.", "Five orbs splash Holy damage to one nearby enemy.", "The five-orb splash reaches two enemies and the wounded-target bonus grows." },
+            PaladinArt.Verdict => new[] { "The weapon strike reduces armor by 5%.", "Each Sunder stack spent adds 20% instead of 15%.", "Four or more orbs empower the burst below 35% enemy health.", "Five orbs splash Holy damage to one nearby enemy.", "The five-orb splash reaches two enemies and the wounded-target bonus grows." },
             PaladinArt.IronVigil => new[] { "Extend ricochet range to 8m.", "Ricochet to a third enemy.", "Ricochets slow enemies for 3s.", "Ricochet to a fourth enemy.", "Ricochets reduce armor by 5%." },
             PaladinArt.FaithAegis => new[] { "Sun echoes deal 60% of the base hit.", "Extend Sun echo range to 9m.", "A Moon mark adds 32% damage.", "Spend at least three orbs on a mark to expose the primary target.", "A Sun mark echoes to two enemies when spending at least three orbs." },
             PaladinArt.MeasuredMercy => new[] { "The mark heals up to four times.", "The mark lasts 12s.", "Increase healing per trigger.", "The mark heals up to five times.", "At five orbs, the heal also grants resistances." },

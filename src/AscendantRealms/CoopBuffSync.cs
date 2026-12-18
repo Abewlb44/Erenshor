@@ -141,6 +141,23 @@ namespace AscendantRealms
             return best;
         }
 
+        // The tier and strength of a co-op Paladin's aura this character stands in, if any.
+        private static bool LinkedAuraTier(Stats stats, PaladinArt art, out int tier, out float scale)
+        {
+            tier = 0; scale = 1f;
+            var effects = stats?.StatusEffects;
+            if (effects == null) return false;
+            string id = AuraLinkPrefix + (int)art;
+            bool found = false;
+            foreach (var status in effects)
+            {
+                if (status?.Effect == null || status.Duration <= 0f || status.Effect.Id != id) continue;
+                if (!CoopLinkCodes.TryAura(status.bonusDmg, out int t, out float s) || found && t < tier) continue;
+                (tier, scale, found) = (t, s, true);
+            }
+            return found;
+        }
+
         // --- Buffs you cast on a co-op player --------------------------------------------------------------------------
         // Your buff potency (mastery, rank, Atlas, enchantments) and duration ride in the same spare number (CoopLinkCodes).
 

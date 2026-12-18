@@ -91,7 +91,7 @@ namespace AscendantRealms
                     EnemyDebuff.StarlightPin => ("Starlight Arrow · Pinned", 8, 19),
                     EnemyDebuff.PaladinMoonlit => ("Moonlit · Paladin mark", 8, 19),
                     EnemyDebuff.PaladinSunlit => ("Sunlit · Paladin mark", 5, 18),
-                    EnemyDebuff.PaladinSunder => ("Sundered · Verdict or Consecration", 14, 19),
+                    EnemyDebuff.PaladinSunder => ("Sundered · stacks to 5, spent by finishers", 14, 19),
                     EnemyDebuff.JudgmentOfDawn => ("Judgment of Dawn", 5, 18),
                     EnemyDebuff.JudgmentOfTheWellspring => ("Judgment of the Wellspring", 6, 18),
                     EnemyDebuff.JudgmentOfTheChalice => ("Judgment of the Chalice", 6, 18),

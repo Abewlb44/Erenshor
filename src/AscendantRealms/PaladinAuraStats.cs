@@ -4,30 +4,32 @@ using UnityEngine;
 namespace AscendantRealms
 {
     // Stat bonuses for everyone (you, group members and pets) standing inside a Paladin aura's area:
-    //   Aura of Dawn          -> more Holy, Fire (elemental) and Physical damage.
+    //   Aura of Dawn          -> more Holy, Fire (elemental) and Physical damage, and spell critical chance.
     //   Silver Vigil          -> more healing, spell haste, attack haste and attack bonus.
     //   Banner of Conviction  -> auto-attack critical chance, critical damage and Resonance.
     // Each value rises with the aura's tier and is multiplied by its mastery (current level plus the permanent bank),
     // like the aura's other effects.
     internal sealed partial class FusionGameplay
     {
-        internal enum AuraStat { Damage, Healing, CastHaste, AttackHaste, AttackBonus, CritChance, CritDamage, Resonance }
+        internal enum AuraStat { Damage, SpellCrit, Healing, CastHaste, AttackHaste, AttackBonus, CritChance, CritDamage, Resonance }
 
         private static float AuraStatBase(AuraStat stat, int tier) => stat switch
         {
-            AuraStat.Damage => 3f + tier,              // 4–8%
-            AuraStat.Healing => 4f + tier,             // 5–9%
-            AuraStat.CastHaste => 3f + tier,           // 4–8%
-            AuraStat.AttackHaste => 3f + tier,         // 4–8%
-            AuraStat.AttackBonus => 1f + tier,         // +2–6
-            AuraStat.CritChance => 1.5f + .5f * tier,  // 2–4%
-            AuraStat.CritDamage => 8f + 3f * tier,     // 11–23%
-            _ => .5f + .5f * tier                      // Resonance +1–3
+            // Base values at tiers 1–5, before the aura's mastery multiplier.
+            AuraStat.Damage => 6f + 1.5f * tier,       // 7.5–13.5%
+            AuraStat.SpellCrit => 2f + .5f * tier,     // 2.5–4.5%
+            AuraStat.Healing => 6f + 1.5f * tier,      // 7.5–13.5%
+            AuraStat.CastHaste => 5f + tier,           // 6–10%
+            AuraStat.AttackHaste => 5f + tier,         // 6–10%
+            AuraStat.AttackBonus => 2f + tier,         // +3–7
+            AuraStat.CritChance => 2.5f + .5f * tier,  // 3–5%
+            AuraStat.CritDamage => 12f + 3f * tier,    // 15–27%
+            _ => 1f + .5f * tier                       // Resonance +1.5–3.5
         };
 
         private static PaladinArt AuraStatArt(AuraStat stat) => stat switch
         {
-            AuraStat.Damage => DawnAuraArt,
+            AuraStat.Damage or AuraStat.SpellCrit => DawnAuraArt,
             AuraStat.Healing or AuraStat.CastHaste or AuraStat.AttackHaste or AuraStat.AttackBonus => VigilAuraArt,
             _ => BannerArt
         };
@@ -54,7 +56,8 @@ namespace AscendantRealms
             string V(AuraStat stat, string format = "0.#") => AuraStatValue(stat, tier).ToString(format);
             return art switch
             {
-                DawnAuraArt => $"\nAllies inside deal +{V(AuraStat.Damage)}% Holy, Fire and Physical damage (Fire counts all elemental damage).",
+                DawnAuraArt => $"\nAllies inside deal +{V(AuraStat.Damage)}% Holy, Fire and Physical damage (Fire counts all elemental damage) "
+                    + $"and gain +{V(AuraStat.SpellCrit)}% spell critical chance.",
                 VigilAuraArt => $"\nAllies inside gain +{V(AuraStat.Healing)}% healing, +{V(AuraStat.CastHaste)}% spell haste, "
                     + $"+{V(AuraStat.AttackHaste)}% attack haste and +{V(AuraStat.AttackBonus, "0")} attack bonus.",
                 _ => $"\nAllies inside gain +{V(AuraStat.CritChance)}% auto-attack critical chance, +{V(AuraStat.CritDamage, "0")}% critical damage "
@@ -68,7 +71,7 @@ namespace AscendantRealms
             string V(AuraStat stat, string format = "0.#") => AuraStatValue(stat, tier).ToString(format);
             return art switch
             {
-                DawnAuraArt => $"+{V(AuraStat.Damage)}% Holy/Fire/Physical damage",
+                DawnAuraArt => $"+{V(AuraStat.Damage)}% Holy/Fire/Physical damage, +{V(AuraStat.SpellCrit)}% spell crit",
                 VigilAuraArt => $"+{V(AuraStat.Healing)}% healing, +{V(AuraStat.CastHaste)}% spell haste, +{V(AuraStat.AttackHaste)}% attack haste, +{V(AuraStat.AttackBonus, "0")} attack",
                 _ => $"+{V(AuraStat.CritChance)}% crit chance, +{V(AuraStat.CritDamage, "0")}% crit damage, +{V(AuraStat.Resonance, "0")} Resonance"
             };

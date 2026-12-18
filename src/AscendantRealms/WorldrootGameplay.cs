@@ -376,7 +376,8 @@ namespace AscendantRealms
 
         internal static float SpellCriticalChance(Stats caster) =>
             (AtlasFor(caster)?.RawPassive(AtlasStat.SpellCriticalChance) ?? 0)
-            + EquipmentEnchantments.RawBonus(caster, EquipmentEnchantments.Kind.SpellPrecision);
+            + EquipmentEnchantments.RawBonus(caster, EquipmentEnchantments.Kind.SpellPrecision)
+            + FusionGameplay.AuraStatFor(caster, FusionGameplay.AuraStat.SpellCrit);
 
         internal static float StackedSpellDamage(Stats caster, string spellId, bool periodic, AtlasStat? school = null)
         {

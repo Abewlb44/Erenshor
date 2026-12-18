@@ -92,6 +92,7 @@ namespace AscendantRealms
                 gameplay.harmony.Patch(recalculateEffects, postfix: PatchMethod(nameof(RetainKeystoneStun)));
                 gameplay.InstallKeystoneHooks();
                 gameplay.InstallPaladinHooks();
+                gameplay.InstallCoopBuffSync();
                 gameplay.InstallSkillMasteryTooltips();
                 ClassMasters.Install();
                 gameplay.InstallDreamPrisonHooks();
@@ -2207,6 +2208,9 @@ namespace AscendantRealms
                 var companion = ActiveCompanion(ally);
                 if (companion != null) yield return companion;
             }
+            // Other human players in a co-op session: heals and aura effects reach them (and are sent to their game).
+            foreach (var friend in CoopRoster.Remote())
+                if (friend != null && friend != player && friend.Alive) yield return friend;
         }
 
         internal static Character ActiveCompanion(Character owner)

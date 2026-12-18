@@ -128,7 +128,8 @@ namespace AscendantRealms
             : (float)Math.Round(FusionGameplay.AuraMasteryRate(aura, amount, player) * (1f + Bonus(player, AtlasStat.AuraPotency) / 100f), 1);
 
         private static float ApplyAuraRate(float amount, StatusEffect status, Stats recipient) =>
-            status != null && IsEquippedAura(status.Effect, recipient) ? LevelledAuraRate(status.Effect, amount, recipient) : amount;
+            FusionGameplay.LinkedBuff(status, out _, out _, out _) ? ApplyLinkedRate(amount, status)
+            : status != null && IsEquippedAura(status.Effect, recipient) ? LevelledAuraRate(status.Effect, amount, recipient) : amount;
 
         internal static int BoostAuraStat(int amount, int potency) => amount <= 0 || potency <= 0 ? amount
             : amount + Math.Max(1, (int)Math.Round(amount * potency / 100.0, MidpointRounding.AwayFromZero));

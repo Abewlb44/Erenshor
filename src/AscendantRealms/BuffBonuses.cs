@@ -93,7 +93,8 @@ namespace AscendantRealms
         }
 
         private static int ApplyAuraAndBuffStat(int amount, StatusEffect status, Stats recipient) =>
-            status != null && IsEquippedAura(status.Effect, recipient)
+            FusionGameplay.LinkedBuff(status, out _, out _, out _) ? ApplyLinkedStat(amount, status)
+            : status != null && IsEquippedAura(status.Effect, recipient)
                 ? ApplyAuraStat(status.Effect, amount, recipient)
                 : ApplyBuffStat(FusionGameplay.ScaleEquipmentStatusStat(amount, status), status, recipient);
 

@@ -40,13 +40,16 @@ namespace AscendantRealms
         internal static float AuraStatFor(Stats stats, AuraStat stat)
         {
             var game = active;
-            if (game == null || stats == null || game.paladinAuras.Count == 0) return 0f;
+            var member = stats?.Myself;
+            // A co-op player's stand-in: their own game applies the bonus (from the aura marker below), never this one.
+            if (game == null || member == null || CoopRoster.IsRemote(member)) return 0f;
+            float linked = LinkedAuraStat(stats, stat); // an aura shared by a co-op Paladin
+            if (game.paladinAuras.Count == 0) return linked;
             var art = AuraStatArt(stat);
-            if (!game.AuraActive(art, out int tier)) return 0f;
+            if (!game.AuraActive(art, out int tier)) return linked;
             var caster = GameData.PlayerStats?.Myself;
-            var member = stats.Myself;
-            if (caster == null || member == null || !caster.Alive || !game.InAura(art, caster, member) || !Friendly(member, caster)) return 0f;
-            return game.AuraStatValue(stat, tier);
+            if (caster == null || !caster.Alive || !game.InAura(art, caster, member) || !Friendly(member, caster)) return linked;
+            return Mathf.Max(linked, game.AuraStatValue(stat, tier));
         }
 
         internal static int AuraStatPoints(Stats stats, AuraStat stat) => Mathf.RoundToInt(AuraStatFor(stats, stat));
@@ -101,6 +104,7 @@ namespace AscendantRealms
             nextAuraStatRefresh = Time.time + 1f;
             auraStatsDirty = false;
             if (caster == null) return;
+            ShareAurasWithCoop(caster);
             foreach (var ally in Allies(caster).Append(caster).Distinct())
             {
                 if (ally == null || ally.MyStats == null) continue;

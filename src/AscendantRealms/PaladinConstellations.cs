@@ -48,6 +48,9 @@ namespace AscendantRealms
 
         internal const int StarterNode = 0;
         internal const int ArtNode = 18;
+        // Two steps from the root on the path to each branch's second keystone.
+        internal const int ManaEfficiencyNode = 5;
+        internal const int ManaEfficiencyPerBranch = 5;
         internal static int ArtBranch(Art art) => FusionGameplay.IsPaladinCapstone(art)
             ? CapstoneBranch((int)art - (int)Art.CrescentRiposte) : ArtBranches[(int)art];
         internal static int ArtNodeOf(Art art) => FusionGameplay.IsPaladinCapstone(art) ? 19 : ArtNode;
@@ -88,6 +91,7 @@ namespace AscendantRealms
             if (node == StarterNode && TryArt(branch, out var art) && HasStarter(art)) return FusionGameplay.PaladinStarName(art);
             if (node == 18) return definition.Left;
             if (node == 19) return definition.Right;
+            if (node == ManaEfficiencyNode) return "Training in Mana Economy";
             string stat = AtlasPassives.Name(Rewards(branch, node)[0].Stat);
             if (GrandAtlas.BridgePosition(node) > 0) return "Crossing of " + stat;
             if (GrandAtlas.IsSecondary(node)) return "Greater " + stat;
@@ -120,7 +124,9 @@ namespace AscendantRealms
                 int index = (node + step + branch) % pool.Length;
                 var resistance = spec.Defense >= AtlasStat.MagicResistance && spec.Defense <= AtlasStat.VoidResistance
                     ? spec.Defense : AtlasStat.MagicResistance;
-                if (node == GrandAtlas.Bridge)
+                if (node == ManaEfficiencyNode)
+                    result[branch, node] = new[] { new Reward(AtlasStat.ManaEfficiency, ManaEfficiencyPerBranch) };
+                else if (node == GrandAtlas.Bridge)
                     result[branch, node] = new[] { new Reward(spec.Attribute, 5) };
                 else if (node == GrandAtlas.FirstLink)
                     result[branch, node] = new[] { new Reward(resistance, 3) };

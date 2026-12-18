@@ -12,6 +12,8 @@ namespace AscendantRealms
             if (!atlas.IsPaladin) sections.Add(new AtlasTextSection("Bonus summon", atlas.BonusSummonUnlocked
                 ? "Keep two summons active. Cast a vanilla summon first when pairing it with a keystone summon."
                 : $"Complete every node in Wildheart, Beastlord and Grovebinder to gain a second summon slot. {atlas.CompletedPetBranches}/3 complete."));
+            if (atlas.IsPaladin && SquiresDiscipline.Describe(player) is string[] squire)
+                sections.Add(new AtlasTextSection(SquiresDiscipline.Name, squire));
             long rebirths = FusionGameplay.CompletedRebirths(player);
             if (rebirths > 0)
             {

@@ -212,7 +212,9 @@ namespace AscendantRealms
 
         private static float RegenBonus(Stats stats, AtlasStat stat) => AtlasPassives.Diminish(stat,
             (AtlasFor(stats)?.RawPassive(stat) ?? 0) + RebirthBonuses.RegenPercent(stats)
-            + (stat == AtlasStat.ManaRegeneration ? EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Spiritual) : 0f));
+            + (stat == AtlasStat.ManaRegeneration ? EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Spiritual) : 0f))
+            // Squire's Discipline sits outside the regeneration taper so its full early bonus applies.
+            + (stat == AtlasStat.ManaRegeneration ? SquiresDiscipline.ManaRegenerationPercent(stats) : 0f);
 
         private static IEnumerable<CodeInstruction> RecordExperienceGain(IEnumerable<CodeInstruction> instructions)
         {
@@ -268,6 +270,7 @@ namespace AscendantRealms
             FusionGameplay.ApplyRankResists(__instance, ref ___CurrentMR, ref ___CurrentER, ref ___CurrentPR);
             var atlas = AtlasFor(__instance);
             if (atlas == null) return;
+            ___AtkRollModifier += SquiresDiscipline.AttackRoll(__instance);
             __instance.CurrentMaxHP = ScalePercent(__instance.CurrentMaxHP,
                 CombinedBonus(__instance, AtlasStat.Health, EquipmentEnchantments.Kind.Fortified))
                 + Mathf.RoundToInt(EquipmentEnchantments.Bonus(__instance, EquipmentEnchantments.Kind.Vitality));
@@ -395,7 +398,8 @@ namespace AscendantRealms
         {
             var atlas = AtlasFor(___myStats);
             if (__1 > 0 && FusionTestSession.IsActive(___myStats))
-                __1 = FusionGameplay.ScaleCombined(__1, PhysicalDamagePercent(___myStats)) + (atlas?.WorldrootMeleeDamage() ?? 0);
+                __1 = FusionGameplay.ScaleCombined(__1, PhysicalDamagePercent(___myStats)
+                    + SquiresDiscipline.MeleeDamagePercent(___myStats)) + (atlas?.WorldrootMeleeDamage() ?? 0);
         }
 
         private static void AfterRegenDisplay(Stats __instance, ref int __result) =>

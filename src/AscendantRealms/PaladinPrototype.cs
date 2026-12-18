@@ -251,10 +251,21 @@ namespace AscendantRealms
         private static bool HasPaladinTwoHander => PaladinPrimary is Item weapon
             && weapon.ThisWeaponType == Item.WeaponType.TwoHandMelee && weapon.WeaponDmg > 0;
 
+        // Keystone damage scales with character level, so the base cost does too:
+        // 35% at level 1 rising linearly to the full cost at level 35.
+        private const float PaladinLevelOneManaShare = .35f;
+
+        internal static float PaladinManaLevelShare(int level) =>
+            Mathf.Lerp(PaladinLevelOneManaShare, 1f, Mathf.InverseLerp(1f, 35f, level));
+
+        private static int PaladinLevelMana(int cost, int level) =>
+            Mathf.Max(1, Mathf.RoundToInt(cost * PaladinManaLevelShare(level)));
+
         private static int PaladinMana(PaladinArt art, int rank, Stats player)
         {
+            int level = player?.Level ?? 35;
             if (IsPaladinSeal(art))
-                return WorldrootGameplay.KeystoneMana(PaladinArts[(int)art].Mana, rank, 95, player?.Level ?? 35, player);
+                return WorldrootGameplay.KeystoneMana(PaladinLevelMana(PaladinArts[(int)art].Mana, level), rank, 95, level, player);
             bool attack = IsPaladinAttack(art);
             int rankTenMana = art switch
             {
@@ -264,8 +275,8 @@ namespace AscendantRealms
                 PaladinArt.Dawnseal => 1850,
                 _ => attack ? 1900 : 1550
             };
-            return WorldrootGameplay.KeystoneMana(Scale(PaladinArts[(int)art].Mana, attack ? 236 : 124),
-                rank, rankTenMana, player?.Level ?? 35, player);
+            return WorldrootGameplay.KeystoneMana(PaladinLevelMana(Scale(PaladinArts[(int)art].Mana, attack ? 236 : 124), level),
+                rank, rankTenMana, level, player);
         }
 
         private static float PaladinCastTime(PaladinArt art, Stats player)

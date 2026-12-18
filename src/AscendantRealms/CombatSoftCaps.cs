@@ -55,7 +55,6 @@ namespace AscendantRealms
         {
             var code = instructions.ToList();
             var armor = AccessTools.DeclaredField(typeof(Stats), "CurrentAC");
-            var getter = AccessTools.DeclaredMethod(typeof(Stats), nameof(Stats.GetCurrentAC));
             int armorLoad = code.FindIndex(instruction => instruction.LoadsField(armor));
             int clamp = Enumerable.Range(2, code.Count - 4).SingleOrDefault(i =>
                 (code[i].opcode == OpCodes.Ble_Un_S || code[i].opcode == OpCodes.Ble_Un)
@@ -66,7 +65,7 @@ namespace AscendantRealms
                 throw new InvalidOperationException("Could not locate the native armor mitigation cap.");
 
             code[armorLoad].opcode = OpCodes.Call;
-            code[armorLoad].operand = getter;
+            code[armorLoad].operand = AccessTools.DeclaredMethod(typeof(FusionGameplay), nameof(MitigationArmor));
             var defender = new CodeInstruction(OpCodes.Ldarg_0);
             defender.labels.AddRange(code[clamp - 2].labels);
             code[clamp - 2].labels.Clear();
@@ -82,14 +81,26 @@ namespace AscendantRealms
 
         [HarmonyPriority(Priority.Last)]
         [HarmonyAfter("com.sedating.erenshordifficulty")]
-        private static void ApplyPlayerResistanceCap(Character __instance, ref float __result)
+        private static void ApplyPlayerResistanceCap(Character __instance, int __1, ref float __result)
         {
             int fortress = active?.FortressResistanceFor(__instance, GameData.PlayerStats?.Myself) ?? 0;
-            if (fortress == 0 && !HeroicCombatCaps.UsesCurves(__instance) && active?.CompanionMasteryKey(__instance) == null) return;
+            if (fortress == 0 && !PlayerSideDefender(__instance)) return;
             float bonus = HeroicCombatCaps.Resistance(__instance) + fortress;
             float progress = RebirthBonuses.Progress(RebirthBonuses.OwnerStats(__instance));
-            if (bonus > 0f || __result > .5f || progress > 0f)
-                __result = RebirthBonuses.Resistance(__result * 100f + bonus, progress) * .01f;
+            // __1 is the attacker's level, passed by the game but unused by it; without one, assume an even fight.
+            int attackerLevel = __1 > 0 ? __1 : __instance.MyStats?.Level ?? 1;
+            __result = DefensePressure.EffectiveResistPercent(__result * 100f + bonus, attackerLevel, HeroicRewards.ActiveTier, progress) * .01f;
+        }
+
+        private static bool PlayerSideDefender(Character defender) =>
+            HeroicCombatCaps.UsesCurves(defender) || active?.CompanionMasteryKey(defender) != null;
+
+        // Armor used when a hit is mitigated: reduced by Heroic difficulty tier for your character and companions.
+        private static int MitigationArmor(Stats defender)
+        {
+            int armor = defender.GetCurrentAC();
+            if (armor <= 0 || !PlayerSideDefender(defender.Myself)) return armor;
+            return Mathf.RoundToInt(armor / DefensePressure.Armor(HeroicRewards.ActiveTier));
         }
 
         internal static float EffectiveAvoidance(float chance) => AtlasPassives.Taper(chance, 30f, 25f);
@@ -139,18 +150,39 @@ namespace AscendantRealms
             return code;
         }
 
-        private static void UpdateArmorCapDisplay(Stats ___PlayerStats, TextMeshProUGUI ___DispAC)
+        private static void UpdateArmorCapDisplay(Stats ___PlayerStats, TextMeshProUGUI ___DispAC, TextMeshProUGUI ___DispMR,
+            TextMeshProUGUI ___DispER, TextMeshProUGUI ___DispPR, TextMeshProUGUI ___DispVR)
         {
             if (___DispAC == null || !FusionTestSession.IsActive(___PlayerStats)) return;
             var attacker = DamagePreviewTarget(___PlayerStats)?.MyStats;
+            ShowEffectiveResists(___PlayerStats, attacker, ___DispMR, ___DispER, ___DispPR, ___DispVR);
             int? cap = ArmorCapAtAverageHit(___PlayerStats, attacker);
             string value = cap.HasValue ? $"{___PlayerStats.GetCurrentAC()}/{cap.Value}" : $"{___PlayerStats.GetCurrentAC()}/—";
             if (___DispAC.text != value) ___DispAC.SetText(value);
         }
 
-        private static void RefreshVisibleArmorCap(Stats ___PlayerStats, TextMeshProUGUI ___DispAC)
+        private static void RefreshVisibleArmorCap(Stats ___PlayerStats, TextMeshProUGUI ___DispAC, TextMeshProUGUI ___DispMR,
+            TextMeshProUGUI ___DispER, TextMeshProUGUI ___DispPR, TextMeshProUGUI ___DispVR)
         {
-            if (___DispAC != null && ___DispAC.isActiveAndEnabled) UpdateArmorCapDisplay(___PlayerStats, ___DispAC);
+            if (___DispAC != null && ___DispAC.isActiveAndEnabled)
+                UpdateArmorCapDisplay(___PlayerStats, ___DispAC, ___DispMR, ___DispER, ___DispPR, ___DispVR);
+        }
+
+        // "95 (63%)": the resistance value, then the damage it blocks against your target (or a same-level mob).
+        private static void ShowEffectiveResists(Stats player, Stats attacker, params TextMeshProUGUI[] labels)
+        {
+            if (player?.Myself == null) return;
+            int level = attacker?.Level ?? player.Level;
+            float bonus = HeroicCombatCaps.Resistance(player.Myself);
+            float progress = RebirthBonuses.Progress(player);
+            int[] raw = { player.GetCurrentMR(), player.GetCurrentER(), player.GetCurrentPR(), player.GetCurrentVR() };
+            for (int i = 0; i < labels.Length && i < raw.Length; i++)
+            {
+                if (labels[i] == null) continue;
+                float percent = DefensePressure.EffectiveResistPercent(raw[i] + bonus, level, HeroicRewards.ActiveTier, progress);
+                string value = $"{raw[i]} ({percent:0}%)";
+                if (labels[i].text != value) labels[i].SetText(value);
+            }
         }
 
         internal static int? ArmorCapAtAverageHit(Stats defender, Stats attacker)
@@ -177,7 +209,7 @@ namespace AscendantRealms
             double flatMitigation = type.MitigationBonus * shield * level / hit;
             double perArmor = flatMitigation * penetration * averageRoll * shield / 20d;
             if (hit <= 0 || perArmor <= 0) return null;
-            double required = Math.Ceiling((ceiling - flatMitigation) / perArmor);
+            double required = Math.Ceiling((ceiling - flatMitigation) / perArmor * DefensePressure.Armor(HeroicRewards.ActiveTier));
             return required <= int.MaxValue ? (int)Math.Max(0, required) : (int?)null;
         }
     }

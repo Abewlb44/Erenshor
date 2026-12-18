@@ -80,6 +80,32 @@ namespace AscendantRealms
         internal static int PreviewStatusProc(Spell effect, Stats player) => Mathf.RoundToInt(
             RebirthBonuses.ProcChance(ApplyAuraProc(effect, effect.AddProcChance, player), RebirthBonuses.Progress(player)));
 
+        // The stats an aura item gives at its current mastery level (plus Atlas Aura Potency), equipped or not.
+        internal static IEnumerable<string> LevelledAuraStats(Spell aura, Stats player)
+        {
+            if (aura == null) yield break;
+            var effect = HasBoostableAuraEffect(aura) || aura.StatusEffectToApply == null ? aura : aura.StatusEffectToApply;
+            int potency = Bonus(player, AtlasStat.AuraPotency);
+            foreach (var (amount, label) in new[]
+            {
+                (effect.HP, "HP"), (effect.Mana, "mana"), (effect.AC, "AC"), (effect.Str, "Str"), (effect.End, "End"),
+                (effect.Dex, "Dex"), (effect.Agi, "Agi"), (effect.Wis, "Wis"), (effect.Int, "Int"), (effect.Cha, "Cha"),
+                (effect.MR, "magic resist"), (effect.ER, "elemental resist"), (effect.PR, "poison resist"), (effect.VR, "void resist"),
+                (effect.AtkRollModifier, "attack"), (effect.DamageShield, "thorns")
+            })
+            {
+                if (amount <= 0) continue;
+                int levelled = BoostAuraStat(FusionGameplay.AuraMasteryStat(aura, amount, player), potency);
+                yield return levelled == amount ? $"+{amount} {label}" : $"+{levelled} {label} (base {amount})";
+            }
+            if (effect.AddProc != null && effect.AddProcChance > 0)
+            {
+                int chance = Mathf.RoundToInt(RebirthBonuses.ProcChance(BoostAuraProc(effect.AddProcChance,
+                    potency + FusionGameplay.AuraMasteryProcPotency(aura, player)), RebirthBonuses.Progress(player)));
+                yield return $"{chance}% chance: {effect.AddProc.SpellName}" + (chance == effect.AddProcChance ? "" : $" (base {effect.AddProcChance}%)");
+            }
+        }
+
         internal static int BoostAuraStat(int amount, int potency) => amount <= 0 || potency <= 0 ? amount
             : amount + Math.Max(1, (int)Math.Round(amount * potency / 100.0, MidpointRounding.AwayFromZero));
 

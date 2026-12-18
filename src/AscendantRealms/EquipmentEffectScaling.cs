@@ -236,7 +236,9 @@ namespace AscendantRealms
             float current = book == null ? 0f : book.Progress(MasteryKey(item.Aura)).Level;
             float run = Mathf.Min(power, current);
             return $"Aura · {item.Aura.SpellName}\n+{power * AuraStatPercentPerPoint:0.#}% aura stats (current +{run * AuraStatPercentPerPoint:0.#}%, permanent +{(power - run) * AuraStatPercentPerPoint:0.#}%)"
-                + $" · +{Mathf.RoundToInt(power * .5f)}% proc chance\nTrains while you fight with it equipped · {EquipmentMasteryProgress(item.Aura, player)}";
+                + $" · +{Mathf.RoundToInt(power * .5f)}% proc chance"
+                + $"\nAt this level: {string.Join(" · ", WorldrootGameplay.LevelledAuraStats(item.Aura, player))}"
+                + $"\nTrains while you fight with it equipped · {EquipmentMasteryProgress(item.Aura, player)}";
         }
 
         internal static void TrainItemEffect(Character owner, Spell spell) => AddMasteryExperience(owner, MasteryKey(spell));

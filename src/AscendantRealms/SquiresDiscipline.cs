@@ -7,7 +7,7 @@ namespace AscendantRealms
     {
         internal const string Name = "Squire's Discipline";
         internal const int FadeLevel = 25;
-        private const float MaxAttackRoll = 10f, FloorAttackRoll = 8f;
+        private const float MaxAttackRoll = 20f, FloorAttackRoll = 8f;
         private const float MaxMeleeDamagePercent = 100f, FloorMeleeDamagePercent = 37.5f;
         private const float MaxManaRegenerationPercent = 100f, FloorManaRegenerationPercent = 25f;
 

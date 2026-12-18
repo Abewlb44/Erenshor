@@ -205,10 +205,11 @@ namespace AscendantRealms
                 ? ItemEffectProgress(spell, owner, rank) : null;
         }
 
-        // Equipped auras level through spell mastery like other item effects. Their stats grow 1% per point of
+        // Equipped auras level through spell mastery like other item effects. Their stats grow 5% per point of
         // mastery power (current level plus the permanent bank from rebirths) and their proc chance 0.5% per point.
+        private const float AuraStatPercentPerPoint = 5f;
         internal static int AuraMasteryStat(Spell aura, int amount, Stats owner) => aura == null ? amount
-            : EquipmentEffectScaling.ScaleStatusStat(amount, 0, ItemEffectMasteryPower(MasteryKey(aura), owner));
+            : EquipmentEffectScaling.ScaleStatusStat(amount, 0, ItemEffectMasteryPower(MasteryKey(aura), owner) * AuraStatPercentPerPoint);
 
         internal static int AuraMasteryProcPotency(Spell aura, Stats owner) => aura == null ? 0
             : Mathf.RoundToInt(ItemEffectMasteryPower(MasteryKey(aura), owner) * .5f);
@@ -233,7 +234,8 @@ namespace AscendantRealms
             float power = ItemEffectMasteryPower(MasteryKey(item.Aura), player);
             var book = active?.GetLedger(player) != null ? active.currentMastery : null;
             float current = book == null ? 0f : book.Progress(MasteryKey(item.Aura)).Level;
-            return $"Aura · {item.Aura.SpellName}\n+{power:0.#}% aura stats (current +{Mathf.Min(power, current):0.#}%, permanent +{Mathf.Max(0f, power - current):0.#}%)"
+            float run = Mathf.Min(power, current);
+            return $"Aura · {item.Aura.SpellName}\n+{power * AuraStatPercentPerPoint:0.#}% aura stats (current +{run * AuraStatPercentPerPoint:0.#}%, permanent +{(power - run) * AuraStatPercentPerPoint:0.#}%)"
                 + $" · +{Mathf.RoundToInt(power * .5f)}% proc chance\nTrains while you fight with it equipped · {EquipmentMasteryProgress(item.Aura, player)}";
         }
 

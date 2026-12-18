@@ -14,7 +14,6 @@ namespace AscendantRealms
             PaladinArt.EnduringWard => 2340,
             PaladinArt.GraceUnderPressure => 2250,
             PaladinArt.DawnsBlessing => 2650,
-            PaladinArt.AstralOrder => 3050,
 
             PaladinArt.MarchOfTheResolute => 2800,
             PaladinArt.PatientOrbit => 3240,

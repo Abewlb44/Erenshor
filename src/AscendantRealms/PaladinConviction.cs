@@ -153,7 +153,7 @@ namespace AscendantRealms
                 PaladinArt.KeepTheCandle => "Spends your Conviction for 8% more direct healing per orb, up to 5 orbs."
                     + (rank >= 4 ? " Spending at least 2 adds a healing tick after 2 seconds, based on 25% of the spell’s base heal." : "")
                     + (rank >= 10 ? " Spending at least 3 sends the echo to the most injured nearby ally if one needs healing." : ""),
-                PaladinArt.MoonfallCleave or PaladinArt.IronVigil or PaladinArt.Daybreak or PaladinArt.MoonlitReach or PaladinArt.Judgment
+                PaladinArt.MoonfallCleave or PaladinArt.IronVigil or PaladinArt.Daybreak or PaladinArt.Judgment
                     => "A landed opening hit builds 1 Conviction.",
                 PaladinArt.Rampart => "Bracing a hit builds 1 Conviction.",
                 PaladinArt.Dawnseal => "Its first absorption builds 1 Conviction.",

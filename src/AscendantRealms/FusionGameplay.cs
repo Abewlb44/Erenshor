@@ -922,6 +922,7 @@ namespace AscendantRealms
                     game.TriggerWeaponEnchants(__3.MyStats, __instance, __state - after);
                     game.TriggerCapstoneStance(__3, __instance, retaliating: false);
                     game.TriggerPaladinSeal(__3, __instance, __state - after);
+                    game.TriggerHallowedEdge(__3, __instance, __state - after);
                 }
             }
             var frame = game.resolver;

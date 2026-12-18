@@ -26,6 +26,7 @@ namespace AscendantRealms
         private static GameData.DamageType PaladinElement(PaladinArt art) => art switch
         {
             _ when IsHolyRework(art) => GameData.DamageType.Magic,
+            _ when IsBladeArt(art) => BladeArtElement(art),
             _ when IsCelestialWeaponArt(art) => GameData.DamageType.Physical,
             PaladinArt.Judgment => GameData.DamageType.Physical,
             PaladinArt.SealOfTheWellspring => GameData.DamageType.Magic,
@@ -76,6 +77,7 @@ namespace AscendantRealms
         {
             int budget = art switch
             {
+                _ when IsBladeArt(art) => BladeArtBudget(art),
                 PaladinArt.IronVigil => 2500,
                 PaladinArt.MoonlitReach => 4100,
                 PaladinArt.Judgment => 4500,
@@ -93,6 +95,7 @@ namespace AscendantRealms
             if (physical) flat += PhysicalSpellFlat(player, periodic);
             flat += PaladinIntelligenceDamage(player, spell.MyDamageType, periodic);
             if (art == PaladinArt.IronVigil) flat += 2.2f * PaladinShieldArmor() + .6f * player.GetCurrentEnd();
+            if (art == ShieldQuakeArt) flat += 1.4f * PaladinShieldArmor() + .5f * player.GetCurrentEnd();
             if (IsCelestialWeaponArt(art) && !IsCelestialCleave(art)) flat += 1.65f * PaladinShieldArmor() + .55f * player.GetCurrentEnd();
             float baseDamage = budget * (physical ? 1.08f : 1f) * Mathf.Clamp(player.Level, 1, 35) / 35f + flat;
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, spell, periodic);
@@ -115,7 +118,7 @@ namespace AscendantRealms
             if (critical > 1f) critical += bonusCritical;
             int dealt = Hit(caster, enemy, Mathf.RoundToInt(amount * critical), canOpen: true,
                 type: element, spellName: name, periodic: periodic, masteryScaled: false,
-                damageLabelOverride: element == GameData.DamageType.Magic && (IsHolyRework(art) || art == PaladinArt.SealOfDawn) ? "Holy" : null);
+                damageLabelOverride: element == GameData.DamageType.Magic && (IsHolyRework(art) || art == PaladinArt.SealOfDawn || art == HallowedEdgeArt) ? "Holy" : null);
             ConsiderKeystoneResonance(resonance, caster, enemy, dealt, element);
             if (dealt <= 0) return 0;
 #if PALADIN_FIXTURE
@@ -133,7 +136,7 @@ namespace AscendantRealms
                 KeystoneSpellEffects.After(visualDelay, enemy.transform, target => KeystoneVisuals.TwinLightsContact(target, lunar));
             }
             else if (art == PaladinArt.VowOfSteel) KeystoneVisuals.ReckoningImpact(enemy.transform, caster.transform, holy: false, critical: critical > 1f);
-            else if (art is not (PaladinArt.MeasuredMercy or PaladinArt.KeepTheCandle))
+            else if (!IsBladeArt(art) && art is not (PaladinArt.MeasuredMercy or PaladinArt.KeepTheCandle))
                 KeystoneVisuals.PaladinLanded(art, caster.transform, enemy.transform, periodic, critical > 1f);
             return dealt;
         }
@@ -489,7 +492,7 @@ namespace AscendantRealms
             return text;
         }
 
-        internal static string[] PaladinExpansionMilestones(PaladinArt art) => IsCelestialWeaponArt(art) ? CelestialWeaponMilestones(art)
+        internal static string[] PaladinExpansionMilestones(PaladinArt art) => IsBladeArt(art) ? BladeArtMilestones(art) : IsCelestialWeaponArt(art) ? CelestialWeaponMilestones(art)
             : art == PaladinArt.SealOfTheWellspring ? WellspringMilestones()
             : IsHolyRework(art) ? HolyArtMilestones(art)
             : HasPaladinRole(art) ? PaladinRoleMilestones(art)

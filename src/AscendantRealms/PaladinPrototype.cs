@@ -42,17 +42,17 @@ namespace AscendantRealms
             new PaladinArtInfo("Dawnseal", "Faithguard", "Minor Healing", 70, 50, .45f, 60),
             new PaladinArtInfo("Judgment of the Bulwark", "Shieldbearer", "Shield Bash", 58, 36, .25f, 24),
             new PaladinArtInfo("Slash and Bash", "Vanguard", "Shield Bash", 54, 35, .22f, 4.5f),
-            new PaladinArtInfo("Moonlit Reach", "Moon Sentinel", "Moon Bolt", 60, 42, .55f, 30),
+            new PaladinArtInfo("Threefold Dawnblade", "Moon Sentinel", "Sever", 34, 14, 0, 4.5f),
             new PaladinArtInfo("Weight of Judgment", "Templar", "Celestial Smite", 63, 43, .30f, 6),
             new PaladinArtInfo("Judgment of the Twin Lights", "Solunarian Covenant", "Moon Bolt", 66, 38, .55f, 30),
-            new PaladinArtInfo("Eclipse Focus", "Eclipse Watch", "Moon Bolt", 59, 40, .65f, 26),
+            new PaladinArtInfo("Hallowed Edge", "Eclipse Watch", "Smite", 36, 30, 0, 0),
             new PaladinArtInfo("Judgment of Mercy", "Merciful Hand", "Major Healing", 58, 32, .35f, 30),
             new PaladinArtInfo("Consecration", "Sun Herald", "Sunburst", 65, 45, .65f, 22),
             new PaladinArtInfo("Enduring Ward", "Wardkeeper", "Minor Healing", 67, 48, .55f, 27),
-            new PaladinArtInfo("Unyielding Sentence", "Inquisitor", "Moon Bolt II", 61, 43, .40f, 24),
+            new PaladinArtInfo("Sundering Tide", "Inquisitor", "Stunning Strike", 40, 20, 0, 8),
             new PaladinArtInfo("Dawn’s Blessing", "Dawnkeeper", "Healing", 63, 45, .55f, 22),
             new PaladinArtInfo("Grace Under Pressure", "Sanctuary", "Minor Healing", 66, 45, .35f, 0),
-            new PaladinArtInfo("Order of the Stars", "Astral Litany", "Moon Bolt", 55, 42, .55f, 24),
+            new PaladinArtInfo("Bulwark Quake", "Astral Litany", "Shield Bash", 42, 24, 0, 0),
             new PaladinArtInfo("Hammer of Daybreak", "Sunforged", "Sunburst", 65, 45, .55f, 6),
             new PaladinArtInfo("Seal of the Dawn", "Oathsworn", "Celestial Smite", 30, 8, 0, 0),
             new PaladinArtInfo("Hallowed Chalice", "Chalice Keeper", "Minor Healing", 32, 8, 0, 0),
@@ -195,7 +195,7 @@ namespace AscendantRealms
             spell.name = spell.SpellName = info.Name;
             spell.Type = IsPaladinAttack(art) ? Spell.SpellType.Damage : Spell.SpellType.Beneficial;
             spell.MyDamageType = PaladinElement(art);
-            spell.SpellIcon = PaladinKeystoneIcon(art);
+            spell.SpellIcon = (IsBladeArt(art) ? BladeArtIcon(art) : null) ?? PaladinKeystoneIcon(art);
             spell.SpellIcon = spell.SpellIcon
                 ?? Resources.FindObjectsOfTypeAll<Spell>().FirstOrDefault(candidate => candidate.SpellName == info.Icon)?.SpellIcon
                 ?? KeystoneIcon(art == PaladinArt.Syzygy ? 8 : art == PaladinArt.Verdict ? 14 : 6, art == PaladinArt.Dawnseal ? 19 : 18);
@@ -229,7 +229,7 @@ namespace AscendantRealms
         }
 
         private static bool IsPaladinAttack(PaladinArt art) =>
-            art == PaladinArt.SealOfDawn || IsCelestialWeaponArt(art) || (!IsPaladinSeal(art) && (IsHolyRework(art) ? IsHolyJudgment(art) || art == PaladinArt.KeepTheCandle
+            IsBladeArt(art) ? IsBladeAttack(art) : art == PaladinArt.SealOfDawn || IsCelestialWeaponArt(art) || (!IsPaladinSeal(art) && (IsHolyRework(art) ? IsHolyJudgment(art) || art == PaladinArt.KeepTheCandle
                 : art is PaladinArt.Verdict or PaladinArt.Syzygy or PaladinArt.IronVigil or PaladinArt.MoonlitReach
                 or PaladinArt.Judgment or PaladinArt.EclipseFocus or PaladinArt.Consecration or PaladinArt.UnyieldingSentence
                 || HasPaladinRole(art) || IsPaladinCapstone(art) && CapstoneAttack(art)));
@@ -273,6 +273,7 @@ namespace AscendantRealms
                 PaladinArt.Syzygy => 2050,
                 PaladinArt.Rampart => 1700,
                 PaladinArt.Dawnseal => 1850,
+                _ when IsBladeArt(art) => BladeArtRankTenMana(art),
                 _ => attack ? 1900 : 1550
             };
             return WorldrootGameplay.KeystoneMana(PaladinLevelMana(Scale(PaladinArts[(int)art].Mana, attack ? 236 : 124), level),
@@ -303,6 +304,7 @@ namespace AscendantRealms
             target = player.Myself;
             if (!HasPaladinWeaponFor(art)) return false;
             if (IsPaladinSeal(art)) return true;
+            if (IsBladeArt(art)) return active?.BladeArtTarget(player, art, choice, out target) == true;
             if (IsCelestialWeaponArt(art))
             {
                 target = choice;
@@ -461,6 +463,11 @@ namespace AscendantRealms
             if (IsPaladinSeal(art))
             {
                 ApplyPaladinSeal(caster, art, rank);
+                return;
+            }
+            if (IsBladeArt(art))
+            {
+                ReleaseBladeArt(player, target, art, rank, mana);
                 return;
             }
             if (IsCelestialWeaponArt(art))
@@ -805,6 +812,7 @@ namespace AscendantRealms
         private void ResetPaladinRuntime()
         {
             ResetPaladinSeals();
+            ResetBladeArts();
             ClearPaladinJudgment();
             ClearHolyMercy();
             holyGuard = default;
@@ -826,6 +834,9 @@ namespace AscendantRealms
 
         internal string PaladinDescription(PaladinArt art, int rank, Stats player, Character target = null)
         {
+            if (IsBladeArt(art))
+                return BladeArtDescription(art, rank, player)
+                    + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.#}s recharge";
             if (IsCelestialWeaponArt(art) || art == PaladinArt.SealOfTheWellspring)
                 return (IsCelestialWeaponArt(art) ? CelestialWeaponDescription(art, rank, player) : WellspringDescription(rank, player))
                     + $"\n\n{PaladinMana(art, rank, player)} mana · {PaladinCastTime(art, player):0.##}s cast · {PaladinRecharge(art, player):0.#}s recharge";

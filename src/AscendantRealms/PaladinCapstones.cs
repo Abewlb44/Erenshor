@@ -64,6 +64,7 @@ namespace AscendantRealms
 
         private static string PaladinWeaponRequirement(PaladinArt art) => art switch
         {
+            _ when IsBladeArt(art) => BladeWeaponRequirement(art),
             PaladinArt.Verdict or PaladinArt.MoonfallCleave or PaladinArt.VowOfSteel or PaladinArt.Daybreak or PaladinArt.RadiantArsenal
                 => "a two-handed melee weapon",
             PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte => "a one-handed melee weapon and shield",
@@ -73,6 +74,7 @@ namespace AscendantRealms
 
         private static bool HasPaladinWeaponFor(PaladinArt art) => art switch
         {
+            _ when IsBladeArt(art) => HasBladeWeapon(art),
             PaladinArt.Verdict or PaladinArt.MoonfallCleave or PaladinArt.VowOfSteel or PaladinArt.Daybreak or PaladinArt.RadiantArsenal
                 => HasPaladinTwoHander,
             PaladinArt.IronVigil or PaladinArt.GuardiansResolve or PaladinArt.SlashAndBash or PaladinArt.CrescentRiposte => HasPaladinShield

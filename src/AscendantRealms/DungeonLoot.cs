@@ -524,7 +524,9 @@ namespace AscendantRealms
                 table.Scene == IslandTombScene, table.Scene == BonepitsScene) ?? template.ItemIcon;
             item.Lore = $"{table.Name} · Dungeon Tier 1 · Normal design\n{template.Lore}";
             item.RareItem = false;
-            int Scale(int value) => Mathf.RoundToInt(value * Budget(1, false));
+            // Use the same dungeon scale as generated Tier 1 drops, so a promoted Normal item never outclasses them.
+            float budget = Budget(1, false) * table.BudgetScale;
+            int Scale(int value) => Mathf.RoundToInt(value * budget);
             item.WeaponDmg = Scale(template.WeaponDmg);
             item.HP = Scale(template.HP) + Mathf.RoundToInt(9 * table.BudgetScale);
             item.Mana = Scale(template.Mana);

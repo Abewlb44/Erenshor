@@ -159,7 +159,7 @@ namespace AscendantRealms
             {
                 amount = ScaleCombined(amount, WorldrootGameplay.PhysicalDamagePercent(player));
                 if (critical && active?.weaponHit != true)
-                    amount = Scale(amount, RebirthBonuses.WeaponCriticalDamageBonus(player));
+                    amount = Scale(amount, RebirthBonuses.WeaponCriticalDamageBonus(player) + AuraStatFor(player, AuraStat.CritDamage));
             }
             int before = target.MyStats.CurrentHP;
             int result = target.DamageMe(amount, fromPlayer, element, source, animate, critical, bonus);
@@ -171,8 +171,13 @@ namespace AscendantRealms
         private static int DealWandDamage(Character target, int amount, bool fromPlayer, GameData.DamageType element,
             Character source, float resistMod, int baseDamage)
         {
+            // Wand bolts never crit in the base game; inside Banner of Conviction they can, for +50% plus the Banner's crit damage.
+            float banner = amount > 0 && source != null && !Friendly(target, source) ? AuraStatFor(source.MyStats, AuraStat.CritChance) : 0f;
+            bool critical = banner > 0f && UnityEngine.Random.value * 100f < banner;
+            if (critical) amount = Scale(amount, 50f + AuraStatFor(source.MyStats, AuraStat.CritDamage));
             int before = target.MyStats.CurrentHP;
             int result = target.MagicDamageMe(amount, fromPlayer, element, source, resistMod, baseDamage);
+            if (critical && result > 0 && source == GameData.PlayerStats?.Myself) UpdateSocialLog.LogAdd("Your wand scores a critical hit!", "yellow");
             PresentAutoProjectile(target, source, before);
             ApplyRangedWeaponSustain(target, source, before, result);
             return result;

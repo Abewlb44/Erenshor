@@ -16,15 +16,15 @@ namespace AscendantRealms
         private static float AuraStatBase(AuraStat stat, int tier) => stat switch
         {
             // Base values at tiers 1–5, before the aura's mastery multiplier.
-            AuraStat.Damage => 6f + 1.5f * tier,       // 7.5–13.5%
-            AuraStat.SpellCrit => 2f + .5f * tier,     // 2.5–4.5%
-            AuraStat.Healing => 6f + 1.5f * tier,      // 7.5–13.5%
-            AuraStat.CastHaste => 5f + tier,           // 6–10%
-            AuraStat.AttackHaste => 5f + tier,         // 6–10%
-            AuraStat.AttackBonus => 2f + tier,         // +3–7
-            AuraStat.CritChance => 2.5f + .5f * tier,  // 3–5%
-            AuraStat.CritDamage => 12f + 3f * tier,    // 15–27%
-            _ => 1f + .5f * tier                       // Resonance +1.5–3.5
+            AuraStat.Damage => 9f + 2f * tier,         // 11–19%
+            AuraStat.SpellCrit => 3f + .75f * tier,    // 3.75–6.75%
+            AuraStat.Healing => 9f + 2f * tier,        // 11–19%
+            AuraStat.CastHaste => 7f + 1.5f * tier,    // 8.5–14.5%
+            AuraStat.AttackHaste => 7f + 1.5f * tier,  // 8.5–14.5%
+            AuraStat.AttackBonus => 3f + 1.5f * tier,  // +4.5–10.5
+            AuraStat.CritChance => 4f + .75f * tier,   // 4.75–7.75% (melee, bow and wand auto-attacks)
+            AuraStat.CritDamage => 18f + 4f * tier,    // 22–38%
+            _ => 1.5f + .75f * tier                    // Resonance +2.25–5.25
         };
 
         private static PaladinArt AuraStatArt(AuraStat stat) => stat switch
@@ -60,7 +60,7 @@ namespace AscendantRealms
                     + $"and gain +{V(AuraStat.SpellCrit)}% spell critical chance.",
                 VigilAuraArt => $"\nAllies inside gain +{V(AuraStat.Healing)}% healing, +{V(AuraStat.CastHaste)}% spell haste, "
                     + $"+{V(AuraStat.AttackHaste)}% attack haste and +{V(AuraStat.AttackBonus, "0")} attack bonus.",
-                _ => $"\nAllies inside gain +{V(AuraStat.CritChance)}% auto-attack critical chance, +{V(AuraStat.CritDamage, "0")}% critical damage "
+                _ => $"\nAllies inside gain +{V(AuraStat.CritChance)}% auto-attack critical chance (melee, bow and wand), +{V(AuraStat.CritDamage, "0")}% critical damage "
                     + $"and +{V(AuraStat.Resonance, "0")} Resonance."
             };
         }

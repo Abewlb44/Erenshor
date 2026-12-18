@@ -79,8 +79,7 @@ namespace AscendantRealms
         // Each second, a co-op player standing in your aura gets a marker buff named after it. ErenshorCoop sends status
         // effects with a spare number (the damage bonus, unused by these markers): it carries the aura's tier and mastery,
         // so the friend's own game grants the same stats you see on your side.
-        private const string AuraLinkPrefix = "ascendant_aura_link_";
-        private const int AuraLinkTierUnit = 100000;
+        private const string AuraLinkPrefix = CoopLinkCodes.AuraLinkPrefix;
         private static readonly Dictionary<PaladinArt, Spell> auraLinks = new Dictionary<PaladinArt, Spell>();
 
         private static IEnumerable<PaladinArt> LinkedAuraArts => new[] { DawnAuraArt, VigilAuraArt, BannerArt };
@@ -118,7 +117,7 @@ namespace AscendantRealms
             foreach (var art in LinkedAuraArts)
             {
                 if (!AuraActive(art, out int tier)) continue;
-                int code = tier * AuraLinkTierUnit + Mathf.Clamp(Mathf.RoundToInt(AuraScale(art) * 1000f), 0, AuraLinkTierUnit - 1);
+                int code = CoopLinkCodes.Aura(tier, AuraScale(art));
                 var link = AuraLinkSpell(art);
                 foreach (var friend in friends)
                     if (friend.Alive && InAura(art, caster, friend))
@@ -136,20 +135,14 @@ namespace AscendantRealms
             foreach (var status in effects)
             {
                 if (status?.Effect == null || status.Duration <= 0f || status.Effect.Id != id) continue;
-                int code = Mathf.RoundToInt(status.bonusDmg);
-                int tier = code / AuraLinkTierUnit;
-                float scale = code % AuraLinkTierUnit / 1000f;
-                if (tier <= 0 || scale <= 0f) continue;
+                if (!CoopLinkCodes.TryAura(status.bonusDmg, out int tier, out float scale)) continue;
                 best = Mathf.Max(best, AuraStatBase(stat, tier) * scale);
             }
             return best;
         }
 
         // --- Buffs you cast on a co-op player --------------------------------------------------------------------------
-        // Your buff potency (mastery, rank, Atlas, enchantments) and buff duration ride in the same spare number:
-        //   7,PPP,DDD  ->  +PPP% stats and +DDD% duration (spell buffs)
-        //   8,PPP,RRR  ->  +PPP% stats and +RRR% haste/lifesteal (your levelled aura item)
-        private const int BuffLinkCode = 7000000, AuraItemLinkCode = 8000000;
+        // Your buff potency (mastery, rank, Atlas, enchantments) and duration ride in the same spare number (CoopLinkCodes).
 
         private void InstallCoopBuffSync()
         {
@@ -184,37 +177,26 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             if (current != 0 || spell == null || player == null || caster == null || caster != player.Myself
                 || target == null || !CoopRoster.Running || !CoopRoster.IsRemote(target.Myself)) return 0;
-            // Only plain stat buffs: the game reads the number as a damage, healing or (for bard songs) duration bonus otherwise.
-            if (spell.BardSong || spell.TargetDamage > 0 || spell.TargetHealing > 0 || spell.DamageShield > 0 || spell.AddProc != null
-                || spell.Id != null && spell.Id.StartsWith(AuraLinkPrefix, StringComparison.Ordinal)) return 0;
+            if (!CoopLinkCodes.Taggable(spell)) return 0;
             if (WorldrootGameplay.IsEquippedAura(spell, player))
             {
                 var aura = WorldrootGameplay.EquippedAura(player);
-                int stats = Mathf.Clamp(WorldrootGameplay.LevelledAuraAmount(aura, 1000, player) / 10 - 100, 0, 999);
-                int rates = Mathf.Clamp(Mathf.RoundToInt(WorldrootGameplay.LevelledAuraRate(aura, 100f, player) - 100f), 0, 999);
-                return stats == 0 && rates == 0 ? 0 : AuraItemLinkCode + stats * 1000 + rates;
+                return CoopLinkCodes.AuraItem(WorldrootGameplay.LevelledAuraAmount(aura, 1000, player) / 10f - 100f,
+                    WorldrootGameplay.LevelledAuraRate(aura, 100f, player) - 100f);
             }
             if (!WorldrootGameplay.IsTimedStatBuff(spell)) return 0;
             var source = active?.resolver?.Caster == caster && active.resolver.Spell is Spell cast
                 && (cast == spell || cast.StatusEffectToApply == spell) ? cast : spell;
-            int potency = Mathf.Clamp(Mathf.RoundToInt(WorldrootGameplay.RankedBuffPercent(source, player)), 0, 999);
-            int duration = Mathf.Clamp(Mathf.RoundToInt(WorldrootGameplay.BuffDuration(player)), 0, 999);
-            return potency == 0 && duration == 0 ? 0 : BuffLinkCode + potency * 1000 + duration;
+            return CoopLinkCodes.Buff(WorldrootGameplay.RankedBuffPercent(source, player), WorldrootGameplay.BuffDuration(player));
         }
 
         // A buff that arrived from a co-op player with their bonuses attached (never one you cast yourself).
         internal static bool LinkedBuff(StatusEffect status, out bool auraItem, out int stats, out int extra)
         {
             auraItem = false; stats = extra = 0;
-            if (status == null || status.bonusDmg < BuffLinkCode || status.bonusDmg >= AuraItemLinkCode + 1000000) return false;
+            if (status == null) return false;
             var me = GameData.PlayerStats?.Myself;
-            if (me != null && status.Owner == me) return false;
-            int code = Mathf.RoundToInt(status.bonusDmg);
-            auraItem = code >= AuraItemLinkCode;
-            code -= auraItem ? AuraItemLinkCode : BuffLinkCode;
-            stats = code / 1000;
-            extra = code % 1000;
-            return true;
+            return CoopLinkCodes.TryBuff(status.bonusDmg, me != null && status.Owner == me, out auraItem, out stats, out extra);
         }
 
         private static void ExtendLinkedBuff(Stats __instance, Spell __0)
@@ -223,10 +205,8 @@ namespace AscendantRealms
             if (effects == null || __0 == null) return;
             foreach (var status in effects)
             {
-                if (status?.Effect != __0 || !LinkedBuff(status, out bool auraItem, out _, out int extra) || auraItem || extra <= 0) continue;
-                float baseTicks = Mathf.Max(1f, __0.SpellDurationInTicks);
-                // Extend once from the spell's own length; a refresh resets the timer to the same extended length.
-                if (status.Duration <= baseTicks + .01f) status.Duration = Mathf.Round(status.Duration * (1f + extra / 100f));
+                if (status?.Effect != __0 || !LinkedBuff(status, out bool auraItem, out _, out int extra) || auraItem) continue;
+                status.Duration = CoopLinkCodes.Duration(status.Duration, __0.SpellDurationInTicks, extra);
             }
         }
     }
@@ -242,11 +222,9 @@ namespace AscendantRealms
         }
 
         private static int ApplyLinkedStat(int amount, StatusEffect status) =>
-            amount > 0 && FusionGameplay.LinkedBuff(status, out _, out int stats, out _) && stats > 0
-                ? amount + Mathf.RoundToInt(amount * stats / 100f) : amount;
+            FusionGameplay.LinkedBuff(status, out _, out int stats, out _) ? CoopLinkCodes.Stat(amount, stats) : amount;
 
         private static float ApplyLinkedRate(float amount, StatusEffect status) =>
-            amount > 0f && FusionGameplay.LinkedBuff(status, out bool auraItem, out _, out int rates) && auraItem && rates > 0
-                ? (float)Math.Round(amount * (1f + rates / 100f), 1) : amount;
+            FusionGameplay.LinkedBuff(status, out bool auraItem, out _, out int rates) && auraItem ? CoopLinkCodes.Rate(amount, rates) : amount;
     }
 }

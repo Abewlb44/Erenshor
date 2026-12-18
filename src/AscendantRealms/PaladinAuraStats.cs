@@ -13,19 +13,7 @@ namespace AscendantRealms
     {
         internal enum AuraStat { Damage, SpellCrit, Healing, CastHaste, AttackHaste, AttackBonus, CritChance, CritDamage, Resonance }
 
-        private static float AuraStatBase(AuraStat stat, int tier) => stat switch
-        {
-            // Base values at tiers 1–5, before the aura's mastery multiplier.
-            AuraStat.Damage => 9f + 2f * tier,         // 11–19%
-            AuraStat.SpellCrit => 3f + .75f * tier,    // 3.75–6.75%
-            AuraStat.Healing => 9f + 2f * tier,        // 11–19%
-            AuraStat.CastHaste => 7f + 1.5f * tier,    // 8.5–14.5%
-            AuraStat.AttackHaste => 7f + 1.5f * tier,  // 8.5–14.5%
-            AuraStat.AttackBonus => 3f + 1.5f * tier,  // +4.5–10.5
-            AuraStat.CritChance => 4f + .75f * tier,   // 4.75–7.75% (melee, bow and wand auto-attacks)
-            AuraStat.CritDamage => 18f + 4f * tier,    // 22–38%
-            _ => 1.5f + .75f * tier                    // Resonance +2.25–5.25
-        };
+        private static float AuraStatBase(AuraStat stat, int tier) => PaladinAuraTable.Base(stat, tier);
 
         private static PaladinArt AuraStatArt(AuraStat stat) => stat switch
         {

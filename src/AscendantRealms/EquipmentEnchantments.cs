@@ -43,7 +43,7 @@ namespace AscendantRealms
         // crit, so each gets the weight that makes a tier of it roughly as strong as a tier of Arcane or Forceful.
         // Values show before each stat's own diminishing returns. Saved items store only kind and tier, so changing
         // these numbers updates every enchanted item.
-        private static readonly float[] Power = { 0, 5, 9, 14, 20, 28, 31, 35, 39, 44, 50 };
+        private static readonly float[] Power = { 0, 6, 11, 17, 24, 34, 37, 42, 47, 53, 60 };
 
         internal static float Weight(Kind kind)
         {

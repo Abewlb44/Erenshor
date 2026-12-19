@@ -49,11 +49,11 @@ namespace AscendantRealms
         internal static (int Health, int Defense, int Damage) Rates(EnemyKind kind) => kind switch
         {
             // Percent added per extra player in the zone (health, defense, damage), up to six players.
-            EnemyKind.Elite => (100, 14, 16),
-            EnemyKind.Rare => (110, 15, 16),
-            EnemyKind.DungeonBoss => (125, 16, 18),
-            EnemyKind.RaidBoss => (150, 20, 22),
-            _ => (80, 10, 12)
+            EnemyKind.Elite => (130, 18, 24),
+            EnemyKind.Rare => (140, 20, 24),
+            EnemyKind.DungeonBoss => (160, 22, 27),
+            EnemyKind.RaidBoss => (190, 25, 30),
+            _ => (110, 15, 20)
         };
 
         internal static int Scale(int value, int rate, int players)

@@ -18,6 +18,7 @@ namespace AscendantRealms
     internal static class CoopTrade
     {
         private const string Marker = "[[ar-trade]]";
+        private const string ZoneMarker = "[[ar-zone]]";
         private const float CommitTimeout = 15f;
         private const int MaxEntries = 12;
 
@@ -94,6 +95,14 @@ namespace AscendantRealms
 
         // --- Messages ---------------------------------------------------------------------------------------------
 
+        // Zone-clear progress shares this hidden whisper channel.
+        internal static bool SendZone(string target, params object[] parts)
+        {
+            if (!Resolve()) return false;
+            outbox.Add((target, ZoneMarker + string.Join("|", parts.Select(part => Convert.ToString(part, CultureInfo.InvariantCulture)))));
+            return true;
+        }
+
         private static void Send(string target, params object[] parts) =>
             outbox.Add((target, Marker + string.Join("|", parts.Select(part => Convert.ToString(part, CultureInfo.InvariantCulture)))));
 
@@ -122,12 +131,15 @@ namespace AscendantRealms
         {
             try
             {
-                if (__1 == null || !(messageField?.GetValue(__1) is string text) || !text.StartsWith(Marker, StringComparison.Ordinal))
-                    return true;
+                if (__1 == null || !(messageField?.GetValue(__1) is string text)) return true;
+                bool zone = text.StartsWith(ZoneMarker, StringComparison.Ordinal);
+                if (!zone && !text.StartsWith(Marker, StringComparison.Ordinal)) return true;
                 if (!Equals(messageTypeField.GetValue(__1), whisperType)) return false;
                 if (!Equals(targetField.GetValue(__1), GameData.CurrentCharacterSlot?.CharName)) return false;
                 string from = __0 == null ? null : entityNameField.GetValue(__0) as string;
-                if (!string.IsNullOrEmpty(from)) Receive(from, text.Substring(Marker.Length).Split('|'));
+                if (string.IsNullOrEmpty(from)) return false;
+                if (zone) DungeonClear.ReceiveShared(from, text.Substring(ZoneMarker.Length).Split('|'));
+                else Receive(from, text.Substring(Marker.Length).Split('|'));
             }
             catch (Exception exception)
             {

@@ -128,6 +128,29 @@ namespace AscendantRealms
         private static readonly List<(Item Item, int Quality)> Rewards = new List<(Item, int)>();
         internal static bool Rerolling { get; private set; }
 
+        // Co-op: the zone owner (host) runs the clear. Everyone else in the zone shows the host's bar and chest state,
+        // and only the host can reset, which resets the area for everyone there.
+        private sealed class SharedClear
+        {
+            internal string From, Scene;
+            internal int Tier, Percent, BossKills, Bosses, Serial;
+            internal bool Complete;
+            internal Vector3? Chest;
+            internal float Seen;
+        }
+        private static SharedClear shared;
+        private static int resetSerial, followedSerial = -1;
+        private static string followedHost;
+        private static float broadcastAt, ownerCheckAt;
+        private static bool zoneOwner = true;
+        private static bool Coop => CoopInvites.Running;
+        private static bool Following => Coop && !zoneOwner && run != null && shared != null
+            && shared.Scene == SceneManager.GetActiveScene().name && shared.Tier == tier && Time.unscaledTime - shared.Seen < 6f;
+        private static int ShownPercent => Following ? shared.Percent : run.Percent;
+        private static int ShownBossKills => Following ? shared.BossKills : run.BossKills;
+        private static int ShownBosses => Following ? shared.Bosses : run.Bosses;
+        private static bool ShownComplete => Following ? shared.Complete : run?.Complete == true;
+
         internal static void Tick()
         {
             var scene = SceneManager.GetActiveScene();
@@ -166,6 +189,13 @@ namespace AscendantRealms
                 resetRosterAt = 0f;
                 if (run?.HasKills != true) Snapshot(scene);
             }
+            if (Time.unscaledTime >= ownerCheckAt)
+            {
+                ownerCheckAt = Time.unscaledTime + 1f;
+                zoneOwner = !Coop || CoopDifficulty.CheckZoneOwner();
+            }
+            if (zoneOwner && Coop && run != null && Time.unscaledTime >= broadcastAt) Broadcast(scene);
+            if (Following) FollowHostChest(player);
             if (open && (!NearChest(player) || GameData.InCombat)) open = false;
             if (GameData.InCombat) confirmReset = false;
         }
@@ -268,6 +298,7 @@ namespace AscendantRealms
             run.RecordGold(key, life, creature, loot.MyGold);
             if (run.Kill(key, life, creature, bossName) && (isBoss || UnityEngine.Random.value < TrashRerollChance))
                 Reroll(loot, tier, Rewards);
+            if (Following) return;
             if (run.Complete && chest == null && (!exhausted || HasRewards))
             {
                 chest = CreateChest(defeated.transform.position);
@@ -379,7 +410,7 @@ namespace AscendantRealms
             get
             {
                 float width = Mathf.Min(open ? 380 : 292, Screen.width - 24);
-                float height = confirmReset ? 123 : open ? 358 : Paused || run.Complete ? 106 : 72;
+                float height = confirmReset ? 123 : open ? 358 : Paused || ShownComplete || Coop && !zoneOwner && !Following ? 106 : 72;
                 return new Rect((Screen.width - width) / 2f, 54, width, height);
             }
         }
@@ -387,20 +418,22 @@ namespace AscendantRealms
         internal static bool Covers(Vector2 mouse) => Visible
             && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
 
-        private static bool CanOpenChest => run?.Complete == true && NearChest(owner) && !GameData.InCombat;
+        private static bool CanOpenChest => ShownComplete && NearChest(owner) && !GameData.InCombat;
         private static bool HasRewards => Rewards.Count > 0 || run?.GoldRemaining > 0;
         private static bool CanResetRun => run != null && owner != null && owner == GameData.PlayerStats
             && owner.Myself != null && owner.Myself.Alive && !GameData.InCombat && !GameData.Zoning && !GameData.InCharSelect
-            && sceneHandle == SceneManager.GetActiveScene().handle && CoopDifficulty.CanResetLocalZone;
+            && sceneHandle == SceneManager.GetActiveScene().handle && zoneOwner;
 
         private static bool ResetArea()
         {
-            if (!CanResetRun || !CoopDifficulty.CheckLocalZoneReset()) return false;
+            if (!CanResetRun || Coop && !CoopDifficulty.CheckZoneOwner()) return false;
+            resetSerial = UnityEngine.Random.Range(1, int.MaxValue);
             var scene = SceneManager.GetActiveScene();
             if (IsRaid(scene.name))
             {
                 var area = TravelZones.Find(scene.name);
                 if (area == null || GameData.SceneChange == null) return false;
+                BroadcastReset(scene.name, raid: true);
                 GameData.SceneChange.ChangeSceneSafe(area.Scene, area.Entrance, area.Sun, area.Heading);
                 Reset();
                 return true;
@@ -422,6 +455,7 @@ namespace AscendantRealms
             tier = HeroicRewards.ActiveTier;
             run = fresh;
             resetRosterAt = Time.unscaledTime + .5f;
+            broadcastAt = 0f;
             return true;
         }
 
@@ -439,32 +473,36 @@ namespace AscendantRealms
                 bool raid = IsRaid(SceneManager.GetActiveScene().name);
                 string title = outdoor ? "Zone Clear" : raid ? "Raid Clear" : "Dungeon Clear";
                 GUI.Label(new Rect(0, 0, width - 117, 24), title, theme.RowName);
-                GUI.Label(new Rect(width - 115, 0, 43, 24), $"{run.Percent}%", theme.ResourceAmount);
+                GUI.Label(new Rect(width - 115, 0, 43, 24), $"{ShownPercent}%", theme.ResourceAmount);
                 bool enabled = GUI.enabled;
                 GUI.enabled = enabled && CanResetRun && !confirming;
-                if (GUI.Button(new Rect(width - 68, 0, 68, 22), "Reset area", theme.Tab))
+                if (Coop && !zoneOwner)
+                    GUI.Label(new Rect(width - 72, 2, 72, 20), "Host resets", theme.Status);
+                else if (GUI.Button(new Rect(width - 68, 0, 68, 22), "Reset area", theme.Tab))
                 {
-                    if (run.HasKills || HasRewards) confirmReset = true;
+                    if (run.HasKills || HasRewards || OthersHere) confirmReset = true;
                     else ResetArea();
                 }
                 GUI.enabled = enabled;
                 AtlasBoardSkin.Rule(0, 25, width);
-                string objective = outdoor && run.Bosses == 0 ? "Defeat enemies in this zone" : $"Bosses {run.BossKills}/{run.Bosses}";
+                string objective = outdoor && ShownBosses == 0 ? "Defeat enemies in this zone" : $"Bosses {ShownBossKills}/{ShownBosses}";
                 GUI.Label(new Rect(0, 28, width, 18), objective, theme.Column);
                 AtlasBoardSkin.Fill(new Rect(0, 49, width, 7), AtlasBoardSkin.Bronze);
                 AtlasBoardSkin.Fill(new Rect(1, 50, width - 2, 5), AtlasBoardSkin.Ink);
-                if (run.Percent > 0)
-                    AtlasBoardSkin.Fill(new Rect(1, 50, (width - 2) * run.Percent / 100f, 5), AtlasBoardSkin.Gold);
+                if (ShownPercent > 0)
+                    AtlasBoardSkin.Fill(new Rect(1, 50, (width - 2) * ShownPercent / 100f, 5), AtlasBoardSkin.Gold);
 
                 if (confirming)
                 {
-                    GUI.Label(new Rect(0, 58, width, 23), raid ? "Restart at 0%. Unclaimed loot is lost."
-                        : "Restart at 0%. Unclaimed chest loot is lost.", theme.Column);
+                    GUI.Label(new Rect(0, 58, width, 23), (OthersHere ? "Restart at 0% for everyone here. " : "Restart at 0%. ")
+                        + (raid ? "Unclaimed loot is lost." : "Unclaimed chest loot is lost."), theme.Column);
                     GUI.enabled = enabled && CanResetRun;
                     if (GUI.Button(new Rect(0, 82, width / 2f - 3, 25), "Restart", theme.Action)) ResetArea();
                     GUI.enabled = enabled;
                     if (GUI.Button(new Rect(width / 2f + 3, 82, width / 2f - 3, 25), "Cancel", theme.Tab)) confirmReset = false;
                 }
+                else if (Coop && !zoneOwner && !Following)
+                    GUI.Label(new Rect(0, 61, width, 26), "Waiting for the host's progress…", theme.Column);
                 else if (Paused)
                     GUI.Label(new Rect(0, 61, width, 26),
                         tier == 0 ? "Return to Normal to resume" : $"Return to Heroic Tier {tier} to resume", theme.Column);
@@ -476,7 +514,7 @@ namespace AscendantRealms
                 }
                 else if (exhausted)
                     GUI.Label(new Rect(0, 61, width, 26), "Run complete", theme.Status);
-                else if (run.Complete)
+                else if (ShownComplete)
                     GUI.Label(new Rect(0, 61, width, 26),
                         NearChest(owner) ? "Leave combat to open the chest" : "Clearance chest ready", theme.Status);
             }
@@ -572,8 +610,113 @@ namespace AscendantRealms
             chest = null;
         }
 
+        private static IEnumerable<string> PlayersHere(string scene)
+        {
+            foreach (var friend in CoopInvites.Friends())
+                if (friend.Zone == scene && !string.IsNullOrEmpty(friend.Name)) yield return friend.Name;
+        }
+
+        private static bool OthersHere => Coop && PlayersHere(SceneManager.GetActiveScene().name).Any();
+
+        private static void Broadcast(Scene scene)
+        {
+            broadcastAt = Time.unscaledTime + 1f;
+            if (Paused) return;
+            var spot = chest != null ? chest.transform.position : (Vector3?)null;
+            foreach (string name in PlayersHere(scene.name))
+                CoopTrade.SendZone(name, "STATE", scene.name, tier, run.Percent, run.BossKills, run.Bosses, run.Complete ? 1 : 0, resetSerial,
+                    spot.HasValue ? spot.Value.x.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "",
+                    spot.HasValue ? spot.Value.y.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "",
+                    spot.HasValue ? spot.Value.z.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "");
+        }
+
+        private static void BroadcastReset(string scene, bool raid)
+        {
+            if (!Coop) return;
+            foreach (string name in PlayersHere(scene)) CoopTrade.SendZone(name, "RESET", scene, resetSerial, raid ? 1 : 0);
+        }
+
+        private static int Number(string[] parts, int index) => index < parts.Length
+            && int.TryParse(parts[index], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int value) ? value : 0;
+
+        private static float? Coordinate(string[] parts, int index) => index < parts.Length
+            && float.TryParse(parts[index], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float value) ? value : (float?)null;
+
+        // Called for hidden zone messages from another player in the session.
+        internal static void ReceiveShared(string from, string[] parts)
+        {
+            if (parts.Length < 3 || !Coop) return;
+            // The zone owner runs its own clear and ignores anyone else's.
+            zoneOwner = CoopDifficulty.CheckZoneOwner();
+            if (zoneOwner) return;
+            var scene = SceneManager.GetActiveScene();
+            if (parts[1] != scene.name) return;
+            if (parts[0] == "RESET")
+            {
+                int serial = Number(parts, 2);
+                if (serial != 0 && serial != followedSerial) { followedSerial = serial; followedHost = from; ApplyHostReset(scene, Number(parts, 3) == 1); }
+                return;
+            }
+            if (parts[0] != "STATE" || parts.Length < 8) return;
+            int hostSerial = Number(parts, 7);
+            bool sameHost = followedHost == from;
+            if (sameHost && followedSerial != -1 && hostSerial != followedSerial) ApplyHostReset(scene, false);
+            followedSerial = hostSerial;
+            followedHost = from;
+            var x = Coordinate(parts, 8); var y = Coordinate(parts, 9); var z = Coordinate(parts, 10);
+            shared = new SharedClear
+            {
+                From = from, Scene = parts[1], Tier = Number(parts, 2), Percent = Math.Max(0, Math.Min(100, Number(parts, 3))),
+                BossKills = Number(parts, 4), Bosses = Number(parts, 5), Complete = Number(parts, 6) == 1, Serial = hostSerial,
+                Chest = x.HasValue && y.HasValue && z.HasValue ? new Vector3(x.Value, y.Value, z.Value) : (Vector3?)null,
+                Seen = Time.unscaledTime
+            };
+        }
+
+        // The host reset the area: its spawns refill for everyone, and this game starts its own run and chest over.
+        private static void ApplyHostReset(Scene scene, bool raid)
+        {
+            if (raid)
+            {
+                var area = TravelZones.Find(scene.name);
+                if (area != null && GameData.SceneChange != null && !GameData.Zoning)
+                {
+                    GameData.SceneChange.ChangeSceneSafe(area.Scene, area.Entrance, area.Sun, area.Heading);
+                    Reset();
+                }
+                return;
+            }
+            if (chest != null) UnityEngine.Object.Destroy(chest);
+            chest = null;
+            Rewards.Clear();
+            lootScroll = Vector2.zero;
+            open = revealed = exhausted = confirmReset = false;
+            run = BuildRoster(scene) ?? run;
+            resetRosterAt = Time.unscaledTime + .5f;
+            if (shared != null) { shared.Percent = shared.BossKills = 0; shared.Complete = false; shared.Chest = null; }
+            UpdateSocialLog.LogAdd("The host reset this area.", "yellow");
+        }
+
+        // Following the host: the chest appears when the host's run completes, next to the host's chest.
+        private static void FollowHostChest(Stats player)
+        {
+            if (shared.Complete && chest == null && (!exhausted || HasRewards))
+            {
+                chest = CreateChest(shared.Chest ?? player.Myself.transform.position);
+                exhausted = false;
+            }
+            else if (!shared.Complete && chest != null)
+            {
+                UnityEngine.Object.Destroy(chest);
+                chest = null;
+            }
+        }
+
         internal static void Reset()
         {
+            shared = null;
+            followedSerial = -1;
+            followedHost = null;
             if (chest != null) UnityEngine.Object.Destroy(chest);
             chest = null;
             owner = null;

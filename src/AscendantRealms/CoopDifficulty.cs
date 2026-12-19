@@ -33,6 +33,13 @@ namespace AscendantRealms
         private static bool hadScaling;
         internal static bool CanResetLocalZone => authoritative && humans == 1;
 
+        // True when this game runs the zone: solo, or the co-op zone owner. Others in the zone follow its clear progress.
+        internal static bool CheckZoneOwner()
+        {
+            ReadRoster();
+            return authoritative;
+        }
+
         internal static bool CheckLocalZoneReset()
         {
             ReadRoster();

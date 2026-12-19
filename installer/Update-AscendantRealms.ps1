@@ -173,8 +173,15 @@ try {
 
     Assert-GameClosed $executable
     if (!$harmony) { throw 'Missing 0Harmony.dll. Put it in AscendantRealmsBuild beside the game or pass -HarmonyPath.' }
-    if (!(Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue)) {
-        throw 'Install the .NET SDK before using the updater to build a new version.'
+    # The .NET runtime alone also provides a dotnet command, but building needs an SDK.
+    $sdks = @()
+    if (Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue) {
+        $sdks = @(& dotnet --list-sdks 2>$null | Where-Object { $_ -match '^\d' })
+    }
+    if ($sdks.Count -eq 0) {
+        throw ('The updater builds the mod on this PC and needs the .NET SDK (not just the .NET runtime). ' +
+            'Install the .NET 8 SDK (x64) from https://dotnet.microsoft.com/download/dotnet/8.0, ' +
+            'or run: winget install Microsoft.DotNet.SDK.8 . Then run Play-With-Updates again. The installed DLL is unchanged.')
     }
     if ($state.embeddedHeroic -and !$heroic) {
         throw 'The installed build embeds a Heroic engine. Supply the same local engine with -HeroicEnginePath to preserve it.'

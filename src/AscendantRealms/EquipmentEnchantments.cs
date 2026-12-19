@@ -29,21 +29,6 @@ namespace AscendantRealms
             "maximum health", "maximum mana", "flat weapon damage", "AC", "Resonance (RES)", "ATK",
             "buff potency", "buff duration", "physical damage", "spell critical chance", "damage over time", "spell critical damage",
             "of each weapon hit dealt again as holy damage", "attack and cast speed" };
-        private static readonly int[,] BasisPoints = {
-            { 50, 100, 200, 900, 1800 }, { 50, 100, 200, 900, 1800 }, { 100, 200, 300, 1000, 1800 },
-            { 100, 200, 300, 1000, 1800 }, { 25, 50, 100, 700, 1800 },
-            { 50, 100, 200, 350, 500 }, { 25, 50, 100, 300, 500 }, { 100, 200, 300, 1000, 1800 },
-            { 25, 50, 100, 300, 500 }, { 100, 200, 300, 400, 500 },
-            { 100, 200, 300, 400, 500 }, { 100, 200, 300, 400, 500 },
-            { 100, 200, 300, 400, 500 }, { 100, 200, 300, 400, 500 }, { 100, 200, 300, 400, 500 }, { 100, 200, 300, 400, 500 },
-            { 75, 150, 250, 375, 500 }, { 100, 150, 200, 250, 300 }, { 100, 200, 300, 400, 500 },
-            { 100, 200, 300, 400, 500 }, { 100, 200, 300, 400, 500 }, { 100, 200, 300, 400, 500 },
-            { 1000, 1500, 2500, 4000, 5500 }, { 1000, 1500, 2500, 4000, 5500 },
-            { 100, 200, 300, 400, 500 }, { 200, 400, 600, 800, 1000 }, { 100, 200, 300, 400, 500 }, { 100, 200, 300, 400, 500 },
-            { 300, 600, 900, 1300, 1800 }, { 300, 600, 900, 1300, 1800 }, { 100, 200, 400, 700, 1000 },
-            { 50, 100, 150, 250, 350 }, { 150, 300, 450, 600, 800 }, { 100, 200, 300, 400, 500 },
-            { 400, 600, 900, 1300, 1800 }, { 200, 300, 450, 600, 800 }
-        };
         private static readonly Kind[] Kinds = (Kind[])Enum.GetValues(typeof(Kind));
         private static readonly Dictionary<string, Item> Variants = new Dictionary<string, Item>(StringComparer.Ordinal);
         private static Item essence;
@@ -52,50 +37,80 @@ namespace AscendantRealms
         private static Inventory equippedInventory;
         private static int equippedFrame = -1;
 
-        private static readonly float[] AdvancedForceful = { 11, 12, 13, 14, 15 };
-        private static readonly float[] AdvancedStandard = { 20, 22, 24, 27, 30 };
-        private static readonly float[] AdvancedCapped = { 5.5f, 6, 6.5f, 7, 8 };
-        private static readonly float[] AdvancedVitals = { 62, 70, 79, 89, 100 };
-        private static readonly float[] AdvancedSiphoning = { 3.25f, 3.5f, 4, 4.5f, 5 };
-        private static readonly float[] AdvancedFlat = { 6, 7, 8, 9, 10 };
-        private static readonly float[] AdvancedArmor = { 12, 14, 16, 18, 20 };
-        private static readonly float[] AdvancedSpellPrecision = { 3.8f, 4.1f, 4.4f, 4.7f, 5f };
-        private static readonly float[] AdvancedWithering = { 9, 10, 11, 13, 15 };
-        private static readonly float[] AdvancedHoly = { 20, 22, 24, 27, 30 };
-        private static readonly float[] AdvancedHaste = { 9, 10, 11, 12, 13 };
+        // Balance: every enchantment draws on one power curve per tier, scaled by what one point of its stat is worth
+        // compared with one point of damage. A weight of 1 means "+1% damage"; haste and crit chance are capped stats
+        // worth less per point than damage for most builds, and crit damage only pays off on the share of hits that
+        // crit, so each gets the weight that makes a tier of it roughly as strong as a tier of Arcane or Forceful.
+        // Values show before each stat's own diminishing returns. Saved items store only kind and tier, so changing
+        // these numbers updates every enchanted item.
+        private static readonly float[] Power = { 0, 5, 9, 14, 20, 28, 31, 35, 39, 44, 50 };
 
-        // Every enchantment value is multiplied by this; tooltips, gear stats and combat all read Percent.
-        internal const float Potency = 1.5f;
+        internal static float Weight(Kind kind)
+        {
+            switch (kind)
+            {
+                case Kind.Arcane:
+                case Kind.Rejuvenating:
+                case Kind.Fortified:
+                case Kind.Mindful:
+                case Kind.Beastmaster:
+                case Kind.Withering:
+                case Kind.Spellwoven:
+                case Kind.Lingering: return 1f;
+                case Kind.Vicious:
+                case Kind.SpellFerocity: return 1f;   // crit damage, multiplies only critical hits
+                case Kind.Forceful:
+                case Kind.Holy: return .9f;
+                case Kind.Spiritual: return .8f;
+                case Kind.Vampiric: return .6f;
+                case Kind.Quickstrike:
+                case Kind.Swiftcast: return .4f;      // one speed, against a 45% soft cap
+                case Kind.Haste: return .36f;         // both speeds, so a little less of each
+                case Kind.Precise:
+                case Kind.SpellPrecision:
+                case Kind.Guardian: return .4f;
+                case Kind.Spellward:
+                case Kind.Elementward:
+                case Kind.Antivenom:
+                case Kind.Voidward:
+                case Kind.Restoring: return .4f;
+                case Kind.Striking:
+                case Kind.Resonant:
+                case Kind.Assault: return .33f;
+                case Kind.Fleet:
+                case Kind.Hamstring:
+                case Kind.Steadfast:
+                case Kind.Farcast: return .3f;
+                case Kind.Siphoning: return .18f;
+                case Kind.Plated: return .66f;
+                case Kind.Vitality:
+                case Kind.Reservoir: return 3.3f;
+                default: return .4f;
+            }
+        }
 
-        internal static float Percent(Kind kind, int tier) => BasePercent(kind, tier) * Potency;
-
-        private static float BasePercent(Kind kind, int tier)
+        internal static float Percent(Kind kind, int tier)
         {
             if (tier < 1 || tier > MaxTier) return 0f;
-            if (tier <= 5) return BasisPoints[(int)kind, tier - 1] / 100f;
-            int step = tier - 6;
+            float value = Power[tier] * Weight(kind);
             switch (kind)
             {
                 case Kind.Vitality:
-                case Kind.Reservoir: return AdvancedVitals[step];
-                case Kind.Siphoning: return AdvancedSiphoning[step];
-                case Kind.Plated: return AdvancedArmor[step];
-                case Kind.Forceful: return AdvancedForceful[step];
-                case Kind.SpellPrecision: return AdvancedSpellPrecision[step];
-                case Kind.Withering: return AdvancedWithering[step];
-                case Kind.Holy: return AdvancedHoly[step];
-                case Kind.Haste: return AdvancedHaste[step];
-                case Kind.Restoring:
+                case Kind.Reservoir:
+                case Kind.Plated:
                 case Kind.Striking:
                 case Kind.Resonant:
                 case Kind.Assault:
                 case Kind.Spellward:
                 case Kind.Elementward:
                 case Kind.Antivenom:
-                case Kind.Voidward: return AdvancedFlat[step];
-                default: return (BasisPoints[(int)kind, 4] == 1800 ? AdvancedStandard : AdvancedCapped)[step];
+                case Kind.Voidward:
+                case Kind.Restoring: return Mathf.Max(1f, Mathf.Round(value));
+                case Kind.Siphoning: return Mathf.Round(value * 4f) / 4f;
+                default: return Mathf.Round(value * 2f) / 2f;
             }
         }
+
         internal static string Name(Kind kind) => kind switch
         {
             Kind.SpellPrecision => "Spell Precision",

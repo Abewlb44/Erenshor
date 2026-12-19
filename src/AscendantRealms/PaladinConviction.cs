@@ -18,6 +18,8 @@ namespace AscendantRealms
         private enum CelestialMark { None, Sun, Moon }
         private (Character Owner, int Scene, int Sun, int Moon, float Expires, float NextGain) conviction;
         private int candleConvictionSpent;
+        // The orbs the last combo spent, so a Conviction spender released in the same cast still gets them.
+        private (PaladinArt Art, int Count, float Time) comboSpent = (default, 0, -1f);
 
         private bool CurrentConvictionOwner(Character owner) => conviction.Owner == owner && owner != null
             && owner.Alive && conviction.Scene == SceneManager.GetActiveScene().handle;
@@ -43,7 +45,14 @@ namespace AscendantRealms
 
         private int SpendConviction(Character owner, PaladinArt art)
         {
-            if (!ConvictionSpenders.Contains(art) || !CurrentConvictionOwner(owner) || conviction.Expires <= Time.time) return 0;
+            if (!ConvictionSpenders.Contains(art)) return 0;
+            if (comboSpent.Count > 0 && comboSpent.Art == art && Time.time - comboSpent.Time < 1f)
+            {
+                int paid = comboSpent.Count;
+                comboSpent = (default, 0, -1f);
+                return Math.Min(paid, MaxConviction);
+            }
+            if (!CurrentConvictionOwner(owner) || conviction.Expires <= Time.time) return 0;
             int spent = conviction.Sun + conviction.Moon;
             conviction.Sun = conviction.Moon = 0;
             if (spent > 0) ReportSpellResult(PaladinArtName(art), $"spends {spent} Conviction.");

@@ -223,6 +223,57 @@ namespace AscendantRealms
                 }
             }
             if (open && (!Running || GameData.InCharSelect)) open = false;
+            WatchArrivals();
+        }
+
+        // A friend who just joined the session gets a short prompt with Invite and Trade.
+        private static readonly HashSet<string> known = new HashSet<string>(StringComparer.Ordinal);
+        private static string arrival;
+        private static float arrivalUntil, nextScan;
+        private static bool primed;
+
+        private static void WatchArrivals()
+        {
+            if (!Running) { known.Clear(); arrival = null; primed = false; return; }
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 1f;
+            var names = Friends().Select(friend => friend.Name).ToList();
+            foreach (var name in names)
+                if (known.Add(name) && primed)
+                {
+                    arrival = name;
+                    arrivalUntil = Time.unscaledTime + 25f;
+                    UpdateSocialLog.LogAdd(name + " joined your game. Press F7 to invite or trade.", "yellow");
+                }
+            known.IntersectWith(names);
+            primed = true;
+            if (arrival != null && (Time.unscaledTime > arrivalUntil || !names.Contains(arrival))) arrival = null;
+        }
+
+        private static Rect ArrivalPanel => new Rect((Screen.width - 340) / 2f, 70, 340, 74);
+
+        private static void DrawArrival(AtlasBoardSkin skin, AtlasUiTheme theme)
+        {
+            if (arrival == null) return;
+            var friend = Friends().FirstOrDefault(entry => entry.Name == arrival);
+            if (friend.Name == null) { arrival = null; return; }
+            var panel = ArrivalPanel;
+            skin.Panel(panel);
+            GUILayout.BeginArea(new Rect(panel.x + 12, panel.y + 7, panel.width - 24, panel.height - 14));
+            try
+            {
+                GUILayout.Label($"{arrival} joined your game", theme.RowName);
+                GUILayout.BeginHorizontal();
+                bool enabled = GUI.enabled;
+                GUI.enabled = enabled && !friend.InGroup && friend.Character != null && CanInvite;
+                if (GUILayout.Button("Invite to group", theme.Action, GUILayout.Height(26))) { Invite(friend); arrival = null; }
+                GUI.enabled = enabled && !CoopTrade.Busy;
+                if (arrival != null && GUILayout.Button("Trade", theme.Tab, GUILayout.Height(26))) { CoopTrade.Request(arrival); arrival = null; }
+                GUI.enabled = enabled;
+                if (GUILayout.Button("Dismiss", theme.Tab, GUILayout.Width(70), GUILayout.Height(26))) arrival = null;
+                GUILayout.EndHorizontal();
+            }
+            finally { GUILayout.EndArea(); }
         }
 
         private static Rect Panel
@@ -234,10 +285,15 @@ namespace AscendantRealms
             }
         }
 
-        internal static bool Covers(Vector2 mouse) => open && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
+        internal static bool Covers(Vector2 mouse)
+        {
+            var point = new Vector2(mouse.x, Screen.height - mouse.y);
+            return open && Panel.Contains(point) || arrival != null && ArrivalPanel.Contains(point);
+        }
 
         internal static void Draw(AtlasBoardSkin skin, AtlasUiTheme theme)
         {
+            DrawArrival(skin, theme);
             if (!open) return;
             var panel = Panel;
             skin.Panel(panel);
@@ -264,12 +320,14 @@ namespace AscendantRealms
                     bool enabled = GUI.enabled;
                     GUI.enabled = enabled && !friend.InGroup && friend.Character != null && CanInvite;
                     if (GUILayout.Button("Invite", theme.Tab, GUILayout.Width(64), GUILayout.Height(26))) Invite(friend);
+                    GUI.enabled = enabled && !CoopTrade.Busy;
+                    if (GUILayout.Button("Trade", theme.Tab, GUILayout.Width(58), GUILayout.Height(26))) CoopTrade.Request(friend.Name);
                     GUI.enabled = enabled;
                     GUILayout.EndHorizontal();
                 }
                 GUILayout.EndScrollView();
                 GUILayout.Label(notice != null && Time.unscaledTime < noticeUntil ? notice
-                    : "Friends accept through the co-op invite prompt.", theme.Status);
+                    : "Invites use the co-op prompt. Trades open a trade window.", theme.Status);
             }
             finally { GUILayout.EndArea(); }
         }

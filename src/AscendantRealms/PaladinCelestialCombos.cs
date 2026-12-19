@@ -120,11 +120,15 @@ namespace AscendantRealms
             if ((int)art >= CelestialCombos.Length) return;
             var (sun, moon) = ConvictionOrbs;
             if (sun + moon <= 0 && !eclipse) return;
-            // Finishers use the orbs: they spend every Sun and Moon orb and fire both combos. Builders, Openers and Guardians
-            // make orbs instead; their combos fire at the strength of the orbs you hold and leave them for your Finisher.
-            // Keystones that spend Conviction for their own bonus empty the pool themselves.
+            // A keystone that fires a combo pays for it: every Sun and Moon orb it used is spent. Keystones that also spend
+            // Conviction for their own bonus (Verdict, Solstice Whirl, ...) read the same orbs through SpendConviction.
             bool finisher = KeystoneJobs[(int)art].Role == PaladinRole.Finisher;
-            if (finisher && !ConvictionSpenders.Contains(art)) conviction.Sun = conviction.Moon = 0;
+            int held = sun + moon;
+            if (held > 0)
+            {
+                conviction.Sun = conviction.Moon = 0;
+                comboSpent = (art, held, Time.time);
+            }
             // Eclipse: each firing combo counts one orb higher; with no orbs it fires a one-orb combo of the keystone's aspect.
             if (eclipse)
             {
@@ -150,7 +154,7 @@ namespace AscendantRealms
             foreach (var step in sunSpec.Active(sun).Concat(moonSpec.Active(moon)).Where(step => OnCast(step.Effect)))
                 foreach (var member in recipients) ApplyComboToAlly(player, member, step, name, PaladinKey(art));
             KeystoneVisuals.CelestialCombo(caster.transform, sun, moon);
-            ReportSpellResult(name, ComboReport(sun, moon) + (finisher || ConvictionSpenders.Contains(art) ? "" : " Your orbs are kept for a Finisher."));
+            ReportSpellResult(name, ComboReport(sun, moon) + (held > 0 ? $" Spends {held} orb{(held == 1 ? "" : "s")}." : ""));
         }
 
         private static string ComboReport(int sun, int moon) =>

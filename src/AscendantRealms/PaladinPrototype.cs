@@ -464,8 +464,9 @@ namespace AscendantRealms
             abilityCooldown[PaladinKey(art)] = Time.time + PaladinRecharge(art, player);
             ReportSpellCast(info.Name);
             bool eclipse = ConsumeEclipse();
-            BeginRotationCast(player, art, rank);
+            // The combo spends the orbs you held first; a Guardian's own orb then lands for your next keystone.
             BeginCelestialCombo(player, target, art, eclipse);
+            BeginRotationCast(player, art, rank);
             RegisterAspect(KeystoneJobs[(int)art].Aspect, info.Name);
             KeystoneVisuals.PaladinRelease(art, caster.transform, (target ?? caster).transform, ground);
             if (IsPaladinSeal(art))

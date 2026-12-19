@@ -696,6 +696,7 @@ namespace AscendantRealms
 
         internal static float CastSpeedReduction(Stats stats) => (AtlasFor(stats)?.RawPassive(AtlasStat.CastSpeed) ?? 0)
                 + EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Swiftcast)
+                + EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Haste)
                 + 2f * RebirthBonuses.Progress(stats)
                 + FusionGameplay.AuraStatFor(stats, FusionGameplay.AuraStat.CastHaste);
 

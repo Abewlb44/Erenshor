@@ -15,7 +15,8 @@ namespace AscendantRealms
             Arcane, Rejuvenating, Fortified, Mindful, Vampiric, Swiftcast, Guardian, Beastmaster, Precise, Spiritual,
             Quickstrike, Vicious, Spellward, Elementward, Antivenom, Voidward, Fleet,
             Siphoning, Restoring, Hamstring, Steadfast, Farcast, Vitality, Reservoir,
-            Striking, Plated, Resonant, Assault, Spellwoven, Lingering, Forceful, SpellPrecision, Withering, SpellFerocity
+            Striking, Plated, Resonant, Assault, Spellwoven, Lingering, Forceful, SpellPrecision, Withering, SpellFerocity,
+            Holy, Haste
         }
         internal const string EssenceId = "ar_enchanting_essence";
         internal const int MaxTier = 10;
@@ -26,7 +27,8 @@ namespace AscendantRealms
             "void resistance", "movement speed", "mana per damaging weapon hit", "health per damaging melee hit",
             "movement slow for 3s on melee hit", "chance to resist stuns", "targeted spell range",
             "maximum health", "maximum mana", "flat weapon damage", "AC", "Resonance (RES)", "ATK",
-            "buff potency", "buff duration", "physical damage", "spell critical chance", "damage over time", "spell critical damage" };
+            "buff potency", "buff duration", "physical damage", "spell critical chance", "damage over time", "spell critical damage",
+            "of each weapon hit dealt again as holy damage", "attack and cast speed" };
         private static readonly int[,] BasisPoints = {
             { 50, 100, 200, 900, 1800 }, { 50, 100, 200, 900, 1800 }, { 100, 200, 300, 1000, 1800 },
             { 100, 200, 300, 1000, 1800 }, { 25, 50, 100, 700, 1800 },
@@ -39,7 +41,8 @@ namespace AscendantRealms
             { 1000, 1500, 2500, 4000, 5500 }, { 1000, 1500, 2500, 4000, 5500 },
             { 100, 200, 300, 400, 500 }, { 200, 400, 600, 800, 1000 }, { 100, 200, 300, 400, 500 }, { 100, 200, 300, 400, 500 },
             { 300, 600, 900, 1300, 1800 }, { 300, 600, 900, 1300, 1800 }, { 100, 200, 400, 700, 1000 },
-            { 50, 100, 150, 250, 350 }, { 150, 300, 450, 600, 800 }, { 100, 200, 300, 400, 500 }
+            { 50, 100, 150, 250, 350 }, { 150, 300, 450, 600, 800 }, { 100, 200, 300, 400, 500 },
+            { 400, 600, 900, 1300, 1800 }, { 200, 300, 450, 600, 800 }
         };
         private static readonly Kind[] Kinds = (Kind[])Enum.GetValues(typeof(Kind));
         private static readonly Dictionary<string, Item> Variants = new Dictionary<string, Item>(StringComparer.Ordinal);
@@ -58,8 +61,15 @@ namespace AscendantRealms
         private static readonly float[] AdvancedArmor = { 12, 14, 16, 18, 20 };
         private static readonly float[] AdvancedSpellPrecision = { 3.8f, 4.1f, 4.4f, 4.7f, 5f };
         private static readonly float[] AdvancedWithering = { 9, 10, 11, 13, 15 };
+        private static readonly float[] AdvancedHoly = { 20, 22, 24, 27, 30 };
+        private static readonly float[] AdvancedHaste = { 9, 10, 11, 12, 13 };
 
-        internal static float Percent(Kind kind, int tier)
+        // Every enchantment value is multiplied by this; tooltips, gear stats and combat all read Percent.
+        internal const float Potency = 1.5f;
+
+        internal static float Percent(Kind kind, int tier) => BasePercent(kind, tier) * Potency;
+
+        private static float BasePercent(Kind kind, int tier)
         {
             if (tier < 1 || tier > MaxTier) return 0f;
             if (tier <= 5) return BasisPoints[(int)kind, tier - 1] / 100f;
@@ -73,6 +83,8 @@ namespace AscendantRealms
                 case Kind.Forceful: return AdvancedForceful[step];
                 case Kind.SpellPrecision: return AdvancedSpellPrecision[step];
                 case Kind.Withering: return AdvancedWithering[step];
+                case Kind.Holy: return AdvancedHoly[step];
+                case Kind.Haste: return AdvancedHaste[step];
                 case Kind.Restoring:
                 case Kind.Striking:
                 case Kind.Resonant:
@@ -86,7 +98,6 @@ namespace AscendantRealms
         }
         internal static string Name(Kind kind) => kind switch
         {
-            Kind.Quickstrike => "Haste",
             Kind.SpellPrecision => "Spell Precision",
             Kind.SpellFerocity => "Spell Ferocity",
             _ => kind.ToString()
@@ -113,6 +124,8 @@ namespace AscendantRealms
                 case Kind.SpellPrecision: return "Increases the chance for damaging spells and damage-over-time ticks to critically hit.";
                 case Kind.SpellFerocity: return "Increases critical damage from direct spells and spell damage-over-time ticks.";
                 case Kind.Withering: return "Adds its full bonus to damage-over-time ticks.";
+                case Kind.Holy: return "Damaging melee and bow hits deal this share of the damage again as holy (magic) damage.";
+                case Kind.Haste: return "Speeds up weapon swings and shortens spell cast times. Stacks with Quickstrike and Swiftcast.";
                 case Kind.Vicious: return "Increases damage on weapon, spell, and damage-over-time critical hits.";
                 case Kind.Hamstring: return "Applies to susceptible enemies.";
                 case Kind.Striking: return "Adds weapon damage to successful melee and bow hits, and contributes to physical spells.";
@@ -271,6 +284,8 @@ namespace AscendantRealms
                 case Kind.SpellPrecision: return piece == Item.SlotType.Head || piece == Item.SlotType.Neck;
                 case Kind.SpellFerocity: return piece == Item.SlotType.Head || piece == Item.SlotType.Neck;
                 case Kind.Withering: return piece == Item.SlotType.Back || piece == Item.SlotType.Bracer;
+                case Kind.Holy: return weapon && item.WeaponDmg > 0 && !item.Shield && !item.IsWand || piece == Item.SlotType.Hand || piece == Item.SlotType.Ring;
+                case Kind.Haste: return piece == Item.SlotType.Hand || piece == Item.SlotType.Bracer || piece == Item.SlotType.Ring || piece == Item.SlotType.Neck;
                 default: return false;
             }
         }
@@ -480,6 +495,8 @@ namespace AscendantRealms
                 case Kind.Assault: return AtlasPassives.Taper(total, 7f, 7f);
                 case Kind.Vicious:
                 case Kind.SpellFerocity:
+                case Kind.Haste:
+                case Kind.Holy:
                 case Kind.Quickstrike:
                 case Kind.Precise:
                 case Kind.Striking:

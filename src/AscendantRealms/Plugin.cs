@@ -84,6 +84,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      CoopDifficulty.Tick();
      CoopTrial.Tick();
      CoopInvites.Tick();
+     StatusRowCompactor.Tick();
      InventoryBags.UpdateScroll(CoversPointer(Input.mousePosition));
      if (open && Input.GetKeyDown(KeyCode.Escape)) CloseWithEscape();
      else if (Input.GetKeyDown(KeyCode.F8))

@@ -77,6 +77,7 @@ namespace AscendantRealms
             ref float haste = ref NativeHaste(stats);
             float progress = RebirthBonuses.Progress(stats);
             haste = RebirthBonuses.Haste(haste + EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Quickstrike)
+                + EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Haste)
                 + HeroicCombatCaps.Haste(stats) + 2f * progress + AuraStatFor(stats, AuraStat.AttackHaste), progress);
             return true;
         }
@@ -190,6 +191,7 @@ namespace AscendantRealms
             if (game == null || result <= 0 || source != player?.Myself || Friendly(target, source)
                 || !CanTriggerWeaponEnchants(player, target)) return;
             game.TriggerWeaponSustain(player, before - Math.Max(0, target.MyStats.CurrentHP));
+            game.TriggerHolyEnchant(player, target, before - Math.Max(0, target.MyStats.CurrentHP));
         }
 
         private static bool CanTriggerWeaponEnchants(Stats player, Character enemy) =>
@@ -200,6 +202,7 @@ namespace AscendantRealms
         {
             if (!CanTriggerWeaponEnchants(player, enemy)) return;
             TriggerWeaponSustain(player, damage);
+            TriggerHolyEnchant(player, enemy, damage);
             int health = Mathf.RoundToInt(RebirthBonuses.HealthOnHit(EquipmentEnchantments.RawBonus(player, EquipmentEnchantments.Kind.Restoring),
                 RebirthBonuses.Progress(player)));
             if (RebirthBonuses.Progress(player) <= 0f)
@@ -209,6 +212,18 @@ namespace AscendantRealms
             if (!enemy.Alive || enemy.BossXp >= 1f || enemy.MyStats.Rooted) return;
             float slow = EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Hamstring);
             if (slow > 0f) ApplyShortSlow(enemy, slow, 3f);
+        }
+
+        // Holy enchantment: a share of each landed weapon hit strikes again as holy (magic) damage.
+        private void TriggerHolyEnchant(Stats player, Character enemy, int damage)
+        {
+            if (damage <= 0 || enemy == null || !enemy.Alive || addedDamage) return;
+            float holy = EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Holy);
+            int amount = Mathf.RoundToInt(damage * holy / 100f);
+            if (amount <= 0) return;
+            KeystoneVisuals.HolyShock(enemy.transform);
+            Hit(player.Myself, enemy, amount, type: GameData.DamageType.Magic, masteryScaled: false, grantDirectMastery: false,
+                requireLineOfSight: false, damageLabelOverride: "Holy");
         }
 
         private void TriggerWeaponSustain(Stats player, int damage)

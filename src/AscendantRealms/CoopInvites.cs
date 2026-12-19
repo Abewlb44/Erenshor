@@ -48,6 +48,9 @@ namespace AscendantRealms
 
         internal static void Install(Harmony harmony)
         {
+            var inspect = AccessTools.DeclaredMethod(typeof(SimInspect), "InspectSim");
+            if (inspect != null)
+                harmony.Patch(inspect, prefix: new HarmonyMethod(typeof(CoopInvites), nameof(PlayerMenuInsteadOfInspect)) { priority = Priority.First });
             var invite = AccessTools.DeclaredMethod(typeof(SimPlayerGrouping), "InviteToGroup");
             if (invite == null) return;
             // Run first and last around ErenshorCoop's own invite hook, so the target's level matches only during its check.
@@ -285,15 +288,72 @@ namespace AscendantRealms
             }
         }
 
+        // Right-clicking a co-op player opens this menu in place of the sim inspect window (which also breaks on them).
+        private static string menuFor;
+        private static Vector2 menuAt;
+        private static int menuOpenedFrame;
+
+        private static bool PlayerMenuInsteadOfInspect(SimPlayer sim)
+        {
+            try
+            {
+                if (sim == null || !Running) return true;
+                var character = sim.GetComponent<Character>();
+                var friend = Friends().FirstOrDefault(entry => entry.Character != null && entry.Character == character);
+                if (friend.Name == null) return true;
+                menuFor = friend.Name;
+                var mouse = Input.mousePosition;
+                menuAt = new Vector2(Mathf.Clamp(mouse.x, 4, Screen.width - 184), Mathf.Clamp(Screen.height - mouse.y, 4, Screen.height - 140));
+                menuOpenedFrame = Time.frameCount;
+                return false;
+            }
+            catch (Exception) { return true; }
+        }
+
+        private static Rect MenuRect => new Rect(menuAt.x, menuAt.y, 180, 132);
+
+        private static void DrawPlayerMenu(AtlasBoardSkin skin, AtlasUiTheme theme)
+        {
+            if (menuFor == null) return;
+            var friend = Friends().FirstOrDefault(entry => entry.Name == menuFor);
+            var current = Event.current;
+            if (friend.Name == null || !Running
+                || current.type == EventType.MouseDown && Time.frameCount > menuOpenedFrame + 1 && !MenuRect.Contains(current.mousePosition))
+            {
+                menuFor = null;
+                return;
+            }
+            var rect = MenuRect;
+            skin.Panel(rect);
+            GUILayout.BeginArea(new Rect(rect.x + 10, rect.y + 6, rect.width - 20, rect.height - 12));
+            try
+            {
+                GUILayout.Label(friend.Name, theme.RowName);
+                bool enabled = GUI.enabled;
+                GUI.enabled = enabled && !CoopTrade.Busy;
+                if (GUILayout.Button("Trade", theme.Tab, GUILayout.Height(26))) { CoopTrade.Request(friend.Name); menuFor = null; }
+                GUI.enabled = enabled && !friend.InGroup && friend.Character != null && CanInvite;
+                if (menuFor != null && GUILayout.Button(friend.InGroup ? "In your group" : "Invite to group", theme.Tab, GUILayout.Height(26)))
+                {
+                    Invite(friend);
+                    menuFor = null;
+                }
+                GUI.enabled = enabled;
+                if (menuFor != null && GUILayout.Button("Close", theme.Tab, GUILayout.Height(26))) menuFor = null;
+            }
+            finally { GUILayout.EndArea(); }
+        }
+
         internal static bool Covers(Vector2 mouse)
         {
             var point = new Vector2(mouse.x, Screen.height - mouse.y);
-            return open && Panel.Contains(point) || arrival != null && ArrivalPanel.Contains(point);
+            return open && Panel.Contains(point) || arrival != null && ArrivalPanel.Contains(point) || menuFor != null && MenuRect.Contains(point);
         }
 
         internal static void Draw(AtlasBoardSkin skin, AtlasUiTheme theme)
         {
             DrawArrival(skin, theme);
+            DrawPlayerMenu(skin, theme);
             if (!open) return;
             var panel = Panel;
             skin.Panel(panel);

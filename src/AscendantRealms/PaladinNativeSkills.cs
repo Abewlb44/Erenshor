@@ -50,6 +50,12 @@ namespace AscendantRealms
                 && skill.TypeOfSkill != Skill.SkillType.Innate && !skill.BardSong && !skill.Hum).Distinct()
                 .OrderBy(skill => skill.PaladinRequiredLevel).ThenBy(skill => skill.SkillName).ToArray();
 
+        // Every class: the damaging skills you know, which earn skill mastery and can be rebirthed. Paladins also get
+        // their support skills and tier perks through KnownPaladinSkills.
+        internal static Skill[] KnownDamagingSkills(Stats player) => player?.Myself?.MySkills?.KnownSkills == null
+            ? Array.Empty<Skill>() : player.Myself.MySkills.KnownSkills.Where(skill => skill != null && !string.IsNullOrEmpty(skill.Id)
+                && !skill.BardSong && !skill.Hum && RebirthableSkill(skill)).Distinct().OrderBy(skill => skill.SkillName).ToArray();
+
         private static PaladinSkillRole PaladinNativeSkillRole(Skill skill)
         {
             if (skill.TypeOfSkill != Skill.SkillType.Attack && skill.TypeOfSkill != Skill.SkillType.Ranged) return PaladinSkillRole.Support;
@@ -63,7 +69,8 @@ namespace AscendantRealms
         {
             var game = active;
             var owner = GameData.PlayerStats?.Myself;
-            if (game == null || !PaladinPrototypeActive || user != owner?.MySkills || skill == null
+            if (game == null || !FusionTestSession.IsActive(GameData.PlayerStats) || user != owner?.MySkills || skill == null
+                || !PaladinPrototypeActive && !RebirthableSkill(skill)
                 || skill.TypeOfSkill == Skill.SkillType.Innate || skill.BardSong || skill.Hum || string.IsNullOrEmpty(skill.Id)
                 || user.KnownSkills?.Contains(skill) != true) return new PaladinSkillState(beforeHealth, null, false);
             var previous = game.nativePaladinSkill;
@@ -94,9 +101,11 @@ namespace AscendantRealms
             if (use == null || game.addedDamage || game.resolver != null || game.periodicHitDepth != 0
                 || __3 != use.Caster || __0 <= 0 || !IsCombatNpc(__instance)) return;
             bool firstHit = use.RatedTargets.Add(__instance);
+            bool paladin = PaladinPrototypeActive;
             int flat = firstHit ? (int)MasteryBonus(game.MasteryPower(PaladinNativeSkillKey(use.Skill)), healing: false, periodic: false)
-                + Mathf.RoundToInt(PaladinIntelligenceDamage(use.Caster.MyStats, __2))
+                + (paladin ? Mathf.RoundToInt(PaladinIntelligenceDamage(use.Caster.MyStats, __2)) : 0)
                 + (use.Skill.TypeOfSkill == Skill.SkillType.Attack ? FlatMeleeBonus(use.Caster.MyStats.Level) : 0) : 0;
+            if (!paladin) { __0 += flat; return; }
             int tierDamage = 2 * use.Tier;
             if (PaladinNativeSkillRole(use.Skill) == PaladinSkillRole.Smite && use.Tier >= 3 && __instance.MyStats != null
                 && __instance.MyStats.CurrentHP * 100L <= __instance.MyStats.CurrentMaxHP * 35L) tierDamage += 8;
@@ -113,7 +122,7 @@ namespace AscendantRealms
             if (use.Credited) return true;
             use.Credited = true;
             AddMasteryExperience(source, key);
-            GrantPaladinAttackSkillPerks(use, enemy, dealt);
+            if (PaladinPrototypeActive) GrantPaladinAttackSkillPerks(use, enemy, dealt);
             return true;
         }
 
@@ -188,12 +197,31 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             return skill != null && active?.GetLedger(player) != null && active.currentMastery != null
-                && KnownPaladinSkills(player).Contains(skill);
+                && (KnownPaladinSkills(player).Contains(skill) || KnownDamagingSkills(player).Contains(skill));
         }
 
-        private string PaladinSkillMasteryText(Skill skill) =>
-            AtlasTextSection.Rich(PaladinNativeSkillSections(skill).Where(section => section.Title != "Effects"))
-            + "\n\n" + NativeSkillRotationLine(skill);
+        private string PaladinSkillMasteryText(Skill skill)
+        {
+            if (!PaladinPrototypeActive) return GeneralSkillMasteryText(skill);
+            return AtlasTextSection.Rich(PaladinNativeSkillSections(skill).Where(section => section.Title != "Effects"))
+                + "\n\n" + NativeSkillRotationLine(skill);
+        }
+
+        // Other classes: damaging skills earn mastery that adds flat damage to the skill's first target, and can be rebirthed.
+        private string GeneralSkillMasteryText(Skill skill)
+        {
+            string key = PaladinNativeSkillKey(skill);
+            var progress = currentMastery?.Progress(key);
+            int level = progress?.Level ?? 0;
+            int damage = (int)MasteryBonus(MasteryPower(key), healing: false, periodic: false);
+            string xp = progress.HasValue && level < SpellMasteryBook.MaxLevel
+                ? $" · {progress.Value.Progress:N0}/{progress.Value.Next:N0} XP" : "";
+            return AtlasTextSection.Rich(new[]
+            {
+                new AtlasTextSection("Skill mastery", $"Level {level}/{SpellMasteryBook.MaxLevel}{xp}",
+                    $"+{damage} damage on the first target hit. Rebirth it in the Atlas Skill Rebirth panel.")
+            });
+        }
 
         // Hotbar hover on a combat skill: the game shows only the skill's description, so add its mastery and tiers.
         private static void ShowPaladinSkillHover(Skill skill)

@@ -84,9 +84,8 @@ namespace AscendantRealms
 
         private IEnumerable<Spell> RebirthableSkillEntries(Stats player)
         {
-            foreach (var skill in KnownPaladinSkills(player))
+            foreach (var skill in KnownDamagingSkills(player))
             {
-                if (!RebirthableSkill(skill)) continue;
                 string key = PaladinNativeSkillKey(skill);
                 if (!skillRebirthEntries.TryGetValue(key, out var entry) || entry == null)
                 {

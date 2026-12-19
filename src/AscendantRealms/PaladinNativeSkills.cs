@@ -95,7 +95,8 @@ namespace AscendantRealms
                 || __3 != use.Caster || __0 <= 0 || !IsCombatNpc(__instance)) return;
             bool firstHit = use.RatedTargets.Add(__instance);
             int flat = firstHit ? (int)MasteryBonus(game.MasteryPower(PaladinNativeSkillKey(use.Skill)), healing: false, periodic: false)
-                + Mathf.RoundToInt(PaladinIntelligenceDamage(use.Caster.MyStats, __2)) : 0;
+                + Mathf.RoundToInt(PaladinIntelligenceDamage(use.Caster.MyStats, __2))
+                + (use.Skill.TypeOfSkill == Skill.SkillType.Attack ? FlatMeleeBonus(use.Caster.MyStats.Level) : 0) : 0;
             int tierDamage = 2 * use.Tier;
             if (PaladinNativeSkillRole(use.Skill) == PaladinSkillRole.Smite && use.Tier >= 3 && __instance.MyStats != null
                 && __instance.MyStats.CurrentHP * 100L <= __instance.MyStats.CurrentMaxHP * 35L) tierDamage += 8;

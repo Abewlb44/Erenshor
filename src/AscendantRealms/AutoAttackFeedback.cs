@@ -108,6 +108,13 @@ namespace AscendantRealms
             finally { game.autoAttack = previous; }
         }
 
+        // Flat damage on every melee hit: about +3 at level 1, +9 at 10, +12 at 20, then levelling off near +15, so it
+        // matters early on and fades into the background as weapon damage grows.
+        private static readonly AccessTools.FieldRef<PlayerCombat, Stats> CombatStats = AccessTools.FieldRefAccess<PlayerCombat, Stats>("myStats");
+
+        internal static int FlatMeleeBonus(int level) =>
+            Mathf.RoundToInt(2f + 13f * (1f - Mathf.Exp(-Mathf.Max(1, level) / 15f)));
+
         private static int ResolveMeleeHit(PlayerCombat combat, Character target, int dmg, bool mainHand, bool canCrit)
         {
             var game = active;
@@ -115,6 +122,8 @@ namespace AscendantRealms
             if (game != null) game.autoMeleeMainHand = mainHand;
             try
             {
+                if (dmg > 0 && combat != null && GameData.PlayerStats != null && CombatStats(combat) == GameData.PlayerStats)
+                    dmg += FlatMeleeBonus(GameData.PlayerStats.Level);
                 var args = new object[] { target, dmg, mainHand, canCrit };
                 HandleDamageResultMethod.Invoke(combat, args);
                 return (int)args[1];

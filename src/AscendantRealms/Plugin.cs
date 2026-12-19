@@ -42,6 +42,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      activeAtlas = this;
      try { CoopDifficulty.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op difficulty. " + exception); }
+     try { CoopInvites.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op invites. " + exception); }
      try { DungeonRespawn.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not route dungeon respawns. " + exception); }
      try { DungeonAuction.Install(atlasInput); }
@@ -81,6 +83,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      HeroicSlots.Tick();
      CoopDifficulty.Tick();
      CoopTrial.Tick();
+     CoopInvites.Tick();
      InventoryBags.UpdateScroll(CoversPointer(Input.mousePosition));
      if (open && Input.GetKeyDown(KeyCode.Escape)) CloseWithEscape();
      else if (Input.GetKeyDown(KeyCode.F8))
@@ -147,6 +150,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
          {
              DrawWellTravel();
              DungeonClear.Draw(skin, theme);
+             CoopInvites.Draw(skin, theme);
          }
          if (!open || atlas == null)
          {
@@ -175,6 +179,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
  bool CoversPointer(Vector2 position)
  {
      if (!open && DungeonClear.Covers(position)) return true;
+     if (!open && CoopInvites.Covers(position)) return true;
      var mouse = new Vector2(position.x, Screen.height - position.y);
      return open && atlas != null ? WindowBounds(out _, out _).Contains(mouse)
          : travelButton.Contains(mouse) || travelWindow.Contains(mouse);

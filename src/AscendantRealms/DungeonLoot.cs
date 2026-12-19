@@ -137,9 +137,17 @@ namespace AscendantRealms
         };
 
         // The mantle base already covers one of the shoulder and back slots; this base fills the other.
-        private static Item.SlotType ShoulderSlot() =>
-            templates != null && templates.TryGetValue("Call To Arms", out var mantle) && mantle.RequiredSlot == Item.SlotType.Shoulder
-                ? Item.SlotType.Back : Item.SlotType.Shoulder;
+        // Pauldrons where the game has shoulder gear; otherwise (vanilla has none) a cloak, a second back-slot design.
+        private static Item.SlotType? shoulderSlot;
+        private static Item.SlotType ShoulderSlot()
+        {
+            if (shoulderSlot.HasValue) return shoulderSlot.Value;
+            if (templates == null || currentDatabase == null) return Item.SlotType.Back;
+            bool mantleOnShoulder = templates.TryGetValue("Call To Arms", out var mantle) && mantle.RequiredSlot == Item.SlotType.Shoulder;
+            bool vanillaShoulders = currentDatabase.ItemDB.Any(item => item != null && !string.IsNullOrEmpty(item.Id)
+                && !GeneratedId(item.Id) && item.RequiredSlot == Item.SlotType.Shoulder);
+            return (shoulderSlot = !mantleOnShoulder && vanillaShoulders ? Item.SlotType.Shoulder : Item.SlotType.Back).Value;
+        }
 
         private static readonly Dictionary<int, Item> PickedTemplates = new Dictionary<int, Item>();
         private static readonly Dictionary<int, Sprite[]> IconPools = new Dictionary<int, Sprite[]>();
@@ -152,7 +160,9 @@ namespace AscendantRealms
             var levels = Bases.Where(entry => entry.Template != null && templates.ContainsKey(entry.Template))
                 .Select(entry => templates[entry.Template].ItemLevel).ToArray();
             int target = levels.Length == 0 ? 10 : Mathf.RoundToInt((float)levels.Average());
-            var kinds = currentDatabase.ItemDB.Where(item => Gear(item) && item.ItemIcon != null && basis.Kind(item)).ToArray();
+            var namedTemplates = new HashSet<Item>(Bases.Where(entry => entry.Template != null && templates.ContainsKey(entry.Template))
+                .Select(entry => templates[entry.Template]));
+            var kinds = currentDatabase.ItemDB.Where(item => Gear(item) && item.ItemIcon != null && basis.Kind(item) && !namedTemplates.Contains(item)).ToArray();
             var plain = kinds.Where(item => !item.Unique && !item.Relic && !item.RareItem).ToArray();
             return PickedTemplates[gear] = (plain.Length > 0 ? plain : kinds)
                 .OrderBy(item => Math.Abs(item.ItemLevel - target)).ThenBy(item => item.Id, StringComparer.Ordinal).FirstOrDefault();
@@ -562,6 +572,7 @@ namespace AscendantRealms
                     .GroupBy(item => item.ItemName, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First());
                 Resolved.Clear();
                 PickedTemplates.Clear();
+                shoulderSlot = null;
                 IconPools.Clear();
             }
             if (Resolved.TryGetValue(id, out Item existing) && existing != null)

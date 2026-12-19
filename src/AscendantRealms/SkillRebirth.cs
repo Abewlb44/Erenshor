@@ -74,16 +74,19 @@ namespace AscendantRealms
                 yield return $"+{armor * retention:0.##} AC per flat armor effect";
         }
 
-        // Native combat skills that can be rebirthed like spells. They show up in the Skill Rebirth list as stand-in spells
-        // whose Id is the skill's mastery key, so the rest of the rebirth flow treats them the same way.
-        private static readonly HashSet<string> RebirthableSkillNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Kick" };
+        // Every native skill that deals damage (attack or ranged: Kick, Shield Bash, Stunning Strike, ...) can be rebirthed
+        // like a spell. They show up in the Skill Rebirth list as stand-in spells whose Id is the skill's mastery key, so
+        // the rest of the rebirth flow treats them the same way.
+        private static bool RebirthableSkill(Skill skill) => skill != null && (string.Equals(skill.SkillName, "Kick", StringComparison.OrdinalIgnoreCase)
+            || (skill.TypeOfSkill == Skill.SkillType.Attack || skill.TypeOfSkill == Skill.SkillType.Ranged)
+                && (skill.SkillPower > 0 || skill.PercentDmg > 0f || skill.ScaleOffWeapon));
         private readonly Dictionary<string, Spell> skillRebirthEntries = new Dictionary<string, Spell>(StringComparer.Ordinal);
 
         private IEnumerable<Spell> RebirthableSkillEntries(Stats player)
         {
             foreach (var skill in KnownPaladinSkills(player))
             {
-                if (!RebirthableSkillNames.Contains(skill.SkillName)) continue;
+                if (!RebirthableSkill(skill)) continue;
                 string key = PaladinNativeSkillKey(skill);
                 if (!skillRebirthEntries.TryGetValue(key, out var entry) || entry == null)
                 {

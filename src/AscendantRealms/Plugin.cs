@@ -42,6 +42,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      activeAtlas = this;
      try { CoopDifficulty.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op difficulty. " + exception); }
+     try { CoopMarkers.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op map markers. " + exception); }
      try { CoopTrade.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op trading. " + exception); }
      try { CoopInvites.Install(atlasInput); }
@@ -87,6 +89,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      CoopTrial.Tick();
      CoopInvites.Tick();
      CoopTrade.Tick();
+     CoopMarkers.Tick();
      StatusRowCompactor.Tick();
      InventoryBags.UpdateScroll(CoversPointer(Input.mousePosition));
      if (open && Input.GetKeyDown(KeyCode.Escape)) CloseWithEscape();

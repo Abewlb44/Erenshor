@@ -207,6 +207,7 @@ namespace AscendantRealms
             && !npc.TreasureChest && !npc.MiningNode && !npc.SummonedByPlayer
             && !(zone == DungeonLoot.IslandTombScene && npc.NPCName == "Occuphage, Eater of Eyes")
             && npc.GetComponent<LootTable>() != null && npc.GetComponent<Character>() is Character character
+            && character.MyFaction != Character.Faction.Player && character.MyFaction != Character.Faction.PC
             && character.MyFaction != Character.Faction.Villager && character.MyFaction != Character.Faction.GoodGuard
             && character.MyFaction != Character.Faction.GoodHuman && character.MyFaction != Character.Faction.OtherGood;
 

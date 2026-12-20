@@ -123,10 +123,61 @@ namespace AscendantRealms
             // Enemies with boss experience, with how many spawn points or placements can produce each.
             log("Boss experience: " + string.Join(", ", enemies.Where(npc => npc.GetComponent<Character>().BossXp > 1f).GroupBy(DungeonClear.BossName)
                 .Select(group => $"{group.Key} ×{group.Count()} ({DungeonClear.Placements(group.First(), scene)} placements, {(DungeonClear.Boss(group.First(), scene) ? "boss" : "trash")})")));
+            if (settings.TryGetValue("discover", out var discover) && discover == "1")
+            {
+                // What drives this scene: its scripted components, trigger volumes and the enemies present.
+                var behaviours = UnityEngine.Object.FindObjectsOfType<MonoBehaviour>(true).Where(b => b != null && b.gameObject.scene.name == scene
+                    && b.GetType().Assembly.GetName().Name == "Assembly-CSharp").ToArray();
+                log("Scene scripts: " + string.Join(", ", behaviours.GroupBy(b => b.GetType().Name).OrderBy(g => g.Key)
+                    .Where(g => g.Key.IndexOf("Spawn", StringComparison.Ordinal) >= 0 || g.Key.IndexOf("Event", StringComparison.Ordinal) >= 0
+                        || g.Key.IndexOf("Portal", StringComparison.Ordinal) >= 0 || g.Key.IndexOf("Trigger", StringComparison.Ordinal) >= 0
+                        || g.Key.IndexOf("Fight", StringComparison.Ordinal) >= 0 || g.Key.IndexOf("Statue", StringComparison.Ordinal) >= 0
+                        || g.Key.IndexOf("Boss", StringComparison.Ordinal) >= 0 || g.Key.IndexOf("Quest", StringComparison.Ordinal) >= 0)
+                    .Select(g => $"{g.Key} ×{g.Count()} ({g.Count(b => b.isActiveAndEnabled)} active)")));
+                foreach (var trigger in UnityEngine.Object.FindObjectsOfType<Collider>(true).Where(col => col.isTrigger && col.gameObject.scene.name == scene))
+                {
+                    var kinds = trigger.GetComponents<MonoBehaviour>().Where(b => b != null).Select(b => b.GetType().Name).ToArray();
+                    if (kinds.Length == 0 || kinds.All(k => k == "NPC" || k == "Character" || k == "Stats" || k.StartsWith("Sim", StringComparison.Ordinal))) continue;
+                    log($"  trigger {trigger.name} [{string.Join(",", kinds)}] active={trigger.gameObject.activeInHierarchy} at {trigger.bounds.center}");
+                }
+                foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>(true).Where(n => n.gameObject.scene.name == scene))
+                {
+                    var who = npc.GetComponent<Character>();
+                    log($"  npc {DungeonClear.BossName(npc)} active={npc.gameObject.activeInHierarchy} combatant={DungeonClear.Combatant(npc)} faction={who?.MyFaction} "
+                        + $"invulnerable={who?.Invulnerable} [{string.Join(",", npc.GetComponents<MonoBehaviour>().Where(b => b != null).Select(b => b.GetType().Name))}]");
+                }
+                foreach (var spawn in SpawnPointManager.SpawnPointsInScene.Where(sp => sp != null && sp.gameObject.scene.name == scene))
+                    log($"  spawn {spawn.name} enabled={spawn.isActiveAndEnabled} canSpawn={spawn.canSpawn} quest={(spawn.SpawnUponQuestComplete != null ? spawn.SpawnUponQuestComplete.DBName : "-")} "
+                        + "spawns=" + string.Join("/", (spawn.CommonSpawns ?? new List<GameObject>()).Concat(spawn.RareSpawns ?? new List<GameObject>()).Where(p => p != null).Select(p => p.name).Distinct()));
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             if (settings.TryGetValue("scan", out var scanOnly) && scanOnly == "1") { log($"RESULT: {pass} passed, {fail} failed"); yield break; }
             int kills = 0, bossKills = 0, attunedDrops = 0, trashKills = 0, trashTiered = 0;
-            foreach (var npc in enemies)
+            // events=1: start the scene's scripted events (quest-gated spawns, spawn triggers, waves) and keep killing what they bring.
+            bool events = settings.TryGetValue("events", out var eventSetting) && eventSetting == "1";
+            if (events) foreach (var step in StartEvents(scene, caster, log)) yield return step;
+            var seen = new HashSet<NPC>();
+            var allBosses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            float eventEnd = Time.realtimeSinceStartup + 600f, quietSince = Time.realtimeSinceStartup;
+            NPC[] Fresh() => LivingEnemies(scene, caster).Where(found => !seen.Contains(found)).ToArray();
+            var wave = events ? Fresh() : enemies;
+            while (true)
             {
+                if (wave.Length == 0)
+                {
+                    bool waiting = events && Time.realtimeSinceStartup < eventEnd
+                        && (Time.realtimeSinceStartup - quietSince < 40f || WavesRunning(scene) && Time.realtimeSinceStartup - quietSince < 240f);
+                    if (!waiting) break;
+                    yield return new WaitForSecondsRealtime(1f);
+                    wave = Fresh();
+                    if (wave.Length > 0) log($"  {wave.Length} more enemies appeared");
+                    continue;
+                }
+            foreach (var npc in wave)
+            {
+                seen.Add(npc);
+                if (npc != null && DungeonClear.Boss(npc, scene)) allBosses.Add(DungeonClear.BossName(npc));
                 var enemy = npc != null ? npc.GetComponent<Character>() : null;
                 if (enemy == null || !enemy.Alive) continue;
                 bool boss = DungeonClear.Boss(npc, scene);
@@ -180,16 +231,79 @@ namespace AscendantRealms
                 log($"  {(boss ? "BOSS " : "")}{name}: " + (onCorpse.Length == 0 ? "nothing" : string.Join(", ", onCorpse.Select(item => item.ItemName))));
                 yield return null;
             }
+                quietSince = Time.realtimeSinceStartup;
+                wave = Fresh();
+            }
             watched = null;
+            if (events) log("Bosses met: " + string.Join(", ", allBosses));
             log($"Kills: {kills} ({bossKills} bosses, {trashKills} trash) · attuned pieces from bosses: {attunedDrops} · tiered trash drops: {trashTiered}");
-            int rosterBosses = enemies.Count(npc => DungeonClear.Boss(npc, scene));
-            if (enemies.Length == 0) log("No monsters were present when the dungeon loaded.");
+            int rosterBosses = allBosses.Count;
+            if (seen.Count == 0) log("No monsters were present.");
             Check(rosterBosses == 0 || bossKills > 0, "killed at least one boss");
             Check(trashKills < 40 || trashTiered > 0, $"trash dropped tiered loot ({trashTiered} of {trashKills} kills)");
 
             // Empowered weapon: equip one, check the glow and bonuses, take a screenshot.
             foreach (var step in CheckGlow(scene, caster, home, log, Check)) yield return step;
             log($"RESULT: {pass} passed, {fail} failed");
+        }
+
+        private static NPC[] LivingEnemies(string scene, Character caster) => UnityEngine.Object.FindObjectsOfType<NPC>()
+            .Where(npc => npc.gameObject.scene.name == scene && DungeonClear.Combatant(npc) && npc.GetComponent<Character>() is Character alive
+                && alive.Alive && alive.MyStats != null && alive.MyStats.CurrentHP > 0)
+            .OrderByDescending(npc => DungeonClear.Boss(npc, scene)).ThenBy(npc => Vector3.Distance(npc.transform.position, caster.transform.position))
+            .ToArray();
+
+        private static bool WavesRunning(string scene) => UnityEngine.Object.FindObjectsOfType<WaveEvent>()
+            .Any(wave => wave.gameObject.scene.name == scene && wave.IntroDone && !wave.Done);
+
+        // Starts what a player would: completes the quests that gate spawns, walks into spawn and wave triggers, and wakes
+        // every spawn point that is now on.
+        private static IEnumerable<object> StartEvents(string scene, Character caster, Action<string> log)
+        {
+            foreach (var listener in UnityEngine.Object.FindObjectsOfType<QuestSpawnListener>(true).Where(found => found.gameObject.scene.name == scene))
+            {
+                var enable = (listener.EnableOnQuestComplete ?? new List<GameObject>()).Where(target => target != null).ToArray();
+                foreach (var target in enable) target.SetActive(true);
+                log($"Event: quest {(listener.Quest != null ? listener.Quest.QuestName : "?")} treated as complete, {enable.Length} objects enabled");
+            }
+            yield return new WaitForSecondsRealtime(1f);
+            // Morph triggers open the next part of a zone and can switch on further triggers, so follow the chain.
+            var entered = new HashSet<Collider>();
+            for (int round = 0; round < 8; round++)
+            {
+            var triggers = UnityEngine.Object.FindObjectsOfType<Collider>().Where(col => col != null && col.isTrigger && col.gameObject.scene.name == scene
+                && !entered.Contains(col) && (col.GetComponent<WaveEventTrigger>() != null || col.GetComponent<SpawnPointTrigger>() != null
+                    || col.GetComponent<MorphTrigger>() != null)).ToArray();
+            if (triggers.Length == 0) break;
+            foreach (var trigger in triggers)
+            {
+                if (trigger == null) continue;
+                entered.Add(trigger);
+                string label = $"{trigger.name} [{string.Join(",", trigger.GetComponents<MonoBehaviour>().Select(script => script.GetType().Name))}]";
+                var scripts = trigger.GetComponents<MonoBehaviour>();
+                var spot = trigger.bounds.center;
+                caster.transform.position = NavMesh.SamplePosition(spot, out var hit, 8f, NavMesh.AllAreas) ? hit.position + .2f * Vector3.up : spot;
+                Physics.SyncTransforms();
+                for (int frame = 0; frame < 10; frame++) yield return new WaitForFixedUpdate();
+                // A teleport can skip the physics enter event; call it as the player's collider would.
+                var playerCollider = caster.GetComponent<Collider>();
+                if (playerCollider != null)
+                    foreach (var script in scripts.Where(script => script != null))
+                        AccessTools.Method(script.GetType(), "OnTriggerEnter")?.Invoke(script, new object[] { playerCollider });
+                log($"Event: entered {label}");
+                yield return new WaitForSecondsRealtime(2f);
+            }
+            }
+            var spawnNow = AccessTools.Method(typeof(SpawnPoint), "SpawnNPC");
+            int woken = 0;
+            foreach (var spawn in SpawnPointManager.SpawnPointsInScene.Where(found => found != null && found.gameObject.scene.name == scene
+                && found.isActiveAndEnabled && found.canSpawn && (found.SpawnedNPC == null || !found.MyNPCAlive)).ToList())
+            {
+                try { spawnNow.Invoke(spawn, new object[] { false }); woken++; }
+                catch (Exception exception) { log($"Event: {spawn.name} could not spawn: {exception.InnerException?.Message ?? exception.Message}"); }
+            }
+            log($"Event: woke {woken} spawn points");
+            yield return new WaitForSecondsRealtime(3f);
         }
 
         private static IEnumerable<object> CheckGlow(string scene, Character caster, string home, Action<string> log, Action<bool, string> check)

@@ -8,77 +8,154 @@ using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
-    // Old Krakengard bosses learn new moves as the Heroic Tier rises:
-    //  Tier 3+  Crushing Blow: a red circle marks the ground under the boss's target; anyone still inside after
-    //           3 seconds takes 40% of their maximum health. Step out to avoid it.
-    //  Tier 6+  Rallying Ritual: the boss channels for 5 seconds. Break it by dealing 5% of its health in that
-    //           time, or by stunning it. If it finishes, nearby enemies are healed, join the fight and hit 35%
-    //           harder for 25 seconds (the boss 20% harder).
-    //  Tier 10  Last Stand: below 40% health both come faster, and Crushing Blow marks two places at once.
-    // In co-op the zone owner runs the fight and tells everyone in the zone; each game resolves the blow for its own
+    // Bosses of the tiered dungeons learn moves as the Heroic Tier rises. Each boss has its own kit of three:
+    //  Tier 3+  its signature move, repeating every 16 seconds;
+    //  Tier 6+  a second move every 30 seconds, often a channel that players must break;
+    //  Tier 10  below 40% health, a third move joins in and the others come faster.
+    // In co-op the zone owner runs the fight and tells everyone in the zone; each game resolves hazards for its own
     // player, so every player dodges for themselves.
     internal static class TierBossMechanics
     {
-        // Every dungeon with tiered loot, each with its own names for the same three moves.
-        internal readonly struct Theme
+        internal const int BlowTier = 3, RitualTier = 6, FinalTier = 10;
+        private const float EmpowerSeconds = 25f, AddDamage = .35f, BossDamage = .20f;
+
+        internal enum Move
         {
-            internal readonly string Blow, Ritual, Final;
-            internal Theme(string blow, string ritual, string final) { Blow = blow; Ritual = ritual; Final = final; }
+            // Hazards
+            Slam, Scatter, Pool, Nova, Donut, Mark, Soak,
+            // Channels to break
+            Rally, Mend, Drain, Ward
         }
+
+        internal readonly struct Ability
+        {
+            internal readonly string Name;
+            internal readonly Move Move;
+            internal Ability(string name, Move move) { Name = name; Move = move; }
+            internal bool Channel => Move >= Move.Rally;
+        }
+
+        internal sealed class Kit
+        {
+            internal readonly Ability First, Second, Final;
+            internal Kit(Ability first, Ability second, Ability final) { First = first; Second = second; Final = final; }
+        }
+
+        private static Ability A(string name, Move move) => new Ability(name, move);
+
+        private static readonly Dictionary<string, Kit> Kits = new Dictionary<string, Kit>(StringComparer.Ordinal)
+        {
+            // Old Krakengard
+            ["Overseer Orlok"] = new Kit(A("Crushing Blow", Move.Slam), A("Rallying Ritual", Move.Rally), A("Overseer's Wrath", Move.Nova)),
+            ["Molorai Captain Sigrid"] = new Kit(A("Cannon Volley", Move.Scatter), A("Iron Ward", Move.Ward), A("Broadside", Move.Donut)),
+            ["Molorai Brewmistress"] = new Kit(A("Spilled Brew", Move.Pool), A("Bottoms Up", Move.Mend), A("Last Round", Move.Scatter)),
+            ["Molorai Archivist"] = new Kit(A("Forbidden Page", Move.Mark), A("Unwritten Word", Move.Drain), A("Final Chapter", Move.Soak)),
+            ["Molorai Chef"] = new Kit(A("Cleaver Toss", Move.Slam), A("Stoke the Ovens", Move.Nova), A("Kitchen Fire", Move.Pool)),
+            ["Molorai Jailor"] = new Kit(A("Chain Sweep", Move.Donut), A("Lockdown", Move.Soak), A("Riot", Move.Rally)),
+            ["Molorai Spiritist"] = new Kit(A("Wailing Spirits", Move.Scatter), A("Spirit Ward", Move.Ward), A("Possession", Move.Mark)),
+            // The Bonepits
+            ["Zashlyn Bloodbane"] = new Kit(A("Blood Pool", Move.Pool), A("Bloodbath", Move.Mend), A("Bloodbane", Move.Nova)),
+            ["An Apparition of Sivakaya"] = new Kit(A("Spectral Ring", Move.Donut), A("Soul Siphon", Move.Drain), A("Unbound", Move.Mark)),
+            // Island Tomb
+            ["Woe"] = new Kit(A("Grief", Move.Mark), A("Lament", Move.Soak), A("Despair", Move.Nova)),
+            ["Mourning"] = new Kit(A("Tears", Move.Scatter), A("Dirge", Move.Rally), A("Black Veil", Move.Donut)),
+            ["Failed Cremation"] = new Kit(A("Ashfall", Move.Pool), A("Rekindle", Move.Ward), A("Immolate", Move.Nova)),
+            ["Ghost of Wyland Sercher"] = new Kit(A("Chill Touch", Move.Slam), A("Possess the Living", Move.Drain), A("Wyland's Last Watch", Move.Soak)),
+        };
+
+        private static readonly Kit Default = new Kit(A("Crushing Blow", Move.Slam), A("Rallying Ritual", Move.Rally), A("Last Stand", Move.Nova));
+
+        internal static Kit KitOf(string boss) => boss != null && Kits.TryGetValue(boss, out var kit) ? kit : Default;
 
         internal static bool Tiered(string scene) => scene != null && DungeonLoot.ContractBosses().Any(boss => boss.Scene == scene);
 
-        internal static Theme ThemeOf(string scene) => scene switch
+        internal static IEnumerable<string> Bosses(string scene) =>
+            DungeonLoot.ContractBosses().Where(boss => boss.Scene == scene).Select(boss => boss.Boss);
+
+        // What each move asks of the player, for the journal.
+        internal static string Explain(Move move) => move switch
         {
-            DungeonLoot.BonepitsScene => new Theme("Bone Slam", "Marrow Call", "Death Throes"),
-            DungeonLoot.IslandTombScene => new Theme("Tomb Quake", "Rite of the Ossuary", "Final Rite"),
-            _ => new Theme("Crushing Blow", "Rallying Ritual", "Last Stand")
+            Move.Slam => "A red circle marks the ground under the boss's target. Step out within 3 seconds or take 40% of your health.",
+            Move.Scatter => "Three small circles land around the party. Step out within 3 seconds or take 30% of your health.",
+            Move.Pool => "A pool spreads under the boss's target and burns for 10 seconds: 6% of your health each second you stand in it.",
+            Move.Nova => "The boss gathers power for 3.5 seconds, then blasts everything within 8 yards for 45% of their health. Run out.",
+            Move.Donut => "A wide ring around the boss: only the space right beside it (4 yards) is safe. Everyone further out takes 40%.",
+            Move.Mark => "One player is marked. After 5 seconds the mark bursts: 20% to them and 35% to anyone within 5 yards. Spread out.",
+            Move.Soak => "A golden circle appears. Someone must stand in it when it lands (15% each) or the whole party takes 40%.",
+            Move.Rally => "A 5-second channel. Deal 5% of the boss's health or stun it to break it; otherwise nearby enemies heal, join in and hit 35% harder.",
+            Move.Mend => "A 5-second channel. Deal 5% of the boss's health or stun it to break it; otherwise the boss heals 15%.",
+            Move.Drain => "A 5-second channel. Deal 5% of the boss's health or stun it to break it; otherwise everyone nearby loses 40% of their mana.",
+            _ => "An 8-second ward. Deal 8% of the boss's health through it or stun the boss; otherwise it heals 12% and hits 20% harder."
         };
 
-        private static string zone;
-        private static Theme Names => ThemeOf(zone);
-        internal const int BlowTier = 3, RitualTier = 6, FinalTier = 10;
-        private const float BlowRadius = 5f, BlowDelay = 3f, RitualSeconds = 5f, EmpowerSeconds = 25f;
-        private const int BlowPercent = 40, FinalBlowPercent = 50;
-        private const float RitualBreakShare = .05f, AddDamage = .35f, BossDamage = .20f;
-        private static readonly Color BlowColor = new Color(1f, .25f, .18f), RitualColor = new Color(.62f, .36f, 1f);
+        internal static string[] JournalFor(string boss, int tier)
+        {
+            var kit = KitOf(boss);
+            string Line(Ability ability, int from, string when) => tier >= from
+                ? $"{ability.Name} ({when}, active): {Explain(ability.Move)}"
+                : $"{ability.Name}: unlocks at Heroic Tier {from}.";
+            return new[]
+            {
+                Line(kit.First, BlowTier, "Tier 3+"),
+                Line(kit.Second, RitualTier, "Tier 6+"),
+                Line(kit.Final, FinalTier, "Tier 10, below 40% health")
+            };
+        }
 
         private sealed class Fight
         {
-            internal float NextBlow, NextRitual;
+            internal float NextFirst, NextSecond, NextFinal;
             internal bool LastStand;
         }
 
+        private enum Shape { Circle, Donut, Mark, Soak }
+
         private sealed class Telegraph
         {
+            internal Shape Shape;
             internal Vector3 Center;
-            internal float Radius, Resolve, NextRing;
-            internal int Percent;
-            internal string Boss;
+            internal float Radius, Inner, Resolve, Delay, NextRing;
+            internal int Percent, Others, Id;
+            internal string Boss, Name, Marked;
         }
 
-        private sealed class Ritual
+        private sealed class Pool
+        {
+            internal Vector3 Center;
+            internal float Radius, Starts, Ends, NextTick, NextRing;
+            internal int Percent;
+            internal string Boss, Name;
+        }
+
+        private sealed class Channel
         {
             internal Character Boss;
-            internal string Name;
+            internal string BossName, Name;
+            internal Move Move;
             internal float Ends;
             internal int StartHp, Threshold;
         }
 
         private static readonly Dictionary<Character, Fight> Fights = new Dictionary<Character, Fight>();
         private static readonly List<Telegraph> Telegraphs = new List<Telegraph>();
+        private static readonly List<Pool> Pools = new List<Pool>();
         private static readonly Dictionary<Character, float> Empowered = new Dictionary<Character, float>();
-        private static Ritual ritual;
-        private static (string Boss, float Ends) shownRitual;
-        private static string banner;
-        private static float bannerUntil, scanAt, ownerAt, nextRitualRing;
+        private static Channel channel;
+        private static (string Name, float Ends) shownChannel;
+        private static string banner, zone;
+        private static Color bannerColor;
+        private static float bannerUntil, scanAt, ownerAt, nextChannelRing;
+        private static int nextId;
         private static bool owner = true;
         private static List<Character> bosses = new List<Character>();
         internal static bool Resolving { get; private set; }
 
-        internal static event Action<string> BlowLanded;
         internal static event Action<string> BlowStarted;
+        internal static event Action<string> BlowLanded;
         internal static event Action<string> RitualBroken;
+
+        private static readonly Color Danger = new Color(1f, .25f, .18f), Safe = new Color(.55f, 1f, .6f),
+            Gold = new Color(1f, .82f, .3f), Arcane = new Color(.62f, .36f, 1f), Venom = new Color(.45f, .9f, .35f);
 
         internal static void Install(Harmony harmony)
         {
@@ -114,10 +191,11 @@ namespace AscendantRealms
         {
             Fights.Clear();
             Telegraphs.Clear();
+            Pools.Clear();
             Empowered.Clear();
             bosses.Clear();
-            ritual = null;
-            shownRitual = default;
+            channel = null;
+            shownChannel = default;
             banner = null;
         }
 
@@ -127,11 +205,12 @@ namespace AscendantRealms
             var scene = SceneManager.GetActiveScene();
             if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name))
             {
-                if (Fights.Count > 0 || Telegraphs.Count > 0 || ritual != null) Reset();
+                if (Fights.Count > 0 || Telegraphs.Count > 0 || Pools.Count > 0 || channel != null) Reset();
                 return;
             }
             if (zone != scene.name) { Reset(); zone = scene.name; }
             ResolveTelegraphs(player);
+            TickPools(player);
             if (Empowered.Count > 0)
                 foreach (var expired in Empowered.Where(entry => entry.Key == null || !entry.Key.Alive || entry.Value <= Time.time)
                     .Select(entry => entry.Key).ToArray()) Empowered.Remove(expired);
@@ -158,224 +237,450 @@ namespace AscendantRealms
                     continue;
                 }
                 if (!Fights.TryGetValue(boss, out var fight))
-                    Fights[boss] = fight = new Fight { NextBlow = Time.time + 6f, NextRitual = Time.time + 14f };
-                RunFight(boss, fight, tier, scene.name);
+                    Fights[boss] = fight = new Fight { NextFirst = Time.time + 6f, NextSecond = Time.time + 14f, NextFinal = Time.time + 4f };
+                RunFight(boss, fight, tier);
             }
-            UpdateRitual(scene.name);
+            UpdateChannel(player);
         }
 
-        private static void RunFight(Character boss, Fight fight, int tier, string scene)
+        private static void RunFight(Character boss, Fight fight, int tier)
         {
             var stats = boss.MyStats;
             if (stats == null) return;
             string name = DungeonClear.BossName(boss.MyNPC);
+            var kit = KitOf(name);
             if (tier >= FinalTier && !fight.LastStand && stats.CurrentHP <= stats.CurrentMaxHP * .4f)
             {
                 fight.LastStand = true;
-                fight.NextBlow = Math.Min(fight.NextBlow, Time.time + 2f);
-                Announce(scene, $"{name} begins its {Names.Final}!");
+                fight.NextFinal = Time.time + 2f;
+                Announce($"{name} turns desperate: {kit.Final.Name}!", Danger);
             }
-            if (Time.time >= fight.NextBlow && !(ritual?.Boss == boss))
+            bool busy = channel?.Boss == boss;
+            if (!busy && Time.time >= fight.NextFirst)
             {
-                fight.NextBlow = Time.time + (fight.LastStand ? 9f : 16f);
-                int percent = fight.LastStand ? FinalBlowPercent : BlowPercent;
-                var target = boss.MyNPC.CurrentAggroTarget;
-                StartBlow(scene, name, (target != null ? target.transform.position : boss.transform.position), percent);
-                if (fight.LastStand)
+                fight.NextFirst = Time.time + (fight.LastStand ? 11f : 16f);
+                Use(boss, name, kit.First);
+            }
+            if (tier >= RitualTier && !busy && Time.time >= fight.NextSecond && (!kit.Second.Channel || channel == null))
+            {
+                fight.NextSecond = Time.time + (fight.LastStand ? 22f : 30f);
+                Use(boss, name, kit.Second);
+            }
+            busy = channel?.Boss == boss;
+            if (fight.LastStand && !busy && Time.time >= fight.NextFinal && (!kit.Final.Channel || channel == null))
+            {
+                fight.NextFinal = Time.time + 14f;
+                Use(boss, name, kit.Final);
+            }
+        }
+
+        private static void Use(Character boss, string name, Ability ability)
+        {
+            var target = boss.MyNPC.CurrentAggroTarget;
+            var at = target != null ? target.transform.position : boss.transform.position;
+            var players = NearbyPlayers(boss).ToList();
+            switch (ability.Move)
+            {
+                case Move.Slam:
+                    Hazard(Shape.Circle, name, ability.Name, at, 5f, 0f, 3f, 40, 0, null);
+                    break;
+                case Move.Scatter:
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var anchor = players.Count > 0 ? players[UnityEngine.Random.Range(0, players.Count)].transform.position : at;
+                        var spot = anchor + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * UnityEngine.Random.Range(0f, 3f);
+                        Hazard(Shape.Circle, name, ability.Name, spot, 3.5f, 0f, 3f, 30, 0, null);
+                    }
+                    break;
+                case Move.Pool:
+                    StartPool(name, ability.Name, at, 4f, 6);
+                    Send("POOL", name, ability.Name, F(at.x), F(at.y), F(at.z), F(4f), "6");
+                    break;
+                case Move.Nova:
+                    Hazard(Shape.Circle, name, ability.Name, boss.transform.position, 8f, 0f, 3.5f, 45, 0, null);
+                    break;
+                case Move.Donut:
+                    Hazard(Shape.Donut, name, ability.Name, boss.transform.position, 16f, 4f, 3.5f, 40, 0, null);
+                    break;
+                case Move.Mark:
                 {
-                    var other = NearbyPlayers(boss).Where(candidate => candidate != target).OrderBy(_ => UnityEngine.Random.value).FirstOrDefault();
-                    var spot = other != null ? other.transform.position
-                        : boss.transform.position + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * 6f;
-                    StartBlow(scene, name, spot, percent);
+                    var marked = players.Count > 0 ? players[UnityEngine.Random.Range(0, players.Count)] : GameData.PlayerStats?.Myself;
+                    string who = marked?.MyStats?.MyName;
+                    if (who == null) break;
+                    Hazard(Shape.Mark, name, ability.Name, marked.transform.position, 5f, 0f, 5f, 20, 35, who);
+                    break;
                 }
-            }
-            if (tier >= RitualTier && ritual == null && Time.time >= fight.NextRitual)
-            {
-                fight.NextRitual = Time.time + (fight.LastStand ? 22f : 32f);
-                ritual = new Ritual
+                case Move.Soak:
                 {
-                    Boss = boss, Name = name, Ends = Time.time + RitualSeconds, StartHp = stats.CurrentHP,
-                    Threshold = Mathf.Max(1, Mathf.RoundToInt(stats.CurrentMaxHP * RitualBreakShare))
-                };
-                ShowRitual(name, RitualSeconds);
-                Send(scene, "RIT", name, RitualSeconds.ToString("0.##", CultureInfo.InvariantCulture));
+                    var spot = boss.transform.position + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * 5f;
+                    Hazard(Shape.Soak, name, ability.Name, spot, 3f, 0f, 4f, 15, 40, null);
+                    break;
+                }
+                default:
+                    StartChannel(boss, name, ability);
+                    break;
             }
+        }
+
+        private static IEnumerable<Character> NearbyPlayers(Character boss)
+        {
+            var me = GameData.PlayerStats?.Myself;
+            if (me != null && me.Alive && Vector3.Distance(me.transform.position, boss.transform.position) < 40f) yield return me;
+            foreach (var character in UnityEngine.Object.FindObjectsOfType<Character>())
+                if (character != null && character != me && character.Alive && character.MyNPC == null && character.Master == null
+                    && character.MyStats != null && Vector3.Distance(character.transform.position, boss.transform.position) < 40f) yield return character;
+        }
+
+        private static Character FindPlayer(string name)
+        {
+            var me = GameData.PlayerStats;
+            if (me != null && me.MyName == name) return me.Myself;
+            return UnityEngine.Object.FindObjectsOfType<Character>().FirstOrDefault(character => character != null && character.MyNPC == null
+                && character.Master == null && character.MyStats != null && character.MyStats.MyName == name);
         }
 
         private static Character FindBoss(string name) => UnityEngine.Object.FindObjectsOfType<NPC>()
             .Where(npc => npc != null && npc.gameObject.scene.name == zone && DungeonClear.BossName(npc) == name)
             .Select(npc => npc.GetComponent<Character>()).FirstOrDefault(character => character != null && character.Alive);
 
-        private static IEnumerable<Character> NearbyPlayers(Character boss)
+        private static void Hazard(Shape shape, string boss, string name, Vector3 center, float radius, float inner, float delay,
+            int percent, int others, string marked)
         {
-            var me = GameData.PlayerStats?.Myself;
-            if (me != null && Vector3.Distance(me.transform.position, boss.transform.position) < 40f) yield return me;
-            foreach (var character in UnityEngine.Object.FindObjectsOfType<Character>())
-                if (character != null && character != me && character.Alive && character.MyNPC == null && character.Master == null
-                    && Vector3.Distance(character.transform.position, boss.transform.position) < 40f) yield return character;
+            int id = ++nextId;
+            AddTelegraph(shape, boss, name, center, radius, inner, delay, percent, others, marked, id);
+            Send("HAZ", boss, name, ((int)shape).ToString(CultureInfo.InvariantCulture), F(center.x), F(center.y), F(center.z), F(radius), F(inner),
+                F(delay), percent.ToString(CultureInfo.InvariantCulture), others.ToString(CultureInfo.InvariantCulture), marked ?? "",
+                id.ToString(CultureInfo.InvariantCulture));
         }
 
-        private static void StartBlow(string scene, string boss, Vector3 center, int percent)
+        private static void AddTelegraph(Shape shape, string boss, string name, Vector3 center, float radius, float inner, float delay,
+            int percent, int others, string marked, int id)
         {
-            AddTelegraph(boss, center, BlowRadius, BlowDelay, percent);
-            Send(scene, "TELE", boss, F(center.x), F(center.y), F(center.z), F(BlowRadius), F(BlowDelay),
-                percent.ToString(CultureInfo.InvariantCulture));
-        }
-
-        private static void AddTelegraph(string boss, Vector3 center, float radius, float delay, int percent)
-        {
-            Telegraphs.Add(new Telegraph { Boss = boss, Center = center, Radius = radius, Resolve = Time.time + delay, Percent = percent });
+            Telegraphs.Add(new Telegraph
+            {
+                Shape = shape, Boss = boss, Name = name, Center = center, Radius = radius, Inner = inner, Delay = delay,
+                Resolve = Time.time + delay, Percent = percent, Others = others, Marked = marked, Id = id
+            });
             BlowStarted?.Invoke(boss);
-            ShowBanner($"{boss} winds up a {Names.Blow} — get out of the red circle!", delay);
+            string me = GameData.PlayerStats?.MyName;
+            string advice = shape switch
+            {
+                Shape.Donut => "get close to the boss!",
+                Shape.Mark => marked == me ? "you are marked, move away from others!" : $"{marked} is marked, stay away from them!",
+                Shape.Soak => "someone stand in the golden circle!",
+                _ => "get out of the red circle!"
+            };
+            ShowBanner($"{boss}: {name} — {advice}", delay, shape == Shape.Soak ? Gold : Danger);
         }
 
         private static void ResolveTelegraphs(Stats player)
         {
+            var me = player.Myself;
             for (int i = Telegraphs.Count - 1; i >= 0; i--)
             {
-                var blow = Telegraphs[i];
-                if (Time.time < blow.Resolve)
+                var hazard = Telegraphs[i];
+                if (hazard.Shape == Shape.Mark)
                 {
-                    if (Time.time >= blow.NextRing)
-                    {
-                        blow.NextRing = Time.time + .45f;
-                        float progress = 1f - (blow.Resolve - Time.time) / BlowDelay;
-                        KeystoneVisuals.Ring(blow.Center + Vector3.up * .1f, blow.Radius, BlowColor);
-                        KeystoneVisuals.Ring(blow.Center + Vector3.up * .1f, Mathf.Max(.4f, blow.Radius * Mathf.Clamp01(progress)),
-                            Color.Lerp(BlowColor, Color.white, .35f));
-                    }
+                    var marked = FindPlayer(hazard.Marked);
+                    if (marked != null) hazard.Center = marked.transform.position;
+                }
+                if (Time.time < hazard.Resolve)
+                {
+                    if (Time.time >= hazard.NextRing) DrawWarning(hazard);
                     continue;
                 }
                 Telegraphs.RemoveAt(i);
-                KeystoneVisuals.GroundPulse(blow.Center, BlowColor, blow.Radius, KeystoneParticles.Motion.Impact);
-                var me = player.Myself;
+                var color = hazard.Shape == Shape.Soak ? Gold : Danger;
+                KeystoneVisuals.GroundPulse(hazard.Center, color, hazard.Radius, KeystoneParticles.Motion.Impact);
                 if (me == null || !me.Alive) continue;
-                var offset = me.transform.position - blow.Center;
-                offset.y = 0f;
-                if (offset.magnitude > blow.Radius) continue;
-                int damage = Mathf.Max(1, player.CurrentMaxHP * blow.Percent / 100);
-                Resolving = true;
-                var source = FindBoss(blow.Boss) ?? me;
-                try { me.MagicDamageMe(damage, false, GameData.DamageType.Magic, source, 0f, damage); }
-                catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Crushing Blow: " + exception.Message); }
-                finally { Resolving = false; }
-                UpdateSocialLog.LogAdd($"{blow.Boss}'s {Names.Blow} hits you for {damage}.", "red");
-                BlowLanded?.Invoke(blow.Boss);
+                float distance = Flat(me.transform.position - hazard.Center);
+                switch (hazard.Shape)
+                {
+                    case Shape.Circle:
+                        if (distance <= hazard.Radius) HitMe(player, hazard.Percent, hazard.Boss, hazard.Name);
+                        break;
+                    case Shape.Donut:
+                        if (distance > hazard.Inner && distance <= hazard.Radius) HitMe(player, hazard.Percent, hazard.Boss, hazard.Name);
+                        break;
+                    case Shape.Mark:
+                        if (hazard.Marked == player.MyName) HitMe(player, hazard.Percent, hazard.Boss, hazard.Name);
+                        else if (distance <= hazard.Radius) HitMe(player, hazard.Others, hazard.Boss, hazard.Name);
+                        break;
+                    case Shape.Soak:
+                        if (owner)
+                        {
+                            var boss = FindBoss(hazard.Boss);
+                            int soakers = boss == null ? 1 : NearbyPlayers(boss).Count(character => Flat(character.transform.position - hazard.Center) <= hazard.Radius);
+                            ResolveSoak(player, hazard, soakers);
+                            Send("SOAK", hazard.Id.ToString(CultureInfo.InvariantCulture), soakers.ToString(CultureInfo.InvariantCulture),
+                                F(hazard.Center.x), F(hazard.Center.y), F(hazard.Center.z), F(hazard.Radius),
+                                hazard.Percent.ToString(CultureInfo.InvariantCulture), hazard.Others.ToString(CultureInfo.InvariantCulture), hazard.Boss, hazard.Name);
+                        }
+                        break;
+                }
             }
         }
 
-        private static void UpdateRitual(string scene)
+        private static void ResolveSoak(Stats player, Telegraph hazard, int soakers)
         {
-            if (ritual == null) return;
-            var boss = ritual.Boss;
-            if (boss == null || !boss.Alive)
+            var me = player.Myself;
+            if (me == null || !me.Alive) return;
+            bool inside = Flat(me.transform.position - hazard.Center) <= hazard.Radius;
+            if (soakers == 0)
             {
-                EndRitual(scene, broken: true);
-                return;
+                HitMe(player, hazard.Others, hazard.Boss, hazard.Name);
+                ShowBanner($"Nobody caught {hazard.Name}!", 2f, Danger);
             }
-            int taken = ritual.StartHp - boss.MyStats.CurrentHP;
-            if (taken >= ritual.Threshold || boss.MyStats.Stunned || boss.MyStats.Feared)
+            else if (inside) HitMe(player, hazard.Percent, hazard.Boss, hazard.Name);
+        }
+
+        private static void DrawWarning(Telegraph hazard)
+        {
+            hazard.NextRing = Time.time + .45f;
+            float progress = Mathf.Clamp01(1f - (hazard.Resolve - Time.time) / Mathf.Max(.1f, hazard.Delay));
+            var center = hazard.Center + Vector3.up * .1f;
+            switch (hazard.Shape)
             {
-                EndRitual(scene, broken: true);
-                return;
+                case Shape.Donut:
+                    KeystoneVisuals.Ring(center, hazard.Radius, Danger);
+                    KeystoneVisuals.Ring(center, hazard.Inner, Safe);
+                    KeystoneVisuals.Ring(center, Mathf.Lerp(hazard.Radius, hazard.Inner, progress), Color.Lerp(Danger, Color.white, .35f));
+                    break;
+                case Shape.Soak:
+                    KeystoneVisuals.Ring(center, hazard.Radius, Gold);
+                    KeystoneVisuals.Ring(center, Mathf.Max(.4f, hazard.Radius * progress), Color.Lerp(Gold, Color.white, .4f));
+                    break;
+                case Shape.Mark:
+                    KeystoneVisuals.Ring(center, hazard.Radius, Arcane);
+                    KeystoneVisuals.Ring(center, Mathf.Max(.4f, hazard.Radius * progress), Color.Lerp(Arcane, Color.white, .35f));
+                    break;
+                default:
+                    KeystoneVisuals.Ring(center, hazard.Radius, Danger);
+                    KeystoneVisuals.Ring(center, Mathf.Max(.4f, hazard.Radius * progress), Color.Lerp(Danger, Color.white, .35f));
+                    break;
             }
-            if (Time.time >= nextRitualRing && (nextRitualRing = Time.time + .5f) > 0f)
-                KeystoneVisuals.Ring(boss.transform.position + Vector3.up * .1f, 2.5f, RitualColor);
-            if (Time.time < ritual.Ends) return;
-            Complete(boss);
-            EndRitual(scene, broken: false);
         }
 
-        private static void Complete(Character boss)
+        private static void StartPool(string boss, string name, Vector3 center, float radius, int percent)
         {
-            var target = boss.MyNPC.CurrentAggroTarget;
-            int rallied = 0;
-            foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
+            Pools.Add(new Pool { Boss = boss, Name = name, Center = center, Radius = radius, Percent = percent,
+                Starts = Time.time + 1.5f, Ends = Time.time + 11.5f });
+            BlowStarted?.Invoke(boss);
+            ShowBanner($"{boss}: {name} — don't stand in the pool!", 2.5f, Venom);
+        }
+
+        private static void TickPools(Stats player)
+        {
+            for (int i = Pools.Count - 1; i >= 0; i--)
             {
-                if (rallied >= 4) break;
-                var ally = npc != null ? npc.GetComponent<Character>() : null;
-                if (ally == null || ally == boss || !ally.Alive || !DungeonClear.Combatant(npc) || DungeonClear.Boss(npc, zone)
-                    || Vector3.Distance(ally.transform.position, boss.transform.position) > 35f) continue;
-                ally.MyStats.HealMe(ally.MyStats.CurrentMaxHP);
-                Empowered[ally] = Time.time + EmpowerSeconds;
-                if (target != null) npc.ForceAggroOn(target);
-                KeystoneVisuals.GroundPulse(ally.transform.position, RitualColor, 1.6f, KeystoneParticles.Motion.Wisps);
-                rallied++;
+                var pool = Pools[i];
+                if (Time.time >= pool.Ends) { Pools.RemoveAt(i); continue; }
+                if (Time.time >= pool.NextRing)
+                {
+                    pool.NextRing = Time.time + .5f;
+                    KeystoneVisuals.Ring(pool.Center + Vector3.up * .1f, pool.Radius, Venom);
+                    if (Time.time >= pool.Starts) KeystoneParticles.Emit(pool.Center, Venom, KeystoneParticles.Motion.Spores, 6, pool.Radius * .8f, .6f);
+                }
+                if (Time.time < pool.Starts || Time.time < pool.NextTick) continue;
+                pool.NextTick = Time.time + 1f;
+                var me = player.Myself;
+                if (me != null && me.Alive && Flat(me.transform.position - pool.Center) <= pool.Radius)
+                    HitMe(player, pool.Percent, pool.Boss, pool.Name, quiet: true);
             }
-            Empowered[boss] = Time.time + EmpowerSeconds;
-            if (rallied == 0) boss.MyStats.HealMe(boss.MyStats.CurrentMaxHP * 8 / 100);
-            KeystoneVisuals.GroundPulse(boss.transform.position, RitualColor, 4f, KeystoneParticles.Motion.Wisps);
         }
 
-        private static void EndRitual(string scene, bool broken)
+        private static float Flat(Vector3 offset)
         {
-            string name = ritual.Name;
-            ritual = null;
-            shownRitual = default;
-            Send(scene, "RITEND", name, broken ? "1" : "0");
-            RitualEnded(name, broken);
+            offset.y = 0f;
+            return offset.magnitude;
         }
 
-        private static void RitualEnded(string name, bool broken)
+        private static void HitMe(Stats player, int percent, string boss, string name, bool quiet = false)
         {
-            shownRitual = default;
+            var me = player.Myself;
+            if (me == null || !me.Alive || percent <= 0) return;
+            int damage = Mathf.Max(1, player.CurrentMaxHP * percent / 100);
+            var source = FindBoss(boss) ?? me;
+            Resolving = true;
+            try { me.MagicDamageMe(damage, false, GameData.DamageType.Magic, source, 0f, damage); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Boss mechanic: " + exception.Message); }
+            finally { Resolving = false; }
+            if (!quiet) UpdateSocialLog.LogAdd($"{boss}'s {name} hits you for {damage}.", "red");
+            BlowLanded?.Invoke(boss);
+        }
+
+        private static void StartChannel(Character boss, string name, Ability ability)
+        {
+            var stats = boss.MyStats;
+            bool ward = ability.Move == Move.Ward;
+            float seconds = ward ? 8f : 5f;
+            channel = new Channel
+            {
+                Boss = boss, BossName = name, Name = ability.Name, Move = ability.Move, Ends = Time.time + seconds, StartHp = stats.CurrentHP,
+                Threshold = Mathf.Max(1, Mathf.RoundToInt(stats.CurrentMaxHP * (ward ? .08f : .05f)))
+            };
+            ShowChannel(name, ability.Name, ability.Move, seconds);
+            Send("CH", name, ability.Name, ((int)ability.Move).ToString(CultureInfo.InvariantCulture), F(seconds));
+        }
+
+        private static void UpdateChannel(Stats player)
+        {
+            if (channel == null) return;
+            var boss = channel.Boss;
+            if (boss == null || !boss.Alive) { EndChannel(player, broken: true); return; }
+            int taken = channel.StartHp - boss.MyStats.CurrentHP;
+            if (taken >= channel.Threshold || boss.MyStats.Stunned || boss.MyStats.Feared) { EndChannel(player, broken: true); return; }
+            if (Time.time >= nextChannelRing)
+            {
+                nextChannelRing = Time.time + .5f;
+                KeystoneVisuals.Ring(boss.transform.position + Vector3.up * .1f, 2.5f, Arcane);
+            }
+            if (Time.time < channel.Ends) return;
+            Complete(boss, channel.Move);
+            EndChannel(player, broken: false);
+        }
+
+        private static void Complete(Character boss, Move move)
+        {
+            var stats = boss.MyStats;
+            switch (move)
+            {
+                case Move.Rally:
+                {
+                    var target = boss.MyNPC.CurrentAggroTarget;
+                    int rallied = 0;
+                    foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
+                    {
+                        if (rallied >= 4) break;
+                        var ally = npc != null ? npc.GetComponent<Character>() : null;
+                        if (ally == null || ally == boss || !ally.Alive || !DungeonClear.Combatant(npc) || DungeonClear.Boss(npc, zone)
+                            || Vector3.Distance(ally.transform.position, boss.transform.position) > 35f) continue;
+                        ally.MyStats.HealMe(ally.MyStats.CurrentMaxHP);
+                        Empowered[ally] = Time.time + EmpowerSeconds;
+                        if (target != null) npc.ForceAggroOn(target);
+                        KeystoneVisuals.GroundPulse(ally.transform.position, Arcane, 1.6f, KeystoneParticles.Motion.Wisps);
+                        rallied++;
+                    }
+                    Empowered[boss] = Time.time + EmpowerSeconds;
+                    if (rallied == 0) stats.HealMe(stats.CurrentMaxHP * 8 / 100);
+                    break;
+                }
+                case Move.Mend:
+                    stats.HealMe(stats.CurrentMaxHP * 15 / 100);
+                    break;
+                case Move.Ward:
+                    stats.HealMe(stats.CurrentMaxHP * 12 / 100);
+                    Empowered[boss] = Time.time + EmpowerSeconds;
+                    break;
+            }
+            KeystoneVisuals.GroundPulse(boss.transform.position, Arcane, 4f, KeystoneParticles.Motion.Wisps);
+        }
+
+        private static void EndChannel(Stats player, bool broken)
+        {
+            var ended = channel;
+            channel = null;
+            Send("CHEND", ended.BossName, ended.Name, ((int)ended.Move).ToString(CultureInfo.InvariantCulture), broken ? "1" : "0");
+            ChannelEnded(player, ended.BossName, ended.Name, ended.Move, broken);
+        }
+
+        private static void ChannelEnded(Stats player, string boss, string name, Move move, bool broken)
+        {
+            shownChannel = default;
             if (broken)
             {
-                ShowBanner($"The {Names.Ritual} is broken!", 2f);
-                RitualBroken?.Invoke(name);
+                ShowBanner($"{name} is broken!", 2f, Safe);
+                RitualBroken?.Invoke(boss);
+                return;
             }
-            else ShowBanner($"{name} completes the {Names.Ritual} — its allies rally and strike harder!", 3f);
+            string result = move switch
+            {
+                Move.Rally => "its allies rally and strike harder!",
+                Move.Mend => "it heals!",
+                Move.Drain => "your mana is drained!",
+                _ => "it heals and grows stronger!"
+            };
+            ShowBanner($"{boss} completes {name}: {result}", 3f, Danger);
+            var me = player?.Myself;
+            if (move == Move.Drain && me != null && me.Alive)
+            {
+                var bossCharacter = FindBoss(boss);
+                if (bossCharacter == null || Vector3.Distance(bossCharacter.transform.position, me.transform.position) < 30f)
+                {
+                    int lost = player.CurrentMana * 40 / 100;
+                    player.CurrentMana -= lost;
+                    if (lost > 0) UpdateSocialLog.LogAdd($"{boss}'s {name} drains {lost} of your mana.", "red");
+                }
+            }
         }
 
-        private static void ShowRitual(string boss, float seconds)
+        private static void ShowChannel(string boss, string name, Move move, float seconds)
         {
-            shownRitual = (boss, Time.time + seconds);
-            ShowBanner($"{boss} begins the {Names.Ritual} — hit it hard or stun it to break it!", seconds);
+            shownChannel = (name, Time.time + seconds);
+            string how = move == Move.Ward ? "hit through the ward or stun it" : "hit it hard or stun it";
+            ShowBanner($"{boss} begins {name} — {how} to break it!", seconds, Arcane);
         }
 
-        private static void Announce(string scene, string message)
+        private static void Announce(string message, Color color)
         {
-            ShowBanner(message, 3f);
-            Send(scene, "SAY", message);
+            ShowBanner(message, 3f, color);
+            Send("SAY", message);
         }
 
-        private static void ShowBanner(string message, float seconds)
+        private static void ShowBanner(string message, float seconds, Color color)
         {
             banner = message;
+            bannerColor = color;
             bannerUntil = Time.unscaledTime + seconds;
         }
 
         private static string F(float value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
-        private static void Send(string scene, params object[] parts)
+        // BOSS|kind|scene|...
+        private static void Send(string kind, params string[] parts)
         {
-            if (!CoopInvites.Running) return;
-            var message = new object[parts.Length + 2];
+            if (!CoopInvites.Running || zone == null) return;
+            var message = new object[parts.Length + 3];
             message[0] = "BOSS";
-            message[1] = parts[0];
-            message[2] = scene;
-            Array.Copy(parts, 1, message, 3, parts.Length - 1);
-            foreach (string name in DungeonClear.PlayersHere(scene)) CoopTrade.SendZone(name, message);
+            message[1] = kind;
+            message[2] = zone;
+            Array.Copy(parts, 0, message, 3, parts.Length);
+            foreach (string name in DungeonClear.PlayersHere(zone)) CoopTrade.SendZone(name, message);
         }
 
-        // BOSS|kind|scene|...
         internal static void Receive(string from, string[] parts)
         {
             if (parts.Length < 4 || parts[2] != SceneManager.GetActiveScene().name || CoopDifficulty.CheckZoneOwner()) return;
+            zone = parts[2];
             float N(int index) => index < parts.Length && float.TryParse(parts[index], NumberStyles.Float, CultureInfo.InvariantCulture, out float value) ? value : 0f;
+            int I(int index) => Mathf.RoundToInt(N(index));
+            string S(int index) => index < parts.Length ? parts[index] : "";
+            var player = GameData.PlayerStats;
             switch (parts[1])
             {
-                case "TELE" when parts.Length >= 10:
-                    AddTelegraph(parts[3], new Vector3(N(4), N(5), N(6)), N(7), N(8), Mathf.RoundToInt(N(9)));
+                case "HAZ" when parts.Length >= 16:
+                    AddTelegraph((Shape)I(5), S(3), S(4), new Vector3(N(6), N(7), N(8)), N(9), N(10), N(11), I(12), I(13),
+                        S(14).Length == 0 ? null : S(14), I(15));
                     break;
-                case "RIT":
-                    ShowRitual(parts[3], N(4));
+                case "SOAK" when parts.Length >= 13 && player != null:
+                    Telegraphs.RemoveAll(hazard => hazard.Shape == Shape.Soak && hazard.Id == I(3));
+                    ResolveSoak(player, new Telegraph
+                    {
+                        Shape = Shape.Soak, Center = new Vector3(N(5), N(6), N(7)), Radius = N(8), Percent = I(9), Others = I(10),
+                        Boss = S(11), Name = S(12)
+                    }, I(4));
                     break;
-                case "RITEND" when parts.Length >= 5:
-                    RitualEnded(parts[3], parts[4] == "1");
+                case "POOL" when parts.Length >= 10:
+                    StartPool(S(3), S(4), new Vector3(N(5), N(6), N(7)), N(8), I(9));
+                    break;
+                case "CH" when parts.Length >= 7:
+                    ShowChannel(S(3), S(4), (Move)I(5), N(6));
+                    break;
+                case "CHEND" when parts.Length >= 7:
+                    ChannelEnded(player, S(3), S(4), (Move)I(5), S(6) == "1");
                     break;
                 case "SAY":
-                    ShowBanner(parts[3], 3f);
+                    ShowBanner(S(3), 3f, Danger);
                     break;
             }
         }
@@ -383,32 +688,16 @@ namespace AscendantRealms
         internal static void Draw(GUIStyle style)
         {
             if (banner == null || Time.unscaledTime > bannerUntil) return;
-            float width = Mathf.Min(720f, Screen.width - 40f);
+            float width = Mathf.Min(760f, Screen.width - 40f);
             var area = new Rect((Screen.width - width) / 2f, Screen.height * .18f, width, 34f);
             string text = banner;
-            if (shownRitual.Boss != null && shownRitual.Ends > Time.time)
-                text += $"  ({shownRitual.Ends - Time.time:0.0}s)";
+            if (shownChannel.Name != null && shownChannel.Ends > Time.time) text += $"  ({shownChannel.Ends - Time.time:0.0}s)";
             var old = GUI.contentColor;
             GUI.contentColor = Color.black;
             GUI.Label(new Rect(area.x + 2, area.y + 2, area.width, area.height), text, style);
-            GUI.contentColor = (shownRitual.Boss != null || text.Contains(Names.Ritual)) ? new Color(.82f, .66f, 1f) : new Color(1f, .55f, .45f);
+            GUI.contentColor = Color.Lerp(bannerColor, Color.white, .3f);
             GUI.Label(area, text, style);
             GUI.contentColor = old;
-        }
-
-        // The journal text shown in the Dungeon Finder and on the contract board.
-        internal static string[] Journal(string scene, int tier)
-        {
-            var names = ThemeOf(scene);
-            return new[]
-            {
-            tier >= BlowTier ? $"{names.Blow} (active): a red circle marks the ground under the boss's target. Step out within 3 seconds or take 40% of your health."
-                : $"{names.Blow}: from Tier {BlowTier}.",
-            tier >= RitualTier ? $"{names.Ritual} (active): the boss channels for 5 seconds. Deal 5% of its health or stun it to break it; otherwise nearby enemies heal, join in and hit 35% harder."
-                : $"{names.Ritual}: from Tier {RitualTier}.",
-            tier >= FinalTier ? $"{names.Final} (active): below 40% health both come faster, and {names.Blow} marks two places."
-                : $"{names.Final}: at Tier {FinalTier}."
-            };
         }
     }
 }

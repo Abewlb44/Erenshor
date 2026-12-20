@@ -279,7 +279,7 @@ namespace AscendantRealms
             Kind.Relics => $"Relic Recovery in {ZoneName(contract.Scene)}",
             Kind.Patrol => $"Clear the Roads of {ZoneName(contract.Scene)}",
             Kind.Clear => $"Purge {ZoneName(contract.Scene)}",
-            Kind.Ritual => $"Break the {TierBossMechanics.ThemeOf(contract.Scene).Ritual}",
+            Kind.Ritual => "Break the Boss's Channel",
             _ => "Untouched"
         };
 
@@ -289,8 +289,8 @@ namespace AscendantRealms
             Kind.Relics => $"Defeat enemies near your level in {ZoneName(contract.Scene)} to recover {contract.Needed} relics.",
             Kind.Patrol => $"Defeat {contract.Needed} enemies near your level in {ZoneName(contract.Scene)}.",
             Kind.Clear => $"Complete a full clear of {ZoneName(contract.Scene)}.",
-            Kind.Ritual => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.RitualTier}+), break a boss's {TierBossMechanics.ThemeOf(contract.Scene).Ritual} {contract.Needed} times.",
-            _ => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.BlowTier}+), defeat a boss that used {TierBossMechanics.ThemeOf(contract.Scene).Blow} without being hit by it."
+            Kind.Ritual => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.RitualTier}+), break a boss's channel {contract.Needed} times (see the boss journal in the Dungeon Finder).",
+            _ => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.BlowTier}+), defeat a boss without being hit by any of its moves."
         };
 
         internal static string SlotName(Item.SlotType slot) => slot switch

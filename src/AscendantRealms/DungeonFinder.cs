@@ -126,7 +126,11 @@ public partial class AscendantRealmsPlugin
     private string finderSearch = "", finderMessage;
     private Vector2 finderScroll;
     private TravelZones.Area finderSelected;
-    private GUIStyle finderRowLabel;
+    private GUIStyle finderRowLabel, journalText;
+    private bool finderJournal;
+    private int finderJournalTier;
+    private Vector2 journalScroll;
+    private readonly System.Collections.Generic.Dictionary<string, string> journalLoot = new System.Collections.Generic.Dictionary<string, string>();
 
     private void DrawDungeonFinder()
     {
@@ -153,6 +157,9 @@ public partial class AscendantRealmsPlugin
 
         var areas = DungeonFinder.Find(finderRaids, finderSearch);
         if (!areas.Contains(finderSelected)) finderSelected = areas.FirstOrDefault();
+        bool journal = finderJournal && finderSelected != null && !finderRaids && TierBossMechanics.Tiered(finderSelected.Scene);
+        if (journal) DrawBossJournal(finderSelected);
+        else {
         const int rowHeight = 43;
         finderScroll = GUI.BeginScrollView(new Rect(40, 174, 661, 512), finderScroll,
             new Rect(0, 0, 640, areas.Length * rowHeight));
@@ -175,6 +182,7 @@ public partial class AscendantRealmsPlugin
                 Text(new Rect(8, 4, 510, 34), "No areas match your search.", detail, AtlasBoardSkin.Muted);
         }
         finally { GUI.EndScrollView(); }
+        }
 
         skin.Panel(new Rect(719, 126, 437, 560));
         if (finderSelected != null)
@@ -194,6 +202,16 @@ public partial class AscendantRealmsPlugin
             GUI.enabled = gui;
             Text(new Rect(741, 430, 392, 55), finderMessage ?? blocked ?? "Travel is available out of combat.",
                 detail, AtlasBoardSkin.Muted);
+            bool hasJournal = !finderRaids && TierBossMechanics.Tiered(finderSelected.Scene);
+            GUI.enabled = gui && hasJournal;
+            if (GUI.Button(new Rect(743, 495, 388, 34), journal ? "Back to the list" : "Boss journal", theme.Tab))
+            {
+                finderJournal = !journal;
+                finderJournalTier = Math.Max(1, difficulty);
+                journalScroll = Vector2.zero;
+            }
+            GUI.enabled = gui;
+            if (!hasJournal) Text(new Rect(741, 534, 392, 40), "No boss journal for this area yet.", detail, AtlasBoardSkin.Muted);
         }
         string returnName = dungeonFinder.ReturnName(player);
         if (returnName != null)
@@ -207,5 +225,53 @@ public partial class AscendantRealmsPlugin
             }
             GUI.enabled = gui;
         }
+    }
+}
+
+public partial class AscendantRealmsPlugin
+{
+    // Each boss of the selected dungeon: its moves at the chosen Heroic Tier and the gear it can drop there.
+    private void DrawBossJournal(TravelZones.Area area)
+    {
+        journalText ??= new GUIStyle(detail) { wordWrap = true, alignment = TextAnchor.UpperLeft };
+        Text(new Rect(40, 174, 300, 28), "Boss journal", detail, AtlasBoardSkin.Gold);
+        if (GUI.Button(new Rect(430, 174, 30, 26), "‹", theme.Tab)) finderJournalTier = Math.Max(1, finderJournalTier - 1);
+        Text(new Rect(466, 174, 196, 28), $"Heroic Tier {finderJournalTier}", detail, AtlasBoardSkin.Light);
+        if (GUI.Button(new Rect(668, 174, 30, 26), "›", theme.Tab)) finderJournalTier = Math.Min(10, finderJournalTier + 1);
+        const float width = 640;
+        var entries = TierBossMechanics.Bosses(area.Scene).Select(boss =>
+        {
+            var lines = TierBossMechanics.JournalFor(boss, finderJournalTier);
+            string key = area.Scene + "|" + boss + "|" + finderJournalTier;
+            if (!journalLoot.TryGetValue(key, out string loot))
+            {
+                var drops = DungeonLoot.BossDrops(area.Scene, boss, finderJournalTier).Select(item => item.ItemName).Take(8).ToArray();
+                journalLoot[key] = loot = drops.Length == 0 ? "Drops: its usual loot." : "Drops: " + string.Join(", ", drops) + ".";
+            }
+            return (Boss: boss, Lines: lines, Loot: loot);
+        }).ToArray();
+        float Height(string text) => journalText.CalcHeight(new GUIContent(text), width - 16);
+        float total = entries.Sum(entry => 34 + entry.Lines.Sum(line => Height(line) + 4) + Height(entry.Loot) + 18);
+        journalScroll = GUI.BeginScrollView(new Rect(40, 208, 661, 478), journalScroll, new Rect(0, 0, width, total));
+        try
+        {
+            float y = 0;
+            foreach (var entry in entries)
+            {
+                Text(new Rect(0, y, width, 30), entry.Boss, heading, AtlasBoardSkin.Gold);
+                y += 34;
+                foreach (var line in entry.Lines)
+                {
+                    float h = Height(line);
+                    Text(new Rect(8, y, width - 16, h), line, journalText,
+                        line.Contains("(") && line.Contains("active") ? AtlasBoardSkin.Light : AtlasBoardSkin.Muted);
+                    y += h + 4;
+                }
+                float lootHeight = Height(entry.Loot);
+                Text(new Rect(8, y, width - 16, lootHeight), entry.Loot, journalText, AtlasBoardSkin.Gold);
+                y += lootHeight + 18;
+            }
+        }
+        finally { GUI.EndScrollView(); }
     }
 }

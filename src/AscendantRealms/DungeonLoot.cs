@@ -542,6 +542,23 @@ namespace AscendantRealms
         internal static int ItemTier(Item item) => item?.Id != null
             && Decode(EquipmentEnchantments.OriginalId(item), out _, out _, out int tier, out _, out _) ? tier : 0;
 
+        // The gear a boss can drop at a Heroic Tier, for the boss journal.
+        internal static IEnumerable<Item> BossDrops(string scene, string boss, int tier)
+        {
+            var table = Array.Find(Tables, candidate => candidate.Scene == scene);
+            if (table == null || tier < 1 || tier > table.Tiers.Length) yield break;
+            int family = Array.FindIndex(table.Families, candidate => candidate.Boss && candidate.Name == boss);
+            if (family < 0) yield break;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (int entry in BossEntries(table, family, tier, 1).Distinct())
+            {
+                Item item;
+                try { item = Drop(table, family, tier, entry); }
+                catch (Exception) { continue; }
+                if (item != null && seen.Add(item.ItemName)) yield return item;
+            }
+        }
+
         internal static IEnumerable<Item> AuctionStock(int tier, System.Random random)
         {
             if (tier < 1 || tier > TierNames.Length) yield break;

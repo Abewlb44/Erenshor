@@ -210,6 +210,6 @@ namespace AscendantRealms
 
         private float CompanionOffense(Stats owner, Character pet) =>
             WorldrootGameplay.CombinedBonus(owner, AtlasStat.CompanionDamage, EquipmentEnchantments.Kind.Beastmaster)
-            + (GroveState(pet) != null ? 0 : NativeSummonAttack(pet.MyStats));
+            + (GroveState(pet) != null ? 0 : NativeSummonAttack(pet.MyStats)) + PetLevelDamage(owner);
     }
 }

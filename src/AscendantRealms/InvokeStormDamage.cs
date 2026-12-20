@@ -30,14 +30,17 @@ namespace AscendantRealms
             if (foes.Length == 0) return;
             int damage = InvokedStormDamage(player, spell);
             var color = KeystoneVisuals.ColorFor("Thunder");
+            int landed = 0;
             foreach (var foe in foes)
             {
                 var at = foe.transform.position;
                 KeystoneVisuals.Bolt(at + Vector3.up * 14f + Random.insideUnitSphere, at + Vector3.up * .6f, color, .14f);
                 KeystoneVisuals.GroundPulse(at, color, 1.4f, KeystoneParticles.Motion.Stars);
-                Hit(caster, foe, damage, canOpen: true, type: GameData.DamageType.Elemental,
-                    spellName: spell.SpellName, spellSource: spell);
+                if (Hit(caster, foe, damage, canOpen: true, type: GameData.DamageType.Elemental,
+                    spellName: spell.SpellName, spellSource: spell) > 0) landed++;
             }
+            // Each strike that lands trains Invoke Storm, like any other damaging spell's hits.
+            AddMasteryExperience(caster, MasteryKey(spell), landed);
             KeystoneSpellEffects.PlayNativeSound(spell.CompleteSound, foes[0].transform.position, .7f);
         }
 

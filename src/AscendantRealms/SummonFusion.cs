@@ -107,6 +107,7 @@ namespace AscendantRealms
                 ___CurrentVR = ___CurrentPR;
                 ApplyRankResists(__instance, ref ___CurrentMR, ref ___CurrentER, ref ___CurrentPR);
             }
+            ApplyPetLevelGrowth(__instance, ref ___CurrentAC);
             string key = game.CompanionMasteryKey(__instance.Myself);
             if (key == null || game.currentMastery == null) return;
             var (current, permanent) = game.currentMastery.SummonStatBonuses(key);

@@ -62,7 +62,9 @@ public partial class AscendantRealmsPlugin
             if (linked.Length > 0) sections.Add(new AtlasTextSection("Unlocks tier perks for", linked));
         }
         sections.Add(new AtlasTextSection("Reaver resources",
-            $"Souls {fusion?.ReaverSouls ?? 0}/{FusionGameplay.MaxSouls} · Corruption stacks up to {FusionGameplay.MaxCorruption} per enemy."));
+            $"Souls {fusion?.ReaverSouls ?? 0}/{FusionGameplay.MaxSouls}: each Soul held adds 2% Reaver damage; finishers spend them.",
+            $"Corruption stacks up to {FusionGameplay.MaxCorruption} per enemy; a corrupted enemy's death grants a Soul.",
+            "Weapon: " + FusionGameplay.ReaverStyleName() + "."));
 
         float actions = height - (castable ? 130 : 68);
         DrawTextSections(new Rect(19, 129, 317, actions - 129 - 14), ref nodeScroll, sections);

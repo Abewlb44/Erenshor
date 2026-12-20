@@ -201,103 +201,7 @@ namespace AscendantRealms
             Math.Max(0f, Math.Max(reaverCooldowns[(int)art], reaverGlobalUntil) - Time.time);
 
         private int ReaverMana(ReaverArt art, Stats player) => ReaverArts[(int)art].Mana <= 0 ? 0
-            : Mathf.Max(1, Mathf.RoundToInt(ReaverArts[(int)art].Mana * PaladinManaLevelShare(player?.Level ?? 1) * (1f - ReaverManaCut(art))));
-
-        // --- Spell tiers: five perks per role, unlocked at fusion ranks +2, +4, +6, +8 and +10 -----------------------
-
-        internal static string[] ReaverTierPerks(ReaverArt art) => ReaverArts[(int)art].Role switch
-        {
-            ReaverRole.Builder => new[]
-            {
-                "10% shorter recharge.",
-                "Applies 1 extra Corruption.",
-                "+10% damage to a target already carrying 3 or more Corruption.",
-                "Grants 1 extra Soul.",
-                "Your next Detonator or Reaper gains +25% instead of +15% from the Builder combo."
-            },
-            ReaverRole.Detonator => new[]
-            {
-                "10% lower mana cost.",
-                "+10% damage.",
-                "15% shorter recharge.",
-                "+15% damage.",
-                "Hitting 3 or more enemies with one cast grants 1 Soul."
-            },
-            ReaverRole.Reaper => new[]
-            {
-                "10% lower mana cost.",
-                "+12% damage to enemies at or below 35% health.",
-                "15% shorter recharge.",
-                "+15% damage.",
-                "A killing blow refunds half the recharge and grants 1 Soul."
-            },
-            _ => new[]
-            {
-                "10% shorter recharge.",
-                "Casting heals you for 4% of your max health.",
-                "Casting grants 1 Soul.",
-                "A further 15% shorter recharge (25% in total).",
-                "Casting raises your armor by 10% for 10s."
-            }
-        };
-
-        internal AtlasTextSection ReaverTierSection(ReaverArt art) =>
-            KeystoneMilestoneRows(ReaverTierPerks(art), ReaverRank(art), nodeOwned: true);
-
-        private float ReaverManaCut(ReaverArt art) =>
-            ReaverPayoff(art) && ReaverRank(art) >= 2 ? .10f : 0f;
-
-        internal float ReaverRecharge(ReaverArt art)
-        {
-            var info = ReaverArts[(int)art];
-            int rank = ReaverRank(art);
-            float cut = info.Role switch
-            {
-                ReaverRole.Builder => rank >= 2 ? .10f : 0f,
-                ReaverRole.Warden => rank >= 8 ? .25f : rank >= 2 ? .10f : 0f,
-                _ => rank >= 6 ? .15f : 0f
-            };
-            return info.Recharge * (1f - cut);
-        }
-
-        private int reaverCastHits;
-        private bool reaverCastKill;
-        private float reaverComboBonus = .15f;
-
-        // Perks that follow a whole cast rather than a single hit.
-        private void ApplyReaverCastTiers(Stats player, ReaverArt art)
-        {
-            var info = ReaverArts[(int)art];
-            int rank = ReaverRank(art);
-            switch (info.Role)
-            {
-                case ReaverRole.Detonator:
-                    if (rank >= 10 && reaverCastHits >= 3) GainSouls(1);
-                    break;
-                case ReaverRole.Reaper:
-                    if (rank >= 10 && reaverCastKill)
-                    {
-                        reaverCooldowns[(int)art] -= ReaverRecharge(art) / 2f;
-                        GainSouls(1);
-                    }
-                    break;
-                case ReaverRole.Warden:
-                    if (rank >= 4) player.HealMe(Mathf.Max(1, Pct(player.CurrentMaxHP, 4)));
-                    if (rank >= 6) GainSouls(1);
-                    if (rank >= 10) FortifyRank(player.Myself, 10, 10f, defenseKey: ReaverKey(art));
-                    break;
-            }
-        }
-
-        private static bool HasReaverTwoHander
-        {
-            get
-            {
-                var weapon = HeroicSlots.EffectiveItem(GameData.PlayerInv?.EquipmentSlots?.FirstOrDefault(slot =>
-                    slot != null && EquipmentSlotType(slot) == Item.SlotType.Primary));
-                return weapon != null && weapon.ThisWeaponType == Item.WeaponType.TwoHandMelee && weapon.WeaponDmg > 0;
-            }
-        }
+            : Mathf.Max(1, Mathf.RoundToInt(ReaverArts[(int)art].Mana * PaladinManaLevelShare(player?.Level ?? 1) * ReaverManaScale(art)));
 
         // Base power is the level-35 figure, scaled linearly down to level 1, like the Paladin keystones; fusion rank scales it.
         private int ReaverDamage(Stats player, ReaverArt art, float power)
@@ -312,24 +216,17 @@ namespace AscendantRealms
                 * (1f + school / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
         }
 
-        // Temporary multipliers from Reaper's Mark, Ascension, Blood Pact, the builder combo and rank perks.
+        // Temporary multipliers: Souls held, weapon style, Reaper's Mark, atrophy, Ascension, Blood Pact and the Builder combo.
         private float ReaverMultiplier(ReaverArt art, Character foe)
         {
-            float bonus = 0f;
-            if (foe != null && reaperMarks.TryGetValue(foe, out float marked) && marked > Time.time) bonus += .12f;
-            if (ascensionUntil > Time.time) bonus += .30f;
-            if (bloodPactUntil > Time.time) bonus += .20f;
-            int rank = ReaverRank(art);
-            var role = ReaverArts[(int)art].Role;
-            if (ReaverPayoff(art))
-            {
-                if (reaverCombo.Until > Time.time) bonus += reaverComboBonus;
-                if (rank >= 8) bonus += .15f;
-            }
-            if (role == ReaverRole.Builder && rank >= 6 && CorruptionOn(foe) >= 3) bonus += .10f;
-            if (role == ReaverRole.Detonator && rank >= 4) bonus += .10f;
-            if (role == ReaverRole.Reaper && rank >= 4 && foe != null && foe.MyStats != null
-                && foe.MyStats.CurrentHP <= foe.MyStats.CurrentMaxHP * .35f) bonus += .12f;
+            float bonus = HeldSoulBonus * reaverSouls + StyleDamage(art);
+            if (foe != null && reaperMarks.TryGetValue(foe, out float marked) && marked > Time.time)
+                bonus += T(ReaverArt.ReapersMark, 4) ? .18f : .12f;
+            if (ReaverArts[(int)art].Role == ReaverRole.Reaper && foe != null && T(ReaverArt.AtrophyBlade, 10)
+                && atrophied.TryGetValue(foe, out float atrophy) && atrophy > Time.time) bonus += .10f;
+            if (ascensionUntil > Time.time) bonus += T(ReaverArt.ReapersAscension, 8) ? .40f : .30f;
+            if (bloodPactUntil > Time.time) bonus += T(ReaverArt.BloodPact, 4) ? .25f : .20f;
+            if (ReaverPayoff(art) && reaverCombo.Until > Time.time) bonus += .15f;
             return 1f + bonus;
         }
 
@@ -343,10 +240,6 @@ namespace AscendantRealms
             corruption[target] = (now, Time.time + CorruptionDuration);
         }
 
-        // Builders apply one extra Corruption from fusion rank +4.
-        private void BuilderCorrupt(ReaverArt art, Character target, int stacks = 1) =>
-            Corrupt(target, stacks + (ReaverRank(art) >= 4 ? 1 : 0));
-
         private int ConsumeCorruption(Character target)
         {
             int stacks = CorruptionOn(target);
@@ -359,12 +252,14 @@ namespace AscendantRealms
             if (amount <= 0) return;
             reaverSouls = Math.Min(MaxSouls, reaverSouls + amount);
             nextSoulFade = Time.time + SoulFadeDelay;
+            KeystoneVisuals.ReaverSouls(GameData.PlayerStats?.Myself, gained: true, VoidViolet);
         }
 
         private int SpendSouls(int most)
         {
-            int spent = Math.Min(most, reaverSouls);
+            int spent = Math.Min(Math.Max(0, most), reaverSouls);
             reaverSouls -= spent;
+            if (spent > 0) KeystoneVisuals.ReaverSouls(GameData.PlayerStats?.Myself, gained: false, Crimson);
             return spent;
         }
 
@@ -392,25 +287,37 @@ namespace AscendantRealms
                     if (entry.Key == null) { soulBrands.Remove(entry.Key); continue; }
                     if (!entry.Key.Alive && entry.Value > Time.time && ReaverActive)
                     {
-                        GainSouls(3);
-                        ReportSpellResult(ReaverArtName(ReaverArt.SoulBrand), "claims 3 Souls.");
+                        int souls = T(ReaverArt.SoulBrand, 4) ? 4 : 3;
+                        GainSouls(souls);
+                        if (T(ReaverArt.SoulBrand, 6) && player != null) Heal(player, 10);
+                        if (T(ReaverArt.SoulBrand, 10)) ResetRecharge(ReaverArt.SoulBrand);
+                        ReportSpellResult(ReaverArtName(ReaverArt.SoulBrand), $"claims {souls} Souls.");
                     }
                     if (!entry.Key.Alive || entry.Value <= Time.time) soulBrands.Remove(entry.Key);
                 }
             }
             if (reaperMarks.Count > 0)
-                foreach (var expired in reaperMarks.Where(entry => entry.Key == null || !entry.Key.Alive || entry.Value <= Time.time)
-                    .Select(entry => entry.Key).ToArray()) reaperMarks.Remove(expired);
-            // Undying: once, a fall below 20% health is caught and healed.
+                foreach (var expired in reaperMarks.Where(entry => entry.Key == null || !entry.Key.Alive || entry.Value <= Time.time).ToArray())
+                {
+                    if (expired.Key != null && !expired.Key.Alive && expired.Value > Time.time && ReaverActive && T(ReaverArt.ReapersMark, 6))
+                        GainSouls(2);
+                    reaperMarks.Remove(expired.Key);
+                }
+            if (atrophied.Count > 0)
+                foreach (var expired in atrophied.Where(entry => entry.Key == null || !entry.Key.Alive || entry.Value <= Time.time)
+                    .Select(entry => entry.Key).ToArray()) atrophied.Remove(expired);
+            // Undying: once, a fall below 20% health (30% at +8) is caught and healed.
             if (undyingUntil > Time.time && player != null && player.Myself != null && player.Myself.Alive
-                && player.CurrentHP < player.CurrentMaxHP / 5)
+                && player.CurrentHP < player.CurrentMaxHP * (T(ReaverArt.Undying, 8) ? .30f : .20f))
             {
                 undyingUntil = 0f;
-                player.HealMe(Pct(player.CurrentMaxHP, 25));
+                int restore = T(ReaverArt.Undying, 4) ? 35 : 25;
+                player.HealMe(Pct(player.CurrentMaxHP, restore));
+                if (T(ReaverArt.Undying, 10)) GainSouls(3);
                 ReaverEffect(ReaverArt.Undying, player.transform.position, 1.2f, Crimson);
-                ReportSpellResult(ReaverArtName(ReaverArt.Undying), "refuses death and restores 25% health.");
+                ReportSpellResult(ReaverArtName(ReaverArt.Undying), $"refuses death and restores {restore}% health.");
             }
-            if (reaverSouls > 0 && Time.time >= nextSoulFade && ascensionUntil <= Time.time)
+            if (reaverSouls > 0 && Time.time >= nextSoulFade && ascensionUntil <= Time.time && soulHoldUntil <= Time.time)
             {
                 reaverSouls--;
                 nextSoulFade = Time.time + 2f;
@@ -422,10 +329,12 @@ namespace AscendantRealms
             corruption.Clear();
             reaperMarks.Clear();
             soulBrands.Clear();
+            atrophied.Clear();
             reaverSouls = 0;
             veilstep = default;
             reaverCombo = default;
             shroudUntil = ascensionUntil = bloodPactUntil = undyingUntil = 0f;
+            nullMantleUntil = soulHoldUntil = freeSoulSpendUntil = 0f;
             Array.Clear(reaverCooldowns, 0, reaverCooldowns.Length);
             reaverGlobalUntil = 0f;
         }
@@ -450,27 +359,24 @@ namespace AscendantRealms
             }
             else if (info.Range == 0f && !EnemiesNear(caster, caster.transform.position, ReaverRadius(art)).Any(Visible))
             { Status = "No enemies close enough."; return false; }
-            if (art == ReaverArt.ReapersAscension && reaverSouls < 5) { Status = "Requires at least 5 Souls."; return false; }
+            int ascend = T(ReaverArt.ReapersAscension, 2) ? 4 : 5;
+            if (art == ReaverArt.ReapersAscension && reaverSouls < ascend) { Status = $"Requires at least {ascend} Souls."; return false; }
             if (art == ReaverArt.BloodPact && player.CurrentHP <= player.CurrentMaxHP / 5) { Status = "Too wounded to make a Blood Pact."; return false; }
             int mana = ReaverMana(art, player);
             if (player.CurrentMana < mana) { Status = $"Requires {mana} mana."; return false; }
             player.CurrentMana -= mana;
             reaverCooldowns[(int)art] = Time.time + ReaverRecharge(art);
             reaverGlobalUntil = Time.time + ReaverGlobalCooldown;
-            var animator = caster.GetMyAnim();
-            animator?.ResetTrigger("CastAtkEnd");
-            animator?.SetTrigger("CastAtk");
-            Schedule(player, .35f, () => { if (caster) caster.GetMyAnim()?.SetTrigger("CastAtkEnd"); });
-            reaverCastHits = 0;
-            reaverCastKill = false;
-            ReleaseReaverArt(player, art, target);
-            ApplyReaverCastTiers(player, art);
-            // Builder → payoff combo: the next Detonator or Reaper within 6s is stronger; a different family adds a Soul.
-            if (info.Role == ReaverRole.Builder)
-            {
-                reaverCombo = (art, Time.time + ReaverComboWindow);
-                reaverComboBonus = ReaverRank(art) >= 10 ? .25f : .15f;
-            }
+            // Swing, throw or channel first; a thrown bolt resolves when it lands.
+            float travel = KeystoneVisuals.ReaverCast(art, caster, target, ReaverSource(art), FamilyTint(art));
+            if (travel > .05f && target != null)
+                Schedule(player, travel, () =>
+                {
+                    if (target && target.Alive && player && player.Myself && player.Myself.Alive) ReleaseReaverArt(player, art, target);
+                });
+            else ReleaseReaverArt(player, art, target);
+            // Builder → payoff combo: the next Detonator or Reaper within 6s deals 15% more; a different family adds a Soul.
+            if (info.Role == ReaverRole.Builder) reaverCombo = (art, Time.time + ReaverComboWindow);
             else if (ReaverPayoff(art) && reaverCombo.Until > Time.time)
             {
                 if (GrandAtlas.MotherOf(ReaverArts[(int)reaverCombo.Art].Branch) != GrandAtlas.MotherOf(info.Branch)) GainSouls(1);
@@ -479,19 +385,24 @@ namespace AscendantRealms
             return true;
         }
 
-        private int ReaverStrike(Stats player, ReaverArt art, Character foe, float power, bool periodic = false, GameData.DamageType? school = null)
+        private int ReaverStrike(Stats player, ReaverArt art, Character foe, float power, bool periodic = false,
+            GameData.DamageType? school = null, bool offhand = false)
         {
             if (foe == null || !foe.Alive || power <= 0f) return 0;
             var spell = ReaverSpell(art);
             int amount = Mathf.Max(1, Mathf.RoundToInt(ReaverDamage(player, art, power) * ReaverMultiplier(art, foe)));
             int dealt = Hit(player.Myself, foe, amount, canOpen: true, type: school ?? ReaverArts[(int)art].School,
                 spellName: spell.SpellName, periodic: periodic, spellSource: spell);
-            if (dealt > 0 && ascensionUntil > Time.time) player.HealMe(Mathf.Max(1, Pct(dealt, 10)));
-            if (dealt > 0 && !periodic)
-            {
-                reaverCastHits++;
-                if (!foe.Alive) reaverCastKill = true;
-            }
+            if (dealt > 0 && ascensionUntil > Time.time)
+                player.HealMe(Mathf.Max(1, Pct(dealt, T(ReaverArt.ReapersAscension, 4) ? 15 : 10)));
+            if (dealt > 0 && !foe.Alive) OnReaverKill(player, art, foe);
+            // Shadow, dual-wielding: the off-hand follows each direct strike.
+            if (dealt > 0 && !periodic && !offhand && FamilyOf(art) == ReaverFamily.Shadow && ReaverWeaponStyle() == ReaverStyle.DualWield)
+                Schedule(player, .2f, () =>
+                {
+                    if (foe && foe.Alive && player && player.Myself && player.Myself.Alive)
+                        ReaverStrike(player, art, foe, power * .25f, school: school, offhand: true);
+                });
             return dealt;
         }
 
@@ -513,445 +424,6 @@ namespace AscendantRealms
             foe.MyNPC.AggroOn(caster);
             var threat = foe.MyNPC.GetAggroSlot(caster);
             if (threat != null) threat.Hate += hate;
-        }
-
-        private void ReleaseReaverArt(Stats player, ReaverArt art, Character target)
-        {
-            var caster = player.Myself;
-            var info = ReaverArts[(int)art];
-            string name = ReaverArtName(art);
-            var self = caster.transform.position;
-            int builderSouls = ReaverRank(art) >= 8 ? 2 : 1;
-            switch (art)
-            {
-                // ---------------- Void Spellblade ----------------
-                case ReaverArt.VoidEdge:
-                    ReaverEffect(art, target.transform.position, 1f, VoidViolet);
-                    if (ReaverStrike(player, art, target, info.Power) > 0) { BuilderCorrupt(art, target); GainSouls(builderSouls); }
-                    break;
-                case ReaverArt.RiftCleave:
-                {
-                    var center = target.transform.position;
-                    ReaverEffect(art, center, 1.25f, VoidViolet);
-                    KeystoneVisuals.Wave(center, ReaverRadius(art), VoidViolet, .22f, .55f);
-                    var foes = new[] { target }.Concat(ReaverArea(caster, center, ReaverRadius(art), 5).Where(foe => foe != target)).Take(5).ToArray();
-                    int consumed = 0;
-                    foreach (var foe in foes)
-                    {
-                        int stacks = ConsumeCorruption(foe);
-                        consumed += stacks;
-                        ReaverStrike(player, art, foe, info.Power + info.PerStack * stacks);
-                    }
-                    GainSouls(Math.Min(3, consumed / 2));
-                    if (consumed > 0) ReportSpellResult(name, $"detonates {consumed} Corruption.");
-                    break;
-                }
-                case ReaverArt.HexingStrike:
-                    ReaverEffect(art, target.transform.position, 1f, VoidViolet);
-                    if (ReaverStrike(player, art, target, info.Power) > 0)
-                    {
-                        BuilderCorrupt(art, target);
-                        GainSouls(builderSouls);
-                        ReaverDot(player, art, target, info.PerStack, 4, 2f);
-                    }
-                    break;
-                case ReaverArt.Unmaking:
-                {
-                    int souls = SpendSouls(3);
-                    ReaverEffect(art, target.transform.position, 1.2f, VoidViolet);
-                    ReaverStrike(player, art, target, info.Power * (1f + .15f * CorruptionOn(target) + .10f * souls));
-                    if (souls > 0) ReportSpellResult(name, $"spends {souls} Souls.");
-                    break;
-                }
-                case ReaverArt.NullMantle:
-                    ReaverEffect(art, self, 1.1f, VoidViolet);
-                    Ward(caster, Pct(player.CurrentMaxHP, 18), 12f, spellName: name);
-                    FortifyRank(caster, 15, 12f, defenseKey: ReaverKey(art));
-                    GainSouls(1);
-                    break;
-                case ReaverArt.Backlash:
-                {
-                    bool warded = barriers.TryGetValue(caster, out var ward) && ward.Amount > 0 && ward.Expires > Time.time;
-                    ReaverEffect(art, self, 1.3f, VoidViolet);
-                    KeystoneVisuals.Wave(self, ReaverRadius(art), VoidViolet, .25f, .6f);
-                    foreach (var foe in ReaverArea(caster, self, ReaverRadius(art), 8))
-                        ReaverStrike(player, art, foe, (info.Power + info.PerStack * ConsumeCorruption(foe)) * (warded ? 1.3f : 1f));
-                    if (warded) ReportSpellResult(name, "lashes out through your ward.");
-                    break;
-                }
-                case ReaverArt.WeaveOfRuin:
-                    ReaverEffect(art, target.transform.position, 1f, VoidViolet);
-                    BuilderCorrupt(art, target);
-                    GainSouls(builderSouls);
-                    ReaverDot(player, art, target, info.Power, 6, 2f);
-                    Schedule(player, 12f, () => { if (target && target.Alive) Corrupt(target); });
-                    break;
-                case ReaverArt.Collapse:
-                {
-                    int stacks = ConsumeCorruption(target);
-                    ReaverEffect(art, target.transform.position, 1.2f, VoidViolet);
-                    ReaverStrike(player, art, target, info.Power + info.PerStack * stacks);
-                    // Each consumed stack leaps to a nearby enemy.
-                    foreach (var foe in ReaverArea(caster, target.transform.position, 6f, 6).Where(foe => foe != target).Take(stacks))
-                        Corrupt(foe);
-                    break;
-                }
-                case ReaverArt.VoidLance:
-                    KeystoneVisuals.Bolt(self + Vector3.up, target.transform.position + Vector3.up, VoidViolet, .14f);
-                    ReaverEffect(art, target.transform.position, 1f, VoidViolet);
-                    if (ReaverStrike(player, art, target, info.Power) > 0) { BuilderCorrupt(art, target); GainSouls(builderSouls); }
-                    break;
-                case ReaverArt.EventHorizon:
-                {
-                    var center = target.transform.position;
-                    ReaverEffect(art, center, 1.4f, VoidViolet);
-                    for (int pulse = 0; pulse < 3; pulse++)
-                    {
-                        bool first = pulse == 0;
-                        Schedule(player, pulse * 1f, () =>
-                        {
-                            KeystoneVisuals.Wave(center, ReaverRadius(art), VoidViolet, .2f, .5f);
-                            foreach (var foe in ReaverArea(caster, center, ReaverRadius(art), 8))
-                            {
-                                ReaverStrike(player, art, foe, info.Power + info.PerStack * CorruptionOn(foe));
-                                if (first) TryKeystoneRoot(caster, foe, 3f, EnemyDebuff.Root);
-                            }
-                        });
-                    }
-                    break;
-                }
-
-                // ---------------- Shadow Assassin ----------------
-                case ReaverArt.Veilstep:
-                {
-                    var from = self;
-                    if (TryVeilstepLanding(caster, target, out var landing)) Blink(caster, landing, target);
-                    KeystoneVisuals.Bolt(from + Vector3.up, caster.transform.position + Vector3.up, VoidViolet, .12f);
-                    ReaverEffect(art, from, .8f, VoidViolet);
-                    ReaverEffect(art, target.transform.position, .8f, VoidViolet);
-                    if (ReaverStrike(player, art, target, info.Power) > 0) { BuilderCorrupt(art, target); GainSouls(builderSouls); }
-                    veilstep = (target, Time.time + VeilstepWindow);
-                    break;
-                }
-                case ReaverArt.SeveringAmbush:
-                {
-                    int souls = SpendSouls(5);
-                    bool ambush = veilstep.Target == target && veilstep.Until > Time.time;
-                    float bonus = 1f + .12f * souls + .08f * CorruptionOn(target) + (ambush ? .40f : 0f) + TakeShroud();
-                    ReaverEffect(art, target.transform.position, 1.15f, Crimson);
-                    ReaverStrike(player, art, target, info.Power * bonus);
-                    if (ambush) veilstep = default;
-                    if (souls > 0 || ambush)
-                        ReportSpellResult(name, (souls > 0 ? $"spends {souls} Souls" : "strikes") + (ambush ? " from the shadows." : "."));
-                    break;
-                }
-                case ReaverArt.ReapersMark:
-                    ReaverEffect(art, target.transform.position, 1f, Crimson);
-                    ReaverStrike(player, art, target, info.Power);
-                    reaperMarks[target] = Time.time + 12f;
-                    BuilderCorrupt(art, target, 2);
-                    GainSouls(builderSouls);
-                    ReportSpellResult(name, $"marks {target.MyStats?.MyName}: your Reaver spells deal 12% more to it.");
-                    break;
-                case ReaverArt.FinalCut:
-                {
-                    int souls = SpendSouls(MaxSouls);
-                    bool marked = reaperMarks.Remove(target);
-                    ReaverEffect(art, target.transform.position, 1.3f, Crimson);
-                    ReaverStrike(player, art, target, info.Power * (1f + .08f * souls + (marked ? .30f : 0f) + TakeShroud()));
-                    ReportSpellResult(name, $"spends {souls} Souls" + (marked ? " and claims the mark." : "."));
-                    break;
-                }
-                case ReaverArt.TwinFangs:
-                    ReaverEffect(art, target.transform.position, .9f, VoidViolet);
-                    if (ReaverStrike(player, art, target, info.Power) > 0) BuilderCorrupt(art, target);
-                    Schedule(player, .25f, () =>
-                    {
-                        if (target && target.Alive && ReaverStrike(player, art, target, info.Power) > 0) Corrupt(target);
-                    });
-                    GainSouls(builderSouls);
-                    break;
-                case ReaverArt.Shroud:
-                    ReaverEffect(art, self, 1.1f, VoidViolet);
-                    Ward(caster, Pct(player.CurrentMaxHP, 15), 8f, spellName: name);
-                    foreach (var foe in EnemiesNear(caster, self, 15f))
-                    {
-                        var threat = foe.MyNPC?.GetAggroSlot(caster);
-                        if (threat != null) threat.Hate /= 2;
-                    }
-                    shroudUntil = Time.time + 8f;
-                    GainSouls(1);
-                    ReportSpellResult(name, "veils you: enemies lose half their hatred and your next Reaper strike deals 25% more.");
-                    break;
-                case ReaverArt.AtrophyBlade:
-                    ReaverEffect(art, target.transform.position, 1f, Venom);
-                    if (ReaverStrike(player, art, target, info.Power) > 0)
-                    {
-                        BuilderCorrupt(art, target);
-                        GainSouls(builderSouls);
-                        ArmorCrack(target, 10, 8f);
-                        ReaverDot(player, art, target, info.PerStack, 5, 2f);
-                    }
-                    break;
-                case ReaverArt.Wither:
-                {
-                    int stacks = ConsumeCorruption(target);
-                    ReaverEffect(art, target.transform.position, 1.2f, Venom);
-                    ReaverStrike(player, art, target, info.Power + info.PerStack * stacks);
-                    if (stacks > 0) ReaverDot(player, art, target, 120f * stacks, 4, 2f);
-                    break;
-                }
-                case ReaverArt.ShadowEcho:
-                    ReaverEffect(art, target.transform.position, 1f, VoidViolet);
-                    if (ReaverStrike(player, art, target, info.Power) > 0) { BuilderCorrupt(art, target); GainSouls(builderSouls); }
-                    Schedule(player, 1f, () =>
-                    {
-                        if (!target || !target.Alive) return;
-                        ReaverEffect(art, target.transform.position, .8f, VoidViolet);
-                        ReaverStrike(player, art, target, info.Power * .6f);
-                    });
-                    break;
-                case ReaverArt.SoulRend:
-                {
-                    int souls = SpendSouls(5);
-                    ReaverEffect(art, target.transform.position, 1.2f, Crimson);
-                    ReaverStrike(player, art, target, info.Power * (1f + .12f * souls + TakeShroud()));
-                    if (souls > 0)
-                    {
-                        player.HealMe(Pct(player.CurrentMaxHP, 3 * souls));
-                        ReportSpellResult(name, $"spends {souls} Souls and restores {3 * souls}% health.");
-                    }
-                    break;
-                }
-
-                // ---------------- Bloodletter ----------------
-                case ReaverArt.Gorge:
-                {
-                    bool twoHanded = HasReaverTwoHander;
-                    ReaverEffect(art, target.transform.position, 1.1f, Crimson);
-                    int dealt = ReaverStrike(player, art, target, info.Power * (twoHanded ? 1.25f : 1f));
-                    if (dealt > 0)
-                    {
-                        BuilderCorrupt(art, target);
-                        GainSouls(builderSouls + (twoHanded ? 1 : 0));
-                        player.HealMe(Mathf.Max(1, Pct(dealt, 20)));
-                    }
-                    break;
-                }
-                case ReaverArt.CrimsonTide:
-                {
-                    int souls = SpendSouls(MaxSouls);
-                    ReaverEffect(art, self, 1.4f, Crimson);
-                    KeystoneVisuals.Wave(self, ReaverRadius(art), Crimson, .28f, .7f);
-                    var foes = ReaverArea(caster, self, ReaverRadius(art), 8);
-                    foreach (var foe in foes) ReaverStrike(player, art, foe, info.Power + info.PerStack * souls);
-                    int heal = Pct(player.CurrentMaxHP, 3 * souls + 2 * foes.Length);
-                    if (heal > 0) player.HealMe(heal);
-                    ReportSpellResult(name, $"spends {souls} Souls.");
-                    break;
-                }
-                case ReaverArt.ReavingArc:
-                {
-                    bool twoHanded = HasReaverTwoHander;
-                    ReaverEffect(art, self, 1.2f, Crimson);
-                    KeystoneVisuals.Wave(self, ReaverRadius(art), Crimson, .2f, .4f);
-                    var foes = ReaverArea(caster, self, ReaverRadius(art), 5);
-                    foreach (var foe in foes) if (ReaverStrike(player, art, foe, info.Power) > 0) BuilderCorrupt(art, foe);
-                    GainSouls(builderSouls + (twoHanded ? 1 : 0));
-                    break;
-                }
-                case ReaverArt.GraveQuake:
-                    ReaverEffect(art, self, 1.4f, Crimson);
-                    KeystoneVisuals.Wave(self, ReaverRadius(art), Crimson, .3f, .7f);
-                    foreach (var foe in ReaverArea(caster, self, ReaverRadius(art), 8))
-                    {
-                        int stacks = ConsumeCorruption(foe);
-                        ReaverStrike(player, art, foe, info.Power + info.PerStack * stacks);
-                        if (stacks >= 3 && foe.Alive) Stun(caster, foe, 2f);
-                    }
-                    break;
-                case ReaverArt.SoulBrand:
-                    ReaverEffect(art, target.transform.position, 1f, Crimson);
-                    if (ReaverStrike(player, art, target, info.Power) > 0)
-                    {
-                        BuilderCorrupt(art, target);
-                        soulBrands[target] = Time.time + 10f;
-                        ReportSpellResult(name, "brands the target: if it dies within 10s you gain 3 Souls.");
-                    }
-                    break;
-                case ReaverArt.ReapersAscension:
-                {
-                    int souls = SpendSouls(MaxSouls);
-                    float seconds = 4f + .8f * souls;
-                    ascensionUntil = Time.time + seconds;
-                    ReaverEffect(art, self, 1.6f, Crimson);
-                    KeystoneVisuals.Wave(self, 4f, Crimson, .35f, .9f);
-                    ReportSpellResult(name, $"spends {souls} Souls: +30% Reaver damage and 10% lifesteal for {seconds:0.#}s.");
-                    break;
-                }
-                case ReaverArt.Gravebreaker:
-                {
-                    bool twoHanded = HasReaverTwoHander;
-                    ReaverEffect(art, target.transform.position, 1.2f, Crimson);
-                    if (ReaverStrike(player, art, target, info.Power) > 0)
-                    {
-                        ArmorCrack(target, 15, 10f);
-                        BuilderCorrupt(art, target);
-                        GainSouls(builderSouls + (twoHanded ? 1 : 0));
-                    }
-                    break;
-                }
-                case ReaverArt.MarrowCrush:
-                {
-                    int souls = SpendSouls(5);
-                    ReaverEffect(art, target.transform.position, 1.3f, Crimson);
-                    ReaverStrike(player, art, target, info.Power * (1f + .12f * souls));
-                    if (souls >= 3 && target.Alive) Stun(caster, target, 2f);
-                    if (souls > 0) ReportSpellResult(name, $"spends {souls} Souls.");
-                    break;
-                }
-                case ReaverArt.Devour:
-                {
-                    ReaverEffect(art, target.transform.position, 1f, Crimson);
-                    int dealt = ReaverStrike(player, art, target, info.Power);
-                    if (dealt > 0)
-                    {
-                        player.HealMe(Mathf.Max(1, Pct(dealt, 30)));
-                        BuilderCorrupt(art, target);
-                        GainSouls(builderSouls);
-                    }
-                    break;
-                }
-                case ReaverArt.BloodPact:
-                {
-                    int cost = Pct(player.CurrentHP, 10);
-                    player.CurrentHP = Math.Max(1, player.CurrentHP - cost);
-                    GainSouls(3);
-                    bloodPactUntil = Time.time + 10f;
-                    ReaverEffect(art, self, 1.1f, Crimson);
-                    ReportSpellResult(name, $"costs {cost} health: 3 Souls and +20% Reaver damage for 10s.");
-                    break;
-                }
-
-                // ---------------- Dread Warden ----------------
-                case ReaverArt.CallOfSuffering:
-                {
-                    ReaverEffect(art, self, 1.3f, VoidViolet);
-                    KeystoneVisuals.Wave(self, ReaverRadius(art), VoidViolet, .25f, .8f);
-                    var foes = ReaverArea(caster, self, ReaverRadius(art), 10);
-                    foreach (var foe in foes)
-                    {
-                        ReaverStrike(player, art, foe, info.Power);
-                        ReaverTaunt(caster, foe, Mathf.Max(400, ReaverDamage(player, art, info.Power) * 4));
-                        Corrupt(foe);
-                    }
-                    GainSouls(Math.Min(3, foes.Length));
-                    FortifyRank(caster, 25, 10f, defenseKey: ReaverKey(art));
-                    ReportSpellResult(name, $"draws {foes.Length} {(foes.Length == 1 ? "enemy" : "enemies")} to you.");
-                    break;
-                }
-                case ReaverArt.SharedDoom:
-                {
-                    int stacks = ConsumeCorruption(target);
-                    ReaverEffect(art, target.transform.position, 1.15f, VoidViolet);
-                    KeystoneVisuals.Bolt(self + Vector3.up, target.transform.position + Vector3.up, VoidViolet, .1f);
-                    int dealt = ReaverStrike(player, art, target, info.Power + info.PerStack * stacks);
-                    if (dealt > 0)
-                    {
-                        GainSouls(1);
-                        Ward(caster, Mathf.Max(1, Pct(dealt, 60)), 10f, spellName: name);
-                    }
-                    break;
-                }
-                case ReaverArt.DreadHowl:
-                {
-                    ReaverEffect(art, self, 1.3f, VoidViolet);
-                    KeystoneVisuals.Wave(self, ReaverRadius(art), VoidViolet, .3f, .8f);
-                    var foes = ReaverArea(caster, self, ReaverRadius(art), 10);
-                    foreach (var foe in foes)
-                    {
-                        ReaverStrike(player, art, foe, info.Power);
-                        ReaverTaunt(caster, foe, Mathf.Max(300, ReaverDamage(player, art, info.Power) * 3));
-                        TryKeystoneRoot(caster, foe, 3f, EnemyDebuff.Root);
-                        Corrupt(foe);
-                    }
-                    GainSouls(Math.Min(2, foes.Length));
-                    break;
-                }
-                case ReaverArt.InstillTerror:
-                {
-                    int stacks = ConsumeCorruption(target);
-                    ReaverEffect(art, target.transform.position, 1.2f, VoidViolet);
-                    ReaverStrike(player, art, target, info.Power + info.PerStack * stacks);
-                    float stun = Math.Min(3f, stacks / 2);
-                    if (stun > 0f && target.Alive) Stun(caster, target, stun);
-                    break;
-                }
-                case ReaverArt.SoulBarrier:
-                    ReaverEffect(art, self, 1.1f, VoidViolet);
-                    Ward(caster, Pct(player.CurrentMaxHP, 10 + 4 * reaverSouls), 12f, spellName: name);
-                    GainSouls(1);
-                    break;
-                case ReaverArt.Undying:
-                {
-                    int souls = SpendSouls(MaxSouls);
-                    ReaverEffect(art, self, 1.3f, Crimson);
-                    if (souls > 0)
-                    {
-                        player.HealMe(Pct(player.CurrentMaxHP, 6 * souls));
-                        Ward(caster, Pct(player.CurrentMaxHP, 4 * souls), 10f, spellName: name);
-                    }
-                    undyingUntil = Time.time + 20f;
-                    ReportSpellResult(name, $"spends {souls} Souls. For 20s, falling below 20% health restores 25% once.");
-                    break;
-                }
-                case ReaverArt.MutualTorment:
-                    ReaverEffect(art, target.transform.position, 1f, VoidViolet);
-                    ReaverTaunt(caster, target, 300);
-                    BuilderCorrupt(art, target);
-                    GainSouls(builderSouls);
-                    for (int i = 1; i <= 6; i++)
-                        Schedule(player, 2f * i, () =>
-                        {
-                            if (!target || !target.Alive || !caster || !caster.Alive) return;
-                            int tick = ReaverStrike(player, art, target, info.Power, periodic: true);
-                            if (tick > 0) player.HealMe(Mathf.Max(1, Pct(tick, 20)));
-                        });
-                    break;
-                case ReaverArt.Atonia:
-                    ReaverEffect(art, self, 1.3f, VoidViolet);
-                    KeystoneVisuals.Wave(self, ReaverRadius(art), VoidViolet, .25f, .6f);
-                    foreach (var foe in ReaverArea(caster, self, ReaverRadius(art), 8))
-                    {
-                        ReaverStrike(player, art, foe, info.Power + info.PerStack * ConsumeCorruption(foe));
-                        ArmorCrack(foe, 20, 10f);
-                    }
-                    break;
-                case ReaverArt.DarkRitual:
-                {
-                    int cost = Pct(player.CurrentMaxHP, 8);
-                    player.CurrentHP = Math.Max(1, player.CurrentHP - cost);
-                    int restored = RestoreMana(player, Pct(player.GetCurrentMaxMana(), 15), name);
-                    GainSouls(2);
-                    ReaverEffect(art, self, 1f, Crimson);
-                    ReportSpellResult(name, $"trades {cost} health for {restored} mana and 2 Souls.");
-                    break;
-                }
-                case ReaverArt.EmitVitae:
-                {
-                    int souls = SpendSouls(MaxSouls);
-                    ReaverEffect(art, self, 1.4f, Crimson);
-                    int healed = 0;
-                    foreach (var ally in Allies(caster).Where(ally => ally != null && ally.Alive && ally.MyStats != null
-                        && Near(caster, ally, ReaverRadius(art))).Distinct())
-                    {
-                        ally.MyStats.HealMe(Pct(ally.MyStats.CurrentMaxHP, 6 + 2 * souls));
-                        healed++;
-                    }
-                    ReportSpellResult(name, $"spends {souls} Souls and mends {healed} {(healed == 1 ? "ally" : "allies")} for {6 + 2 * souls}% health.");
-                    break;
-                }
-            }
         }
 
         private float TakeShroud()
@@ -989,6 +461,7 @@ namespace AscendantRealms
         // Vanilla Reaver spell effect, recoloured toward violet, crimson or venom green.
         private static void ReaverEffect(ReaverArt art, Vector3 position, float scale, Color tint)
         {
+            tint = FamilyTint(art);
             try
             {
                 var source = ReaverSource(art);
@@ -1025,7 +498,7 @@ namespace AscendantRealms
             float r = ReaverRadius(art);
             string text = art switch
             {
-                ReaverArt.VoidEdge => $"Cut the target with a void-charged blade for {damage} {s} damage.\nApplies 1 Corruption and grants 1 Soul.",
+                ReaverArt.VoidEdge => $"Cut the target with a void-charged blade for {damage} {s} damage.\nApplies 1 Corruption and grants 1 Soul; a target already at 3 or more Corruption gives up 1 more Soul.",
                 ReaverArt.RiftCleave => $"Tear open a rift on the target. It and up to 4 enemies within {r:0}m take {damage} {s} damage, plus {per} per Corruption stack, which it consumes.\nGrants 1 Soul for every 2 Corruption consumed (up to 3).",
                 ReaverArt.Veilstep => $"Step through the shadows behind the target and strike for {damage} {s} damage.\nApplies 1 Corruption and grants 1 Soul. For {VeilstepWindow:0}s, Severing Ambush on that target deals 40% more.",
                 ReaverArt.SeveringAmbush => $"A killing cut for {damage} {s} damage.\nSpends up to 5 Souls: +12% damage each. +8% per Corruption on the target. +40% right after Veilstep.",
@@ -1039,10 +512,10 @@ namespace AscendantRealms
                 ReaverArt.Backlash => $"Lash out at up to 8 enemies within {r:0}m: {damage} {s} damage, plus {per} per Corruption, which it consumes.\n+30% damage while you have a ward.",
                 ReaverArt.WeaveOfRuin => $"Weave ruin into the target: {damage} {s} damage every 2s for 12s.\nApplies 1 Corruption now and 1 more when it ends. Grants 1 Soul.",
                 ReaverArt.Collapse => $"Collapse the target's Corruption: {damage} {s} damage, plus {per} per stack consumed.\nEach consumed stack leaps as 1 Corruption to a nearby enemy.",
-                ReaverArt.VoidLance => $"Hurl a lance of void for {damage} {s} damage.\nApplies 1 Corruption and grants 1 Soul.",
+                ReaverArt.VoidLance => $"Hurl a lance of void for {damage} {s} damage.\nApplies 1 Corruption and grants 1 Soul. Harvest: against a target at 5 Corruption, it takes 2 stacks as 2 Souls instead.",
                 ReaverArt.EventHorizon => $"Open a horizon on the target: 3 pulses over 2s, each hitting up to 8 enemies within {r:0}m for {damage} {s} damage, plus {per} per Corruption (not consumed).\nThe first pulse roots them for 3s.",
                 ReaverArt.ReapersMark => $"Mark the target for {damage} {s} damage: for 12s your Reaver spells deal 12% more to it.\nApplies 2 Corruption and grants 1 Soul.",
-                ReaverArt.FinalCut => $"The final cut: {damage} {s} damage.\nSpends every Soul: +8% damage each. +30% against a marked target, consuming the mark.",
+                ReaverArt.FinalCut => $"The final cut: {damage} {s} damage, +40% against a target at or below 35% health.\nSpends every Soul: +8% damage each. +30% against a marked target, consuming the mark.",
                 ReaverArt.TwinFangs => $"Two quick cuts, each for {damage} {s} damage and 1 Corruption.\nGrants 1 Soul.",
                 ReaverArt.Shroud => "Vanish into shadow: a ward of 15% of your max health for 8s, enemies near you lose half their hatred, and your next Reaper strike deals 25% more.\nGrants 1 Soul.",
                 ReaverArt.AtrophyBlade => $"A withering cut for {damage} {s} damage, then {tickPer} {s} damage every 2s for 10s. Cracks armor by 10% for 8s.\nApplies 1 Corruption and grants 1 Soul.",
@@ -1052,7 +525,7 @@ namespace AscendantRealms
                 ReaverArt.ReavingArc => $"A wide reaving arc: up to 5 enemies within {r:0}m take {damage} {s} damage and 1 Corruption.\nGrants 1 Soul, 2 with a two-handed weapon.",
                 ReaverArt.GraveQuake => $"Break the ground: up to 8 enemies within {r:0}m take {damage} {s} damage, plus {per} per Corruption consumed.\nEnemies that lose 3 or more stacks are stunned for 2s.",
                 ReaverArt.SoulBrand => $"Brand the target for {damage} {s} damage and 1 Corruption.\nIf it dies within 10s, you gain 3 Souls.",
-                ReaverArt.ReapersAscension => "Spend every Soul (at least 5) to ascend: +30% Reaver damage and 10% lifesteal on Reaver hits for 4s plus 0.8s per Soul. Souls do not fade while ascended.",
+                ReaverArt.ReapersAscension => "Spend every Soul (at least 5, or 4 at +2) to ascend: +30% Reaver damage and 10% lifesteal on Reaver hits for 4s plus 0.8s per Soul. Souls do not fade while ascended.",
                 ReaverArt.Gravebreaker => $"A grave-breaking blow for {damage} {s} damage that cracks armor by 15% for 10s.\nApplies 1 Corruption and grants 1 Soul, 2 with a two-handed weapon.",
                 ReaverArt.MarrowCrush => $"Crush to the marrow for {damage} {s} damage.\nSpends up to 5 Souls: +12% damage each. Spending 3 or more stuns for 2s.",
                 ReaverArt.Devour => $"Devour the target's life: {damage} {s} damage, healing you for 30% of it.\nApplies 1 Corruption and grants 1 Soul.",
@@ -1069,9 +542,10 @@ namespace AscendantRealms
             };
             int rank = ReaverRank(art);
             int tiers = Math.Min(5, rank / 2);
-            string perks = (ReaverPayoff(art) ? "After a Builder: +15% (other family: +1 Soul)\n" : "")
-                + $"Spell tier {tiers}/5" + (tiers < 5 ? $" · next tier perk at rank +{2 * tiers + 2}" : " · all tier perks active");
-            return $"{info.Role} · {ReaverConstellations.FamilyName(info.Branch)}\n{text}" + (perks != null ? "\n" + perks : "");
+            string style = (StyleMatches(art) ? "Weapon style (active): " : "Weapon style: ") + ReaverStyleText(art);
+            string combo = ReaverPayoff(art) ? "\nAfter a Builder: +15% (another family's Builder: +1 Soul)." : "";
+            string tier = $"Spell tier {tiers}/5" + (tiers < 5 ? $" · next tier perk at rank +{2 * tiers + 2}" : " · all tier perks active");
+            return $"{info.Role} · {ReaverConstellations.FamilyName(info.Branch)}\n{text}{combo}\n{style}\n{tier}";
         }
 
         // --- Scrolls and fusion ranks -----------------------------------------------------------------------------------

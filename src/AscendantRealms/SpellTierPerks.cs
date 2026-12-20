@@ -787,7 +787,7 @@ namespace AscendantRealms
             if (IsWeatherTierSpell(spell)) return new[]
             {
                 requirement,
-                new AtlasTextSection("Weather spell", $"Outdoor, open areas only. The linked node reduces base mana cost by {5 + Mathf.Min(rank, 5)}%."),
+                new AtlasTextSection("Weather spell", $"Works indoors and outdoors. Zone rain changes where supported. The linked node reduces base mana cost by {5 + Mathf.Min(rank, 5)}%."),
                 WeatherTierText(spell, GameData.PlayerStats, rank, nodeOwned)
             };
             if (IsTangle(spell)) return new[] { requirement, TangleMilestones(rank, nodeOwned) };

@@ -34,10 +34,10 @@ namespace AscendantRealms
             internal readonly SpellNature Nature;
             internal readonly int Step;
 
-            internal Route(int branch, int step, SpellNature nature)
+            internal Route(int branch, int step, SpellNature nature, int? node = null)
             {
                 Branch = branch;
-                Node = SecondaryNodes[step];
+                Node = node ?? SecondaryNodes[step];
                 Nature = nature;
                 Step = step;
             }
@@ -46,6 +46,16 @@ namespace AscendantRealms
         internal static Route For(Spell spell)
         {
             if (Routes.TryGetValue(spell, out var route)) return route;
+            if (spell.Id == "5279617" || spell.Id == "1776360")
+            {
+                bool invoke = spell.Id == "5279617";
+                route = new Route(invoke ? 1 : 12, 1, SpellNature.Utility, invoke ? 14 : 17);
+                spell.SpellDesc = invoke
+                    ? "Invoke a storm. Works indoors and outdoors. Rain appears in zones that support weather."
+                    : "Dispel the storm. Works indoors and outdoors.";
+                Routes[spell] = route;
+                return route;
+            }
             var applied = spell.StatusEffectToApply;
             bool healing = spell.Type == Spell.SpellType.Heal || spell.Line == Spell.SpellLine.Healing
                 || spell.TargetHealing > 0 || spell.CasterHealing > 0 || applied != null && applied.TargetHealing > 0;

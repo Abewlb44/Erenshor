@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
@@ -21,14 +20,14 @@ namespace AscendantRealms
             var frame = game?.resolver;
             if (frame == null || !frame.IsPlayerCast || !frame.UsesMana || frame.ItemProc || frame.IsResonance
                 || !IsWeatherTierSpell(frame.Spell) || frame.Caster != GameData.PlayerStats?.Myself
-                || GameData.Atmos == null || !DungeonClear.IsOutdoor(SceneManager.GetActiveScene().name)
+                || GameData.Zoning
                 || !HasSpellTierNode(frame.Spell)) return;
 
             var player = frame.Caster.MyStats;
             int rank = game.Rank(SpellKey(frame.Spell));
             if (rank < 2) return;
             var target = GameData.PlayerControl?.CurrentTarget;
-            if (!Near(target, frame.Caster, 22f) || !Visible(target) || !Engaged(target, frame.Caster)) target = null;
+            if (!Near(target, frame.Caster, 22f) || !Visible(target) || !CanOpenAgainst(target, frame.Caster)) target = null;
             if (frame.Spell.Id == InvokeStormId)
                 game.InvokeStormTier(player, frame.Spell, target, rank);
             else
@@ -37,11 +36,11 @@ namespace AscendantRealms
 
         private void InvokeStormTier(Stats player, Spell spell, Character target, int rank)
         {
-            if (target == null) return;
             var caster = player.Myself;
-            Vector3 site = target.transform.position;
+            Vector3 site = target != null ? target.transform.position : caster.transform.position;
             int damage = StormPerkDamage(player, spell, rank);
-            StormPerkImpact(caster, target, spell, damage, "first strike");
+            KeystoneVisuals.GroundPulse(site, KeystoneVisuals.ColorFor("Thunder"), StormRadius, KeystoneParticles.Motion.Stars);
+            if (target != null) StormPerkImpact(caster, target, spell, damage, "first strike", canOpen: true);
             if (rank < 4) return;
 
             ScheduleTier(player, spell, 3f, () =>
@@ -120,7 +119,7 @@ namespace AscendantRealms
                 StormPerkDamage(player, spell, Mathf.Max(rank, milestone)).ToString();
             string[] milestones = spell.Id == InvokeStormId ? new[]
             {
-                $"Strike an engaged target for {DamageAt(2)} base elemental damage and mark its location.",
+                $"Strike a selected enemy for {DamageAt(2)} base elemental damage and mark its location.",
                 "After 3s, strike at the marked location even if the original target moved away.",
                 "Up to three additional engaged enemies share half the final strike's damage.",
                 $"Restore {spell.ManaCost / 10} mana if the marked location is empty when the storm ends.",
@@ -139,10 +138,10 @@ namespace AscendantRealms
         private static int StormPerkDamage(Stats player, Spell spell, int rank) =>
             Mathf.RoundToInt((10 + 3 * player.Level) * (1f + SpellLineProgression.DamagePercent(spell, rank) / 100f));
 
-        private void StormPerkImpact(Character caster, Character target, Spell spell, int damage, string label)
+        private void StormPerkImpact(Character caster, Character target, Spell spell, int damage, string label, bool canOpen = false)
         {
-            if (!Engaged(target, caster)) return;
-            Hit(caster, target, damage, type: GameData.DamageType.Elemental, spellName: spell.SpellName + " " + label);
+            if (target == null) return;
+            Hit(caster, target, damage, canOpen: canOpen, type: GameData.DamageType.Elemental, spellName: spell.SpellName + " " + label);
         }
 
         private void ConsumeStormLightning(ResolveFrame frame, SpellEvent result)

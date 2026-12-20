@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
 using HarmonyLib;
-[LunarisPlugin("AscendantRealms","0.7.94","Abewlb44","Grand Atlas, fusion and Heroic progression")]
+[LunarisPlugin("AscendantRealms","0.7.95","Abewlb44","Grand Atlas, fusion and Heroic progression")]
 public partial class AscendantRealmsPlugin:LunarisPlugin {
  GrandAtlas atlas; bool open; int branch=-1,node=0,rankPreview; float zoom=1; Vector2 pan,benefitsScroll; string status="";
  GUIStyle title,heading,detail,centered;
@@ -570,7 +570,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
             detailsY = summary.yMax + 3f;
         }
         float actionsY = height - 108;
-        bool secondary = GrandAtlas.IsSecondary(node);
+        bool secondary = GrandAtlas.IsSecondary(node) || branch == 1 && node == 14;
         var linkedSpells = secondary
             ? SpellConstellations.SpellsForNode(GameData.PlayerStats?.CharacterClass ?? GameData.ClassDB?.Druid, branch, node).ToArray()
             : Array.Empty<Spell>();

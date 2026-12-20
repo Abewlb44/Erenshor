@@ -145,11 +145,12 @@ namespace AscendantRealms
             bool holyGuardActive = holyGuard.Target != null && holyGuard.Until > Time.time && holyGuard.Charges > 0;
             bool absolutionActive = absolutionGrace.Target == player.Myself && absolutionGrace.Until > Time.time;
             bool showConviction = PaladinPrototypeActive;
+            bool showSouls = ReaverActive;
             var ascensionRows = WorldrootGameplay.IsDruid(player) && FusionTestSession.IsActive(player)
                 ? AscensionResources.Where(ResourceUnlocked).ToArray() : Array.Empty<AscensionResource>();
             if (boons.Count == 0 && barriers.Count == 0 && !wardVisible && !fortressed && !covered && !eclipsed && !sentinelReady
                 && !alphaActive && !bondHealing && !hasArmor && stonebreakBonus == 0 && !sealActive
-                && !showConviction && ascensionRows.Length == 0 && !holyGuardActive && !absolutionActive) return;
+                && !showConviction && !showSouls && ascensionRows.Length == 0 && !holyGuardActive && !absolutionActive) return;
 
             var health = druidVitals.Healthbar.rectTransform;
             var canvas = druidVitals.Healthbar.canvas;
@@ -357,6 +358,13 @@ namespace AscendantRealms
                     tooltip = $"Sun Conviction {sun}/{MaxConviction}\nSun Builders, Openers and Guardians make Sun orbs. Any keystone cast spends every orb you hold to fire its Sun and Moon combos.";
                 if (DrawConvictionOrbs(left, top + 20f * scale, scale, moon, 0, lunar: true).Contains(mouse))
                     tooltip = $"Moon Conviction {moon}/{MaxConviction}\nMoon Builders, Openers and Guardians make Moon orbs. Any keystone cast spends every orb you hold to fire its Sun and Moon combos.";
+            }
+            if (showSouls)
+            {
+                float left = Mathf.Clamp(hp.x, 0f, Mathf.Max(0f, Screen.width - 250f * scale));
+                float top = statusBottom + 3f * scale;
+                if (top + 38f * scale > Screen.height) top = Mathf.Max(0f, hp.y - 41f * scale);
+                tooltip = DrawReaverResources(left, top, scale, mouse) ?? tooltip;
             }
             if (ascensionRows.Length > 0)
                 tooltip = DrawAscensionResources(player, ascensionRows, hp, statusBottom, scale, mouse) ?? tooltip;

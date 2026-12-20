@@ -9,7 +9,7 @@ namespace AscendantRealms
         {
             var sections = new List<AtlasTextSection>();
             var player = GameData.PlayerStats;
-            if (!atlas.IsPaladin) sections.Add(new AtlasTextSection("Bonus summon", atlas.BonusSummonUnlocked
+            if (!atlas.IsClassTree) sections.Add(new AtlasTextSection("Bonus summon", atlas.BonusSummonUnlocked
                 ? "Keep two summons active. Cast a vanilla summon first when pairing it with a keystone summon."
                 : $"Complete every node in Wildheart, Beastlord and Grovebinder to gain a second summon slot. {atlas.CompletedPetBranches}/3 complete."));
             if (atlas.IsPaladin && SquiresDiscipline.Describe(player) is string[] squire)
@@ -73,7 +73,7 @@ namespace AscendantRealms
             var boons = new List<string>();
             string aura = worldroot.CurrentAuraBonus();
             if (aura != null) boons.Add(aura);
-            if (!atlas.IsPaladin)
+            if (!atlas.IsClassTree)
                 foreach (var bonus in WorldrootTalent.ByNode)
                     if (atlas.Owned[GrandAtlas.WorldrootBranch, bonus.Key] && !string.IsNullOrEmpty(bonus.Value.SpellId))
                         boons.AddRange(AtlasTextSection.LinesOf(bonus.Value.Describe()));
@@ -92,6 +92,13 @@ namespace AscendantRealms
                         perks.Add($"{FusionGameplay.PaladinArtName(art)} · {AtlasRankPreview.RankLabels[fusion.PaladinRank(art)]}");
                 }
                 AddGroup(sections, "Paladin perks and keystones", perks);
+                return;
+            }
+            if (atlas.IsReaver)
+            {
+                var keystones = FusionGameplay.ReaverAvailableArts.Where(fusion.OwnReaverArt)
+                    .Select(art => $"{FusionGameplay.ReaverArtName(art)} · {FusionGameplay.ReaverRoleOf(art)}").ToList();
+                AddGroup(sections, "Reaver keystones", keystones);
                 return;
             }
             var unlocked = new List<string>();

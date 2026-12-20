@@ -66,10 +66,19 @@ namespace AscendantRealms {
  private readonly List<(int Branch, int Node)> allocations = new List<(int Branch, int Node)>();
  private readonly int[] passiveTotals = new int[AtlasPassives.Count];
  public GrandAtlas() : this(false) { }
- internal GrandAtlas(bool paladin) => IsPaladin = paladin;
+ internal GrandAtlas(bool paladin, bool reaver = false) => (IsPaladin, IsReaver) = (paladin, reaver && !paladin);
  internal bool IsPaladin { get; }
- internal string BranchName(int branch) => IsPaladin ? PaladinConstellations.Name(branch) : Specs[branch];
- internal string NodeName(int branch, int node) => IsPaladin ? PaladinConstellations.NodeName(branch, node) : Name(branch, node);
+ internal bool IsReaver { get; }
+ // Paladin and Reaver have their own class trees; every other class uses the Druid layout.
+ internal bool IsClassTree => IsPaladin || IsReaver;
+ internal string BranchName(int branch) => IsPaladin ? PaladinConstellations.Name(branch)
+     : IsReaver ? ReaverConstellations.Name(branch) : Specs[branch];
+ internal string NodeName(int branch, int node) => IsPaladin ? PaladinConstellations.NodeName(branch, node)
+     : IsReaver ? ReaverConstellations.NodeName(branch, node) : Name(branch, node);
+ internal AtlasPassives.Reward[] NodeRewards(int branch, int node) => IsPaladin ? PaladinConstellations.Rewards(branch, node)
+     : IsReaver ? ReaverConstellations.Rewards(branch, node) : AtlasPassives.For(branch, node);
+ internal int ColorIndex(int branch) => IsPaladin ? PaladinConstellations.ColorIndex(branch)
+     : IsReaver ? ReaverConstellations.ColorIndex(branch) : branch;
  public readonly bool[,] Owned = new bool[Specs.Length, NodeCount];
  public int Earned { get; private set; }
  internal IEnumerable<(int Branch, int Node)> Allocations => allocations;
@@ -227,7 +236,7 @@ namespace AscendantRealms {
 
  public int Count(int branch) => Enumerable.Range(0, NodeCount).Count(node => Owned[branch, node]);
  private static readonly int[] PetBranches = { 2, 9, 18 };
- internal int CompletedPetBranches => IsPaladin ? 0 : PetBranches.Count(branch => Count(branch) == NodeCount);
+ internal int CompletedPetBranches => IsClassTree ? 0 : PetBranches.Count(branch => Count(branch) == NodeCount);
  internal bool BonusSummonUnlocked => CompletedPetBranches == PetBranches.Length;
 
  internal static int Step(int node)
@@ -275,8 +284,8 @@ namespace AscendantRealms {
      return Prefixes[node] + " of " + theme;
  }
  internal const int WorldrootBranch = 0;
- internal int WorldrootMaxMana() => IsPaladin ? 0 : WorldrootTalent.ByNode.Sum(node => Owned[WorldrootBranch, node.Key] ? node.Value.MaxMana : 0);
- internal int WorldrootMeleeDamage() => IsPaladin ? 0 : WorldrootTalent.ByNode.Sum(node => Owned[WorldrootBranch, node.Key] ? node.Value.MeleeDamage : 0);
+ internal int WorldrootMaxMana() => IsClassTree ? 0 : WorldrootTalent.ByNode.Sum(node => Owned[WorldrootBranch, node.Key] ? node.Value.MaxMana : 0);
+ internal int WorldrootMeleeDamage() => IsClassTree ? 0 : WorldrootTalent.ByNode.Sum(node => Owned[WorldrootBranch, node.Key] ? node.Value.MeleeDamage : 0);
 
  internal int RawPassive(AtlasStat stat) => passiveTotals[(int)stat];
  internal int Passive(AtlasStat stat) => AtlasPassives.Effective(stat, RawPassive(stat));
@@ -287,12 +296,12 @@ namespace AscendantRealms {
 
  private void AdjustPassive(int branch, int node, int sign)
  {
-     foreach (var reward in IsPaladin ? PaladinConstellations.Rewards(branch, node) : AtlasPassives.For(branch, node))
+     foreach (var reward in NodeRewards(branch, node))
          passiveTotals[(int)reward.Stat] += sign * reward.Amount;
  }
  internal int WorldrootSpellModifier(string spellId, bool manaCost)
  {
-     if (IsPaladin || string.IsNullOrEmpty(spellId)) return 0;
+     if (IsClassTree || string.IsNullOrEmpty(spellId)) return 0;
      int percent = 0;
      foreach (var node in WorldrootTalent.ByNode)
          if (Owned[WorldrootBranch, node.Key] && node.Value.SpellId == spellId)

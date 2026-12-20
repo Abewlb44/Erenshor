@@ -1,0 +1,93 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AscendantRealms;
+using UnityEngine;
+
+public partial class AscendantRealmsPlugin
+{
+    private void DrawReaverNodeArt(Vector2 point, float size, int constellation, int tier, bool owned, bool ready, bool selected, int index)
+    {
+        int tint = ReaverConstellations.ColorIndex(constellation);
+        nodeArt.Draw(point, size, tint, tier, owned, ready, selected);
+        if (tier == 0) return;
+        Sprite icon = null;
+        if (index >= 0 && GrandAtlas.IsKeystone(index) && fusion != null
+            && FusionGameplay.TryReaverArt(constellation, index, out var art))
+            icon = fusion.ReaverSpell(art).SpellIcon;
+        if (icon != null) FusionPanel.DrawIcon(icon, NodeBounds(point, size * .50f), frame: false);
+        else AtlasNodeArt.DrawCentered(point, size * .47f, Emblem(index >= 0 && GrandAtlas.IsKeystone(index) ? 21 : constellation), Tint(constellation));
+    }
+
+    private void DrawReaverSelectedNode(float width, float height)
+    {
+        PanelHeading(atlas.BranchName(branch), width);
+        bool keystone = GrandAtlas.IsKeystone(node);
+        bool castable = FusionGameplay.TryReaverArt(branch, node, out var art); // only keystone nodes have arts
+        bool owned = atlas.Owned[branch, node];
+        int tier = AtlasNodeArt.Tier(node);
+        DrawNode(new Vector2(47, 77), AtlasNodeArt.Size(tier) * .85f, branch, tier, owned, atlas.Ready(branch, node), true, node);
+        int bridgeStep = GrandAtlas.BridgePosition(node);
+        string position = bridgeStep > 0 && bridgeStep < GrandAtlas.BridgeSegments
+            ? $"Middle bridge · {bridgeStep}/{GrandAtlas.BridgeSegments - 1}"
+            : keystone ? $"Keystone · After step {GrandAtlas.KeystoneStep}"
+                : $"{(GrandAtlas.IsSecondary(node) ? "Secondary node" : GrandAtlas.IsLink(node) ? "Connector" : "Minor node")} · Step {GrandAtlas.Step(node)}/{GrandAtlas.KeystoneStep}";
+        Text(new Rect(91, 50, 243, 26), position, detail, Color.Lerp(Tint(branch), AtlasBoardSkin.Light, .30f));
+        Text(new Rect(91, 72, 245, 50), atlas.NodeName(branch, node), heading, AtlasBoardSkin.Gold);
+
+        var sections = new List<AtlasTextSection>();
+        if (castable)
+            sections.Add(new AtlasTextSection("Spell effects", AtlasTextSection.LinesOf(
+                fusion.ReaverDescription(art, GameData.PlayerStats))));
+        else if (keystone)
+            sections.Add(new AtlasTextSection("Keystone", $"{ReaverConstellations.FamilyName(branch)} keystone. This spell is still being forged and arrives in a later update; allocating it now keeps your path ready."));
+        else
+        {
+            sections.Add(new AtlasTextSection("Node bonuses", atlas.NodeRewards(branch, node).Select(reward => reward.ToString()).ToArray()));
+            var linked = SpellConstellations.SpellsForNode(GameData.PlayerStats?.CharacterClass, branch, node)
+                .Select(spell => spell.SpellName).ToArray();
+            if (linked.Length > 0) sections.Add(new AtlasTextSection("Unlocks tier perks for", linked));
+        }
+        sections.Add(new AtlasTextSection("Reaver resources",
+            $"Souls {fusion?.ReaverSouls ?? 0}/{FusionGameplay.MaxSouls} · Corruption stacks up to {FusionGameplay.MaxCorruption} per enemy."));
+
+        float actions = height - (castable ? 98 : 68);
+        DrawTextSections(new Rect(19, 129, 317, actions - 129 - 14), ref nodeScroll, sections);
+
+        int pathCost = atlas.PurchasePath(branch, node).Length;
+        Text(new Rect(19, actions - 13, 318, 24),
+            $"{(owned ? "Allocated" : $"Path {pathCost} pts")} · {atlas.Count(branch)}/{GrandAtlas.NodeCount} nodes · Family {atlas.FamilyPointsLeft(GrandAtlas.MotherOf(branch))} pts left",
+            detail, AtlasBoardSkin.Muted);
+        bool enabled = GUI.enabled;
+        bool canChange = worldroot != null && worldroot.HasActiveCharacter;
+        GUI.enabled = enabled && canChange && !owned && atlas.CanAffordPath(branch, pathCost);
+        if (GUI.Button(new Rect(20, actions + 13, 152, 27), owned ? "Allocated"
+            : pathCost > 1 ? $"Allocate path · {pathCost} pts" : "Allocate · 1 pt", theme.Action))
+            status = UpdateReaverAtlas(current => current.BuyPath(branch, node))
+                ? $"{pathCost} {(pathCost == 1 ? "node" : "nodes")} allocated." : "Path unavailable.";
+        GUI.enabled = enabled && canChange && atlas.CanRefund(branch, node);
+        if (GUI.Button(new Rect(180, actions + 13, 152, 27), "Refund", theme.Tab))
+            status = UpdateReaverAtlas(current => current.Refund(branch, node)) ? "Node refunded." : "Node unavailable.";
+        GUI.enabled = enabled;
+        if (castable)
+        {
+            GUI.enabled = enabled && owned && fusion != null;
+            if (GUI.Button(new Rect(20, actions + 48, 312, 25), "Cast", theme.Tab) && !fusion.CastReaverArt(art))
+                status = fusion.Status;
+            GUI.enabled = enabled;
+        }
+        else if (!keystone && GrandAtlas.IsSecondary(node)
+            && SpellConstellations.SpellsForNode(GameData.PlayerStats?.CharacterClass, branch, node).Any()
+            && GUI.Button(new Rect(20, actions + 46, 312, 22), "Browse spell tiers", theme.Tab))
+            OpenSpellCatalog(new SpellDestination(branch, node));
+    }
+
+    private bool UpdateReaverAtlas(Func<GrandAtlas, bool> change)
+    {
+        if (worldroot == null || !worldroot.ChangeAtlas(current => current.IsReaver && change(current))) return false;
+        worldroot.Refresh();
+        FusionGameplay.RefreshKeystoneBook();
+        atlas = worldroot.CurrentAtlas;
+        return true;
+    }
+}

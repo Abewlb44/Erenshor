@@ -50,7 +50,7 @@ public partial class AscendantRealmsPlugin
             var route = SpellConstellations.For(spell);
             results.Add(new SpellSearchResult(spell.Id, spell.SpellName, new SpellDestination(route.Branch, route.Node), known, spell));
         }
-        if (!scope.HasValue && !atlas.IsPaladin)
+        if (!scope.HasValue && !atlas.IsClassTree)
         {
             for (int id = 0; id < GrandAtlas.Specs.Length; id++)
             for (int end = 18; end <= 19; end++)
@@ -187,7 +187,7 @@ public partial class AscendantRealmsPlugin
         DrawSpellDestination(left, 145, width, result.Main, result.Spell == null ? "Keystone unlock" : "Spell-tier bonus",
             out var destination);
         float y = 206;
-        if (result.Spell != null && !atlas.IsPaladin)
+        if (result.Spell != null && !atlas.IsClassTree)
         {
             foreach (var bonus in WorldrootTalent.ByNode)
             {

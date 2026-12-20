@@ -857,6 +857,7 @@ namespace AscendantRealms
             ResetBladeArts();
             ResetCelestialCombos();
             ResetPaladinRotation();
+            ResetReaverRuntime();
             ResetPaladinAuras();
             eclipseParry = default;
             ClearPaladinJudgment();

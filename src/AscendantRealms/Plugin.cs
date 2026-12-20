@@ -143,7 +143,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      code[index + 1].operand = routed;
      return code;
  }
- Color Tint(int b)=>AtlasNodeArt.Tint(atlas?.IsPaladin == true ? PaladinConstellations.ColorIndex(b) : b);
+ Color Tint(int b)=>AtlasNodeArt.Tint(atlas != null ? atlas.ColorIndex(b) : b);
  void Text(Rect r,string s,GUIStyle st,Color c){var old=GUI.contentColor;GUI.contentColor=c;GUI.Label(r,s,st);GUI.contentColor=old;}
  void OnGUI()
  {
@@ -259,19 +259,21 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if(Event.current.type!=EventType.Repaint)return;
      if (tier == 0 && nodeIndex >= 0)
      {
-         var rewards = atlas.IsPaladin
-             ? PaladinConstellations.Rewards(constellation, nodeIndex)
-             : AtlasPassives.For(constellation, nodeIndex);
+         var rewards = atlas.NodeRewards(constellation, nodeIndex);
          if (rewards.Length > 0 && talentIcons.DrawMinor(point, size * .92f, rewards[0].Stat, owned, ready, selected))
          {
-             int markerColor = atlas.IsPaladin ? PaladinConstellations.ColorIndex(constellation) : constellation;
-             nodeArt.Draw(point, size, markerColor, tier, owned, ready, selected, drawFrame: false);
+             nodeArt.Draw(point, size, atlas.ColorIndex(constellation), tier, owned, ready, selected, drawFrame: false);
              return;
          }
      }
      if (atlas.IsPaladin)
      {
          DrawPaladinNodeArt(point, size, constellation, tier, owned, ready, selected, nodeIndex);
+         return;
+     }
+     if (atlas.IsReaver)
+     {
+         DrawReaverNodeArt(point, size, constellation, tier, owned, ready, selected, nodeIndex);
          return;
      }
      nodeArt.Draw(point,size,constellation,tier,owned,ready,selected);
@@ -450,7 +452,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
             AtlasBoardSkin.Line(from, points[id], hue, 1.65f);
             var midpoint = Vector2.Lerp(from, points[id], .54f);
             nodeArt.Draw(midpoint, 13 * Mathf.Clamp(zoom, .8f, 1.25f),
-                atlas.IsPaladin ? PaladinConstellations.ColorIndex(parent) : parent, 0, false, true, false);
+                atlas.ColorIndex(parent), 0, false, true, false);
         }
         for (int id = 0; id < points.Length; id++)
         {
@@ -522,6 +524,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
             DrawBenefits(panel.height);
         }
         else if (atlas.IsPaladin) DrawPaladinSelectedNode(panel.width, panel.height);
+        else if (atlas.IsReaver) DrawReaverSelectedNode(panel.width, panel.height);
         else DrawSelectedNode(panel.width, panel.height);
         GUI.EndGroup();
     }
@@ -740,7 +743,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
     {
         rankPreview = 0;
         if (branch < 0 || !GrandAtlas.IsKeystone(node) || fusion == null) return;
-        if (!(worldroot?.CurrentAtlas ?? atlas).IsPaladin) rankPreview = fusion.AbilityRank(branch, node);
+        if (!(worldroot?.CurrentAtlas ?? atlas).IsClassTree) rankPreview = fusion.AbilityRank(branch, node);
         else if (PaladinConstellations.TryArt(branch, node, out var art))
             rankPreview = fusion.PaladinRank(art);
     }

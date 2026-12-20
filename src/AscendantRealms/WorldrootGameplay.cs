@@ -65,6 +65,16 @@ namespace AscendantRealms
                         }
                         store = paladinStore;
                     }
+                    else if (FusionGameplay.IsReaver(player))
+                    {
+                        string reaverPath = path + ".reaver-atlas";
+                        bool exists = File.Exists(reaverPath);
+                        var reaverStore = new AtlasStore(reaverPath, reaver: true);
+                        // The Reaver tree is new: carry the character's earned Atlas experience over once.
+                        if (!exists)
+                            reaverStore.ImportIfNew(new GrandAtlas(paladin: false, reaver: true), new AtlasStore(path + ".atlas").Experience);
+                        store = reaverStore;
+                    }
                     else store = new AtlasStore(path + ".atlas");
                 }
                 return store;

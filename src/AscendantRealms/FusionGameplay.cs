@@ -1003,7 +1003,7 @@ namespace AscendantRealms
                 && (rolledNativeScroll || UnityEngine.Random.value < HeroicRewards.BoostDropChance(KeystoneStandaloneScrollBaseChance, HeroicRewards.ActiveTier)))
             {
                 if (PaladinPrototypeActive) DropPaladinScroll(loot, save);
-                else AddKeystoneScroll(loot, save);
+                else if (!ReaverActive) AddKeystoneScroll(loot, save);
             }
             if (loot.ActualDrops.Count < GameData.LootWindow.LootSlots.Count
                 && defeated.MyStats.Level >= Math.Max(1, player.Level - 5)
@@ -1253,7 +1253,7 @@ namespace AscendantRealms
             internal KeystoneResonanceCast Resonance;
         }
 
-        internal bool OwnAbility(int branch, int node) => !PaladinPrototypeActive && Available && branch >= 0 && branch < GrandAtlas.Specs.Length
+        internal bool OwnAbility(int branch, int node) => !PaladinPrototypeActive && !ReaverActive && Available && branch >= 0 && branch < GrandAtlas.Specs.Length
             && node >= 18 && node <= 19 && worldroot.CurrentAtlas.Owned[branch, node];
 
         private static string AbilityCore(Ability ability, int damage, int rank)
@@ -1875,6 +1875,7 @@ namespace AscendantRealms
             MaintainKeystoneRoots();
             UpdateKeystoneCast(player);
             UpdatePaladinCast(player);
+            UpdateReaver(player);
             if (GetLedger(player) == null || !player.Myself.Alive) return;
             TrainPassiveItemStatuses(player);
             ObserveRebirthHealth(player);

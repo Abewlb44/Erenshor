@@ -266,6 +266,16 @@ namespace AscendantRealms
                 }
                 return known;
             }
+            if (ReaverActive)
+            {
+                foreach (var art in ReaverAvailableArts.Where(game.OwnReaverArt))
+                {
+                    var reaverSpell = game.ReaverSpell(art);
+                    game.UpdateReaverCard(reaverSpell, art, player);
+                    known.Add(reaverSpell);
+                }
+                return known;
+            }
             foreach (var item in game.worldroot.CurrentAtlas.Allocations.Where(item => GrandAtlas.IsKeystone(item.Node)))
             {
                 var spell = game.KeystoneSpell(item.Branch, item.Node);
@@ -285,6 +295,11 @@ namespace AscendantRealms
             if (PaladinPrototypeActive)
             {
                 foreach (var art in PaladinAvailableArts.Where(IsPaladinAttack)) yield return game.PaladinSpell(art);
+                yield break;
+            }
+            if (ReaverActive)
+            {
+                foreach (var art in ReaverAvailableArts) yield return game.ReaverSpell(art);
                 yield break;
             }
             foreach (var (branch, node) in AllKeystones())
@@ -347,6 +362,8 @@ namespace AscendantRealms
             if (active != null && ___AssignedSpell != null && PaladinPrototypeActive
                 && DecodePaladin(___AssignedSpell.Id, PaladinSpellPrefix, out var art))
                 active.UpdatePaladinCard(___AssignedSpell, art, GameData.PlayerStats, showLastResult: true);
+            if (active != null && ___AssignedSpell != null && DecodeReaver(___AssignedSpell.Id, out var reaverArt))
+                active.UpdateReaverCard(___AssignedSpell, reaverArt, GameData.PlayerStats);
             if (active != null && ___AssignedSpell != null && Decode(___AssignedSpell.Id, KeystonePrefix, out int branch, out int node))
                 active.UpdateKeystoneCard(___AssignedSpell, branch, node, GameData.PlayerStats?.Level ?? GrandAtlas.MaxEarnedLevel);
         }
@@ -354,7 +371,7 @@ namespace AscendantRealms
         private static void FitKeystoneSpellbookHover(Spell ___AssignedSpell)
         {
             if (___AssignedSpell != null && (Decode(___AssignedSpell.Id, KeystonePrefix, out _, out _)
-                || DecodePaladin(___AssignedSpell.Id, PaladinSpellPrefix, out _)))
+                || DecodePaladin(___AssignedSpell.Id, PaladinSpellPrefix, out _) || DecodeReaver(___AssignedSpell.Id, out _)))
                 FitSpellHover();
         }
 
@@ -371,6 +388,13 @@ namespace AscendantRealms
                 game.UpdatePaladinCard(spell, art, player);
                 int artRank = game.PaladinRank(art);
                 ___Name.text = PaladinArtName(art) + (artRank == 0 ? "" : $" +{artRank}");
+                ___Desc.text = spell.SpellDesc;
+                return;
+            }
+            if (DecodeReaver(spell.Id, out var reaverArt))
+            {
+                game.UpdateReaverCard(spell, reaverArt, player);
+                ___Name.text = ReaverArtName(reaverArt);
                 ___Desc.text = spell.SpellDesc;
                 return;
             }
@@ -465,6 +489,11 @@ namespace AscendantRealms
                 if (!game.CastPaladinArt(art)) game.ShowCastFailure(game.Status ?? "This Paladin keystone is unavailable.");
                 return false;
             }
+            if (DecodeReaver(___AssignedSpell.Id, out var reaverArt))
+            {
+                if (!game.CastReaverArt(reaverArt)) game.ShowCastFailure(game.Status ?? "This Reaver keystone is unavailable.");
+                return false;
+            }
             if (!Decode(___AssignedSpell.Id, KeystonePrefix, out int branch, out int node)) return true;
             game.Status = null;
             if (!game.CastAbility(branch, node))
@@ -481,6 +510,11 @@ namespace AscendantRealms
             if (DecodePaladin(___AssignedSpell.Id, PaladinSpellPrefix, out var art))
             {
                 ___Cooldown = game.PaladinCooldownRemaining(art) * 60f;
+                return;
+            }
+            if (DecodeReaver(___AssignedSpell.Id, out var reaverArt))
+            {
+                ___Cooldown = game.ReaverCooldownRemaining(reaverArt) * 60f;
                 return;
             }
             if (!Decode(___AssignedSpell.Id, KeystonePrefix, out int branch, out int node)) return;
@@ -534,6 +568,11 @@ namespace AscendantRealms
                 if (spell == null) continue;
                 if (spell.SpellIcon != null) UnityEngine.Object.Destroy(spell.SpellIcon);
                 UnityEngine.Object.Destroy(spell);
+            }
+            for (int i = 0; i < reaverSpells.Length; i++)
+            {
+                if (reaverSpells[i] != null) UnityEngine.Object.Destroy(reaverSpells[i]);
+                reaverSpells[i] = null;
             }
             foreach (var scroll in keystoneScrolls)
             {

@@ -16,17 +16,18 @@ namespace AscendantRealms
         private const string StageHeader = "AscendantRealms atlas v2";
         private const string NodeHeader = "AscendantRealms atlas v1";
         private readonly string path;
-        private readonly bool paladin;
+        private readonly bool paladin, reaver;
         private string saved;
         private (int Branch, int Node)[] allocations;
         private GrandAtlas active;
 
         internal int Experience { get; private set; }
 
-        internal AtlasStore(string path, bool paladin = false)
+        internal AtlasStore(string path, bool paladin = false, bool reaver = false)
         {
             this.path = path;
             this.paladin = paladin;
+            this.reaver = reaver;
             Reload();
         }
 

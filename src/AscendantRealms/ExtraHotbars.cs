@@ -224,6 +224,23 @@ namespace AscendantRealms
             return Rect.MinMaxRect(min.x, Screen.height - max.y, max.x, Screen.height - min.y);
         }
 
+        // Keeps a bar and its buttons inside the screen: a bar flipped or dragged against an edge is nudged back in.
+        private static void KeepOnScreen(Bar bar)
+        {
+            if (!bar.Root || !bar.Root.gameObject.activeInHierarchy) return;
+            var area = ScreenRect(bar.Root);
+            float band = HandleSize + 2f, length = 3f * (HandleSize + 1f);
+            var all = bar.Vertical
+                ? Rect.MinMaxRect(area.xMin, area.yMin - band, Mathf.Max(area.xMax, area.xMin + length), area.yMax)
+                : Rect.MinMaxRect(area.xMin - band, area.yMin, area.xMax, Mathf.Max(area.yMax, area.yMin + length));
+            float dx = all.xMin < 0f ? -all.xMin : all.xMax > Screen.width ? Mathf.Max(-all.xMin, Screen.width - all.xMax) : 0f;
+            float dy = all.yMin < 0f ? -all.yMin : all.yMax > Screen.height ? Mathf.Max(-all.yMin, Screen.height - all.yMax) : 0f;
+            if (Mathf.Abs(dx) < .5f && Mathf.Abs(dy) < .5f) return;
+            var canvas = RootCanvas;
+            float factor = canvas ? Mathf.Max(.01f, canvas.scaleFactor) : 1f;
+            bar.Root.anchoredPosition += new Vector2(dx, -dy) / factor;
+        }
+
         private static IEnumerable<(Bar Bar, Rect Grip, Rect Turn, Rect Remove)> Handles()
         {
             foreach (var bar in bars)
@@ -275,6 +292,7 @@ namespace AscendantRealms
                         catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not add a hotbar: " + exception); }
                     }
                 }
+                if (current.type == EventType.Repaint) foreach (var bar in bars) KeepOnScreen(bar);
                 foreach (var (bar, grip, turn, remove) in Handles().ToArray())
                 {
                     GUI.Box(grip, new GUIContent("≡", "Drag to move this hotbar"), handleStyle);

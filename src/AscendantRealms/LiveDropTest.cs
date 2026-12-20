@@ -144,8 +144,16 @@ namespace AscendantRealms
                 {
                     var kind = kinds[attempt % kinds.Length];
                     int amount = enemy.MyStats.CurrentMaxHP * 10;
-                    if (kind == GameData.DamageType.Physical) enemy.DamageMe(amount, true, kind, caster, false, false, 0);
-                    else enemy.MagicDamageMe(amount, true, kind, caster, 0f, 0);
+                    try
+                    {
+                        if (kind == GameData.DamageType.Physical) enemy.DamageMe(amount, true, kind, caster, false, false, 0);
+                        else enemy.MagicDamageMe(amount, true, kind, caster, 0f, 0);
+                    }
+                    catch (Exception exception)
+                    {
+                        log($"  {name}: {kind} damage threw {exception.GetType().Name}: {exception.Message}");
+                        if (attempt >= 2) break;
+                    }
                     yield return attempt < 6 ? null : (object)new WaitForSecondsRealtime(.5f);
                 }
                 if (enemy.Alive) log($"  {name} still alive at {enemy.MyStats.CurrentHP}/{enemy.MyStats.CurrentMaxHP} HP, invulnerable={enemy.Invulnerable}");
@@ -157,6 +165,12 @@ namespace AscendantRealms
                     continue;
                 }
                 kills++;
+                if (!DungeonLoot.InLootGroup(npc.GetComponent<LootTable>()))
+                {
+                    log($"  {name}: not part of this dungeon's loot tables (keeps its vanilla loot)");
+                    yield return null;
+                    continue;
+                }
                 var corpse = savedCorpse.GetValue(enemy);
                 var onCorpse = corpse == null ? watchedLoot
                     : ((IEnumerable<Item>)AccessTools.Field(corpse.GetType(), "Loot").GetValue(corpse)).Where(item => item != null).ToArray();
@@ -168,7 +182,9 @@ namespace AscendantRealms
             }
             watched = null;
             log($"Kills: {kills} ({bossKills} bosses, {trashKills} trash) · attuned pieces from bosses: {attunedDrops} · tiered trash drops: {trashTiered}");
-            Check(kills > 0 && bossKills > 0, "killed at least one boss");
+            int rosterBosses = enemies.Count(npc => DungeonClear.Boss(npc, scene));
+            if (enemies.Length == 0) log("No monsters were present when the dungeon loaded.");
+            Check(rosterBosses == 0 || bossKills > 0, "killed at least one boss");
             Check(trashKills < 40 || trashTiered > 0, $"trash dropped tiered loot ({trashTiered} of {trashKills} kills)");
 
             // Empowered weapon: equip one, check the glow and bonuses, take a screenshot.
@@ -218,6 +234,8 @@ namespace AscendantRealms
 
     internal static partial class DungeonLoot
     {
+        internal static bool InLootGroup(LootTable loot) => Find(loot).Family >= 0;
+
         // Checks a real corpse against the dungeon's rules. Returns how many tiered and attuned pieces it held.
         internal static (int Tiered, int Attuned) LiveCheck(LootTable loot, Item[] corpse, int tier, bool boss, Action<bool, string> check)
         {

@@ -70,6 +70,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
  void Start()
  {
      HeroicEngine.Start();
+     StartCoroutine(AscendantRealms.LiveDropTest.Run());
 #if KRAKENGARD_FIXTURE
      StartCoroutine(AscendantRealms.KrakengardFixture.Run());
 #endif

@@ -1,0 +1,264 @@
+﻿using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.SceneManagement;
+
+namespace AscendantRealms
+{
+    // Live drop test. Runs only in an isolated test install (ErenTest app.info plus ASCENDANT_REALMS_TEST_PROFILE) and only
+    // while "ascendant-live-test.txt" sits in its folder (lines: scene=..., tier=..., class=Paladin). It loads that class's
+    // character into the dungeon, sets the Heroic Tier, kills every boss and monster through the game's own damage and
+    // death code, checks what each corpse holds, then equips an Empowered weapon, checks its glow and bonuses, takes a
+    // screenshot, writes "ascendant-live-test-result.txt" and closes the game.
+    internal static class LiveDropTest
+    {
+        private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        private static Character watched;
+        private static Item[] watchedLoot;
+
+        internal static IEnumerator Run()
+        {
+            if (!FusionTestSession.IsIsolatedProfile) yield break;
+            string home = Directory.GetParent(Application.dataPath).FullName;
+            string config = Path.Combine(home, "ascendant-live-test.txt");
+            if (!File.Exists(config)) yield break;
+            var settings = File.ReadAllLines(config).Select(line => line.Split(new[] { '=' }, 2)).Where(parts => parts.Length == 2)
+                .ToDictionary(parts => parts[0].Trim(), parts => parts[1].Trim(), StringComparer.OrdinalIgnoreCase);
+            string output = Path.Combine(home, "ascendant-live-test-result.txt");
+            File.WriteAllText(output, $"Live drop test · {DateTime.Now:u}{Environment.NewLine}");
+            void Log(string line) => File.AppendAllText(output, line + Environment.NewLine);
+            Application.runInBackground = true;
+            AudioListener.volume = 0f;
+            var harmony = new Harmony("ascendant.live-drop-test");
+            using (var steps = Steps(settings, home, Log, harmony))
+            {
+                while (true)
+                {
+                    bool next;
+                    try { next = steps.MoveNext(); }
+                    catch (Exception exception) { Log("CRASH " + exception); break; }
+                    if (!next) break;
+                    yield return steps.Current;
+                }
+            }
+            harmony.UnpatchSelf();
+            File.Delete(config);
+            yield return new WaitForSecondsRealtime(1f);
+            Application.Quit();
+        }
+
+        private static void AfterDrop(LootTable loot, Character defeated)
+        {
+            if (defeated != null && defeated == watched) watchedLoot = loot.ActualDrops.ToArray();
+        }
+
+        private static IEnumerator<object> Steps(Dictionary<string, string> settings, string home, Action<string> log, Harmony harmony)
+        {
+            string scene = settings.TryGetValue("scene", out var s) ? s : "Glowmere";
+            int tier = settings.TryGetValue("tier", out var t) ? int.Parse(t) : 5;
+            string wantedClass = settings.TryGetValue("class", out var c) ? c : "Paladin";
+            int pass = 0, fail = 0;
+            void Check(bool ok, string what) { if (ok) pass++; else { fail++; log("FAIL: " + what); } }
+
+            // Main menu, then character selection.
+            float deadline = Time.realtimeSinceStartup + 60;
+            MainMenu menu;
+            while ((menu = UnityEngine.Object.FindObjectOfType<MainMenu>()) == null && Time.realtimeSinceStartup < deadline) yield return null;
+            if (menu == null) throw new InvalidOperationException("No main menu.");
+            typeof(MainMenu).GetMethod("LaunchGame", Members).Invoke(menu, null);
+            CharSelectManager select;
+            deadline = Time.realtimeSinceStartup + 60;
+            while (((select = UnityEngine.Object.FindObjectOfType<CharSelectManager>()) == null || GameData.SaveSlots == null
+                || GameData.SaveSlots.Count == 0) && Time.realtimeSinceStartup < deadline) yield return null;
+            if (select == null) throw new InvalidOperationException("No character selection.");
+            yield return new WaitForSecondsRealtime(1f);
+            int slotIndex = Enumerable.Range(0, GameData.SaveSlots.Count)
+                .Where(i => GameData.SaveSlots[i] != null && !string.IsNullOrEmpty(GameData.SaveSlots[i].CharName)
+                    && string.Equals(GameData.SaveSlots[i].CharClass, wantedClass, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(i => GameData.SaveSlots[i].CharLevel).DefaultIfEmpty(-1).First();
+            if (slotIndex < 0) throw new InvalidOperationException("No " + wantedClass + " character in the test profile.");
+            var area = TravelZones.Find(scene) ?? throw new InvalidOperationException("Unknown zone " + scene);
+            var slot = GameData.SaveSlots[slotIndex];
+            log($"Character: {slot.CharName} ({slot.CharClass} level {slot.CharLevel}) · {area.Name} · Heroic Tier {tier}");
+            slot.CurScene = slot.SceneName = scene;
+            slot.currentPos = area.Entrance;
+            GameData.SaveSlots[slotIndex] = slot;
+            typeof(CharSelectManager).GetMethod("SelectSlot", Members).Invoke(select, new object[] { slotIndex });
+            typeof(CharSelectManager).GetMethod("Play", Members).Invoke(select, null);
+            deadline = Time.realtimeSinceStartup + 90;
+            while ((GameData.PlayerStats?.Myself == null || GameData.InCharSelect || GameData.Zoning || SceneManager.GetActiveScene().name != scene)
+                && Time.realtimeSinceStartup < deadline) yield return null;
+            if (SceneManager.GetActiveScene().name != scene) throw new InvalidOperationException(scene + " did not load.");
+            var player = GameData.PlayerStats;
+            var caster = player.Myself;
+            caster.Invulnerable = true;
+            yield return new WaitForSecondsRealtime(4f);
+
+            // Heroic Tier.
+            var progression = HeroicProgression.Connect(out string status);
+            if (progression == null || !progression.EnsureProfile(player)) throw new InvalidOperationException("Heroic progression unavailable: " + status);
+            if (progression.Difficulty != tier && !progression.ChangeTier(player, tier) || HeroicRewards.ActiveTier != tier)
+                throw new InvalidOperationException("Could not set Heroic Tier " + tier);
+            log($"Heroic Tier {HeroicRewards.ActiveTier} active");
+            yield return new WaitForSecondsRealtime(2f);
+
+            // Watch every death roll after the mod has prepared it.
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(FusionGameplay), "PrepareKeystoneDrop"),
+                postfix: new HarmonyMethod(typeof(LiveDropTest), nameof(AfterDrop)));
+            var savedCorpse = AccessTools.Field(typeof(Character), "savedCorpse");
+            var enemies = UnityEngine.Object.FindObjectsOfType<NPC>()
+                .Where(npc => npc.gameObject.scene.name == scene && DungeonClear.Combatant(npc) && npc.GetComponent<Character>() is Character alive
+                    && alive.Alive && alive.MyStats != null && alive.MyStats.CurrentHP > 0)
+                .OrderByDescending(npc => DungeonClear.Boss(npc, scene)).ThenBy(npc => Vector3.Distance(npc.transform.position, caster.transform.position))
+                .ToArray();
+            log($"Roster: {enemies.Length} monsters, {enemies.Count(npc => DungeonClear.Boss(npc, scene))} bosses ("
+                + string.Join(", ", enemies.Where(npc => DungeonClear.Boss(npc, scene)).GroupBy(DungeonClear.BossName).Select(group => $"{group.Key} ×{group.Count()}"))
+                + $"); trash with vanilla gear in their pools: {enemies.Count(npc => !DungeonClear.Boss(npc, scene) && DungeonLoot.Sources(npc.GetComponent<LootTable>()).Length > 0)}");
+            int kills = 0, bossKills = 0, attunedDrops = 0, trashKills = 0, trashTiered = 0;
+            foreach (var npc in enemies)
+            {
+                var enemy = npc != null ? npc.GetComponent<Character>() : null;
+                if (enemy == null || !enemy.Alive) continue;
+                bool boss = DungeonClear.Boss(npc, scene);
+                string name = DungeonClear.BossName(npc);
+                if (NavMesh.SamplePosition(enemy.transform.position + 3f * Vector3.forward, out var stand, 6f, NavMesh.AllAreas))
+                    caster.transform.position = stand.position + .2f * Vector3.up;
+                Physics.SyncTransforms();
+                GameData.PlayerControl.CurrentTarget = enemy;
+                watched = enemy;
+                watchedLoot = null;
+                // Magic first; physical and poison for enemies that ward themselves against one kind. Wards can last a few seconds.
+                var kinds = new[] { GameData.DamageType.Magic, GameData.DamageType.Physical, GameData.DamageType.Poison };
+                deadline = Time.realtimeSinceStartup + 12f;
+                for (int attempt = 0; enemy.Alive && Time.realtimeSinceStartup < deadline; attempt++)
+                {
+                    var kind = kinds[attempt % kinds.Length];
+                    int amount = enemy.MyStats.CurrentMaxHP * 10;
+                    if (kind == GameData.DamageType.Physical) enemy.DamageMe(amount, true, kind, caster, false, false, 0);
+                    else enemy.MagicDamageMe(amount, true, kind, caster, 0f, 0);
+                    yield return attempt < 6 ? null : (object)new WaitForSecondsRealtime(.5f);
+                }
+                if (enemy.Alive) log($"  {name} still alive at {enemy.MyStats.CurrentHP}/{enemy.MyStats.CurrentMaxHP} HP, invulnerable={enemy.Invulnerable}");
+                deadline = Time.realtimeSinceStartup + 4f;
+                while (watchedLoot == null && Time.realtimeSinceStartup < deadline) yield return null;
+                if (enemy.Alive || watchedLoot == null)
+                {
+                    log($"  skipped {name}: {(enemy.Alive ? "did not die" : "no death roll seen")}");
+                    continue;
+                }
+                kills++;
+                var corpse = savedCorpse.GetValue(enemy);
+                var onCorpse = corpse == null ? watchedLoot
+                    : ((IEnumerable<Item>)AccessTools.Field(corpse.GetType(), "Loot").GetValue(corpse)).Where(item => item != null).ToArray();
+                var result = DungeonLoot.LiveCheck(npc.GetComponent<LootTable>(), onCorpse, tier, boss, Check);
+                if (boss) { bossKills++; attunedDrops += result.Attuned; }
+                else { trashKills++; trashTiered += result.Tiered; }
+                log($"  {(boss ? "BOSS " : "")}{name}: " + (onCorpse.Length == 0 ? "nothing" : string.Join(", ", onCorpse.Select(item => item.ItemName))));
+                yield return null;
+            }
+            watched = null;
+            log($"Kills: {kills} ({bossKills} bosses, {trashKills} trash) · attuned pieces from bosses: {attunedDrops} · tiered trash drops: {trashTiered}");
+            Check(kills > 0 && bossKills > 0, "killed at least one boss");
+            Check(trashKills < 40 || trashTiered > 0, $"trash dropped tiered loot ({trashTiered} of {trashKills} kills)");
+
+            // Empowered weapon: equip one, check the glow and bonuses, take a screenshot.
+            foreach (var step in CheckGlow(scene, caster, home, log, Check)) yield return step;
+            log($"RESULT: {pass} passed, {fail} failed");
+        }
+
+        private static IEnumerable<object> CheckGlow(string scene, Character caster, string home, Action<string> log, Action<bool, string> check)
+        {
+            var inventory = GameData.PlayerStats.MyInv;
+            var mainHand = inventory.EquipmentSlots.First(slot => AccessTools.FieldRefAccess<ItemIcon, Item.SlotType>("ThisSlotType")(slot) == Item.SlotType.Primary);
+            var weapon = DungeonLoot.EmpoweredSample(scene, 10, out var stat, out int bonus);
+            check(weapon != null, "built an Exalted weapon");
+            if (weapon == null) yield break;
+            int before = DungeonLoot.AttunedBonus(stat);
+            mainHand.MyItem = weapon;
+            mainHand.UpdateSlotImage();
+            var parts = UnityEngine.Object.FindObjectsOfType<ModularParts>().FirstOrDefault(found => !found.isSimPlayer);
+            parts?.UpdatePlayerVisuals(inventory.EquipmentSlots);
+            yield return new WaitForSecondsRealtime(1.5f);
+            int after = DungeonLoot.AttunedBonus(stat);
+            log($"Equipped {weapon.ItemName}: {stat} bonus {before} -> {after} (expected +{bonus})");
+            check(after - before == bonus, "equipped weapon adds its attunement bonus");
+            var glow = parts == null ? null : parts.WeaponR.GetComponentsInChildren<Transform>(true).FirstOrDefault(found => found.name == "AscendantRealms Weapon Glow");
+            check(glow != null, "glow attached to the main-hand weapon");
+            var light = glow == null ? null : glow.GetComponent<Light>();
+            check(light != null && light.enabled && light.intensity > 0f, "glow light is on");
+            if (light != null) log($"Glow colour #{ColorUtility.ToHtmlStringRGB(light.color)}, range {light.range:0.0}, intensity {light.intensity:0.00}");
+            var camera = Camera.main;
+            if (camera != null && glow != null)
+            {
+                // Frame the weapon for the screenshot.
+                camera.transform.position = glow.position + caster.transform.forward * 1.6f + Vector3.up * .4f;
+                camera.transform.LookAt(glow.position);
+            }
+            yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-live-glow.png"));
+            yield return new WaitForSecondsRealtime(1f);
+            mainHand.MyItem = GameData.PlayerInv.Empty;
+            mainHand.UpdateSlotImage();
+            parts?.UpdatePlayerVisuals(inventory.EquipmentSlots);
+            yield return new WaitForSecondsRealtime(1f);
+            check(parts == null || parts.WeaponR.GetComponentsInChildren<Transform>(true).All(found => found.name != "AscendantRealms Weapon Glow"),
+                "glow goes when the weapon is unequipped");
+        }
+    }
+
+    internal static partial class DungeonLoot
+    {
+        // Checks a real corpse against the dungeon's rules. Returns how many tiered and attuned pieces it held.
+        internal static (int Tiered, int Attuned) LiveCheck(LootTable loot, Item[] corpse, int tier, bool boss, Action<bool, string> check)
+        {
+            var (table, family) = Find(loot);
+            string who = loot.GetComponent<NPC>()?.NPCName;
+            check(table != null && family >= 0, who + " belongs to a loot group");
+            if (table == null || family < 0) return (0, 0);
+            check(table.Families[family].Boss == boss, who + " boss status matches its loot group");
+            check(!corpse.Any(item => Gear(item) && !GeneratedId(item.Id)), who + " corpse holds no vanilla gear");
+            var tiered = corpse.Where(item => GeneratedId(item.Id)).ToArray();
+            int attuned = 0;
+            foreach (var item in tiered)
+            {
+                bool decoded = Decode(EquipmentEnchantments.OriginalId(item), out var t2, out int f2, out int tier2, out int entry, out _);
+                check(decoded && t2 == table && tier2 == tier, $"{who}: {item.ItemName} is this dungeon's Tier {tier} loot");
+                if (!decoded) continue;
+                if (boss)
+                {
+                    check(f2 == family && item.RareItem, $"{who}: {item.ItemName} is this boss's gear");
+                    if (IsAttuned(entry))
+                    {
+                        attuned++;
+                        check(AttunedEntries(table, family, tier).Contains(entry), $"{who}: {item.ItemName} is one of its three attuned pieces");
+                        check((GlowOf(item) != null) == (EmpowerGrade(entry, tier) > 0), $"{who}: {item.ItemName} glows only if Empowered");
+                    }
+                }
+                else check(!table.Families[f2].Boss && !item.RareItem && !IsAttuned(entry), $"{who}: {item.ItemName} is trash loot, not boss gear");
+            }
+            check(attuned <= 1, who + " dropped at most one attuned piece");
+            if (!boss) check(tiered.Length <= 1, who + " dropped at most one tiered piece");
+            return (tiered.Length, attuned);
+        }
+
+        // An Empowered weapon from this dungeon's first boss at a tier, with its main attunement stat and bonus.
+        internal static Item EmpoweredSample(string scene, int tier, out AtlasStat stat, out int bonus)
+        {
+            stat = AtlasStat.Health;
+            bonus = 0;
+            var table = Array.Find(Tables, candidate => candidate.Scene == scene);
+            if (table == null) return null;
+            int family = Array.FindIndex(table.Families, candidate => candidate.Boss);
+            int entry = AttunedEntries(table, family, tier)[0];
+            stat = AttunementOf(entry).Primary;
+            bonus = PrimaryAmount(entry, tier);
+            return Drop(table, family, tier, entry);
+        }
+    }
+}

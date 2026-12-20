@@ -391,6 +391,9 @@ namespace AscendantRealms
 
         internal static float TrashTieredChance(int tier) => tier <= 0 ? 0f : Mathf.Lerp(.20f, .30f, (tier - 1) / 9f);
         internal const float PreviousTrashTableChance = .10f;
+        // Per kill, for trash that never rolls vanilla gear: a quarter of the gear-promotion chance (5% at T1 to 7.5% at T10).
+        internal static float GearlessTrashChance(int tier) => TrashTieredChance(tier) * .25f;
+        private const int GearlessTrashKinds = 6;
 
         private static int[] BossEntries(DungeonTable table, int family, int tier, int nativeCount)
         {
@@ -467,6 +470,19 @@ namespace AscendantRealms
                     var (slot, entry) = candidates[UnityEngine.Random.Range(0, candidates.Count)];
                     Replace(slot, entry, UnityEngine.Random.value < PreviousTrashTableChance);
                     if (replaced) keptSlot = slot;
+                }
+                // Trash whose vanilla pools hold no gear at all still has its own, smaller chance at a tiered piece.
+                else if (candidates.Count == 0 && sources.Length == 0 && !loot.ActualDrops.Any(IsDungeonGear)
+                    && UnityEngine.Random.value < GearlessTrashChance(tier))
+                {
+                    // Tier 1 has no earlier designs, and its tier-0 fallback needs a vanilla item to copy.
+                    var piece = Drop(table, family, tier, UnityEngine.Random.Range(0, GearlessTrashKinds),
+                        tier > 1 && UnityEngine.Random.value < PreviousTrashTableChance, null);
+                    if (piece != null)
+                    {
+                        loot.ActualDrops.Add(piece);
+                        loot.ActualDropsQual.Add(1);
+                    }
                 }
                 for (int i = candidates.Count - 1; i >= 0; i--)
                 {

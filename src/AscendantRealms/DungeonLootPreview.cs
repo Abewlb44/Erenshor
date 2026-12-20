@@ -94,6 +94,7 @@ namespace AscendantRealms
                 Save(Path.Combine(folder, name + "-procs.png"), procSheet, 16 * Cell, 10 * Cell);
             }
             WriteAttunedPreview(folder);
+            WriteSelfTest(folder);
             report.AppendLine();
             report.AppendLine("Sheets: one row per tier (Tier 1 at the top); gear sheet columns are gear kinds 0-20 in this order:");
             report.AppendLine("  " + string.Join(", ", Enumerable.Range(0, Bases.Length).Select(gear => $"{gear} {Bases[gear].Name}")));
@@ -133,6 +134,77 @@ namespace AscendantRealms
                 Save(Path.Combine(folder, table.Name.Replace(" ", "").Replace("'", "") + "-attuned.png"), sheet, columns * Cell, 10 * Cell);
             }
             File.WriteAllText(Path.Combine(folder, "attuned.txt"), report.ToString());
+        }
+
+
+        // In-game self-test, run with the preview: builds every attuned and trash item for real and checks it.
+        private static void WriteSelfTest(string folder)
+        {
+            var report = new StringBuilder();
+            int pass = 0, fail = 0;
+            var noLook = new List<string>();
+            void Check(bool ok, string what) { if (ok) pass++; else { fail++; if (fail <= 200) report.AppendLine("FAIL: " + what); } }
+            var everyone = templates.TryGetValue("Vithean Sea Salt Ring", out Item ring) ? ring.Classes : null;
+            foreach (var table in Tables)
+            for (int tier = 1; tier <= 10; tier++)
+            {
+                var bossNames = new HashSet<string>();
+                for (int family = 0; family < table.Families.Length; family++)
+                {
+                    if (!table.Families[family].Boss) continue;
+                    var entries = AttunedEntries(table, family, tier);
+                    for (int piece = 0; piece < entries.Length; piece++)
+                    {
+                        int entry = entries[piece];
+                        string where = $"{table.Name} T{tier} {table.Families[family].Name} piece {piece}";
+                        var item = Drop(table, family, tier, entry);
+                        Check(item != null, where + " builds");
+                        if (item == null) continue;
+                        bossNames.Add(item.ItemName);
+                        Check(Decode(item.Id, out var t2, out int f2, out int tier2, out int e2, out int g2) && t2 == table && f2 == family
+                            && tier2 == tier && e2 == entry && g2 == BaseIndex(table, family, tier, entry), where + " ID decodes: " + item.Id);
+                        Check(item.ItemName.Contains(AttunementOf(entry).Suffix), where + " name has attunement: " + item.ItemName);
+                        int grade = EmpowerGrade(entry, tier);
+                        Check(grade == 0 || item.ItemName.StartsWith(GradeNames[grade] + " ", StringComparison.Ordinal), where + " grade in name: " + item.ItemName);
+                        var glowing = GlowOf(item);
+                        Check(grade == 0 ? glowing == null : glowing != null && glowing.Value.Grade == grade, where + " glow matches grade");
+                        Check(item.Lore != null && item.Lore.Contains("Attuned · +"), where + " tooltip shows bonuses");
+                        Check(item.ItemIcon != null, where + " has icon");
+                        Check(item.Classes != null && item.Classes.Count > 0
+                            && item.Classes.All(kind => AttunedClassNames[(entry - AttunedEntry) % 16].Contains(kind.DisplayName)), where + " classes match attunement");
+                        if (everyone != null) Check(item.Classes.Count == AttunedClasses(entry, everyone).Count, where + " every matching class can use it");
+                        if (piece == 0)
+                            Check(item.WeaponDmg > 0 || item.Shield, where + " weapon has damage: " + item.ItemName);
+                        if (piece < 2 && string.IsNullOrEmpty(item.EquipmentToActivate)) noLook.Add(item.RequiredSlot.ToString());
+                    }
+                    foreach (int entry in BossEntries(table, family, tier, 3))
+                    {
+                        var item = Drop(table, family, tier, entry);
+                        Check(item != null, $"{table.Name} T{tier} boss regular entry {entry} builds");
+                        if (item != null) bossNames.Add(item.ItemName);
+                    }
+                }
+                for (int family = 0; family < table.Families.Length; family++)
+                {
+                    if (table.Families[family].Boss) continue;
+                    for (int entry = 0; entry < 2; entry++)
+                    {
+                        string where = $"{table.Name} T{tier} trash {table.Families[family].Name} entry {entry}";
+                        var item = Drop(table, family, tier, entry);
+                        Check(item != null, where + " builds");
+                        if (item == null) continue;
+                        Check(Decode(item.Id, out _, out int f2, out int tier2, out _, out _) && f2 == family && tier2 == tier
+                            && !table.Families[f2].Boss, where + " is trash loot of this tier");
+                        Check(!bossNames.Contains(item.ItemName), where + " differs from boss loot: " + item.ItemName);
+                        Check(item.ItemName.StartsWith(table.Tiers[tier - 1], StringComparison.Ordinal), where + " carries the tier name: " + item.ItemName);
+                        Check(GlowOf(item) == null, where + " does not glow");
+                    }
+                }
+            }
+            report.AppendLine("Weapons and armor with no worn model (vanilla has none for these slots): "
+                + string.Join(", ", noLook.GroupBy(slot => slot).Select(group => $"{group.Key} {group.Count()}")));
+            report.Insert(0, $"SELFTEST: {pass} passed, {fail} failed\n");
+            File.WriteAllText(Path.Combine(folder, "selftest.txt"), report.ToString());
         }
 
         private static Spell ProcOf(Item item) => item.IsWand ? item.WandEffect : item.IsBow ? item.BowEffect : item.WeaponProcOnHit;

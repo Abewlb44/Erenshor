@@ -453,6 +453,8 @@ namespace AscendantRealms
                 // Equipped gear can roll outside the native pools. Trash must never retain eligible Normal gear.
                 if (entry < 0 && (limitTrash || native.WeaponDmg > 0)) entry = sources.Length;
                 if (entry < 0) continue;
+                // Regular drops stay below the attuned range, whatever the size of the native pool.
+                entry = Math.Min(entry, AttunedEntry - 1);
                 if (limitTrash) candidates.Add((i, entry));
                 else Replace(i, PickBossEntry(entry));
             }

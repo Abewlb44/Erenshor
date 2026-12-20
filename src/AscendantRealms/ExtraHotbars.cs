@@ -130,22 +130,40 @@ namespace AscendantRealms
             root.anchorMin = root.anchorMax = Vector2.zero;
             root.pivot = new Vector2(0f, 1f);
             var bar = new Bar { Root = root, Vertical = vertical };
-            for (int i = 0; i < SlotsPerBar; i++)
+            try
             {
-                var copy = UnityEngine.Object.Instantiate(template.gameObject, root, false);
-                copy.name = "Extra Hotkey " + (i + 1);
-                var slot = copy.GetComponent<Hotkeys>();
-                // Drop whatever the template slot held before clearing, so ClearMe touches nothing of the original.
-                slot.AssignedSpell = null;
-                slot.AssignedSkill = null;
-                slot.AssignedItem = null;
-                slot.FunctionKey = -1;
-                slot.Cooldown = 0f;
-                slot.ClearMe();
-                if (slot.ActiveStanceIndicator) slot.ActiveStanceIndicator.SetActive(false);
+                for (int i = 0; i < SlotsPerBar; i++)
+                {
+                    var copy = UnityEngine.Object.Instantiate(template.gameObject, root, false);
+                    copy.name = "Extra Hotkey " + (i + 1);
+                    var slot = copy.GetComponent<Hotkeys>();
+                    // Never bound to a key, even for the frame before Tick runs (the copy inherits the template's key).
+                    slot.ActivateKey = KeyCode.None;
+                    slot.ActivateKey2 = KeyCode.None;
+                    slot.AxisCheck = "";
+                    slot.AltHotbar = false;
+                    // Vanilla finds its label in Start, a frame after creation; ClearMe needs it now.
+                    hotkeyText?.SetValue(slot, copy.GetComponentInChildren<Text>(true));
+                    // Drop whatever the template slot held before clearing, so ClearMe touches nothing of the original.
+                    slot.AssignedSpell = null;
+                    slot.AssignedSkill = null;
+                    slot.AssignedItem = null;
+                    slot.FunctionKey = -1;
+                    slot.Cooldown = 0f;
+                    slot.ClearMe();
+                    if (slot.ActiveStanceIndicator) slot.ActiveStanceIndicator.SetActive(false);
+                    bar.Slots.Add(slot);
+                }
+            }
+            catch
+            {
+                UnityEngine.Object.Destroy(root.gameObject);
+                throw;
+            }
+            foreach (var slot in bar.Slots)
+            {
                 slot.ind = Manager.AllHotkeys.Count;
                 Manager.AllHotkeys.Add(slot);
-                bar.Slots.Add(slot);
             }
             bars.Add(bar);
             Layout(bar);
@@ -251,7 +269,11 @@ namespace AscendantRealms
                 if (bars.Count < MaxBars)
                 {
                     var add = AddButton();
-                    if (add.width > 0f && GUI.Button(add, new GUIContent("+", "Add a hotbar"), handleStyle)) { AddBar(null, false); Save(); }
+                    if (add.width > 0f && GUI.Button(add, new GUIContent("+", "Add a hotbar"), handleStyle))
+                    {
+                        try { AddBar(null, false); Save(); }
+                        catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not add a hotbar: " + exception); }
+                    }
                 }
                 foreach (var (bar, grip, turn, remove) in Handles().ToArray())
                 {

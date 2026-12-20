@@ -640,7 +640,11 @@ namespace AscendantRealms
             if (tierIcon != null) item.ItemIcon = tierIcon;
             item.hideFlags = HideFlags.HideAndDontSave;
             item.ItemName = $"{table.Tiers[visualTier - 1]} {family.Title} {GearName(table, gear, template)}";
-            if (IsAttuned(entry)) item.ItemName += " " + AttunementOf(entry).Suffix;
+            if (IsAttuned(entry))
+            {
+                item.ItemName += " " + AttunementOf(entry).Suffix;
+                if (EmpowerGrade(entry, tier) > 0) item.ItemName = GradeNames[EmpowerGrade(entry, tier)] + " " + item.ItemName;
+            }
             else if (Enumerable.Range(0, entry).Any(previous => BaseIndex(table, familyIndex, visualTier, previous) == gear))
                 item.ItemName += $" {entry + 1}";
             if (visualTier != tier) item.ItemName += $" (T{tier})";

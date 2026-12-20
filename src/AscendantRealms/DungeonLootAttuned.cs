@@ -122,6 +122,49 @@ namespace AscendantRealms
         private static int AttunedPrimary(int tier) => Mathf.RoundToInt(1.5f + .85f * tier);
         private static int AttunedSecondary(int tier) => Math.Max(1, AttunedPrimary(tier) / 2);
 
+        // Empowered weapons: attuned weapons from Tier 4 glow while held and carry stronger attunement bonuses.
+        // Grade 1 Gleaming (Tiers 4-6, +25%), 2 Radiant (Tiers 7-9, +50%, motes), 3 Exalted (Tier 10, double).
+        private static readonly string[] GradeNames = { "", "Gleaming", "Radiant", "Exalted" };
+        private static readonly float[] GradePower = { 1f, 1.25f, 1.5f, 2f };
+
+        private static int EmpowerGrade(int entry, int tier) =>
+            !IsAttuned(entry) || AttunedPiece(entry) != 0 ? 0 : tier >= 10 ? 3 : tier >= 7 ? 2 : tier >= 4 ? 1 : 0;
+
+        private static int PrimaryAmount(int entry, int tier) => Mathf.RoundToInt(AttunedPrimary(tier) * GradePower[EmpowerGrade(entry, tier)]);
+        private static int SecondaryAmount(int entry, int tier) => Mathf.RoundToInt(AttunedSecondary(tier) * GradePower[EmpowerGrade(entry, tier)]);
+
+        // Glow colour per attunement, in attunement order; every damage type has its own.
+        private static readonly Color[] GlowColors =
+        {
+            new Color(1f, .42f, .1f),    // Embers: fire
+            new Color(.55f, .88f, 1f),   // Rime: frost
+            new Color(.98f, .95f, .4f),  // Storm: lightning
+            new Color(.78f, .35f, 1f),   // Arcane
+            new Color(.3f, .48f, 1f),    // Sorcery: magic
+            new Color(.45f, 1f, .2f),    // Venom: poison
+            new Color(.42f, .08f, .72f), // Void
+            new Color(.9f, .04f, .1f),   // Blood
+            new Color(.08f, .72f, .86f), // Tides: water
+            new Color(.9f, .92f, 1f),    // Blade: physical
+            new Color(.9f, .66f, .28f),  // Pack: pets
+            new Color(.45f, 1f, .72f),   // Mending: healing
+            new Color(1f, .82f, .35f),   // Blessings: buffs
+            new Color(.58f, .62f, .16f), // Withering: damage over time
+            new Color(1f, .98f, .78f),   // Radiance: auras
+            new Color(.5f, .64f, .86f)   // Bulwark: guarding
+        };
+
+        private static readonly string[] GlowNames =
+            { "ember", "frost", "lightning", "arcane", "sapphire", "venom", "void", "blood", "tidal", "steel", "amber", "verdant", "golden", "blight", "radiant", "slate" };
+
+        // The glow an equipped item shows, if it is an Empowered weapon.
+        internal static (Color Color, int Grade)? GlowOf(Item item)
+        {
+            if (item?.Id == null || !Decode(EquipmentEnchantments.OriginalId(item), out _, out _, out int tier, out int entry, out _)) return null;
+            int grade = EmpowerGrade(entry, tier);
+            return grade == 0 ? ((Color, int)?)null : (GlowColors[(entry - AttunedEntry) % 16], grade);
+        }
+
         private static string StatName(AtlasStat stat) => stat switch
         {
             AtlasStat.FireDamage => "fire damage",
@@ -157,7 +200,11 @@ namespace AscendantRealms
         private static string AttunedLore(int entry, int tier)
         {
             var attunement = AttunementOf(entry);
-            return $"\nAttuned · +{AttunedPrimary(tier)}% {StatName(attunement.Primary)} · +{AttunedSecondary(tier)}% {StatName(attunement.Secondary)}";
+            int grade = EmpowerGrade(entry, tier);
+            string lore = $"\nAttuned · +{PrimaryAmount(entry, tier)}% {StatName(attunement.Primary)} · +{SecondaryAmount(entry, tier)}% {StatName(attunement.Secondary)}";
+            if (grade > 0)
+                lore += $"\n{GradeNames[grade]} · glows {GlowNames[(entry - AttunedEntry) % 16]} when held · attunement +{Mathf.RoundToInt((GradePower[grade] - 1f) * 100f)}%";
+            return lore;
         }
 
         private static void ApplyAttunement(Item item, int entry, int tier)
@@ -194,8 +241,8 @@ namespace AscendantRealms
                         if (item?.Id == null || !Decode(EquipmentEnchantments.OriginalId(item), out _, out _, out int tier, out int entry, out _)
                             || !IsAttuned(entry)) continue;
                         var attunement = AttunementOf(entry);
-                        AttunedTotals[(int)attunement.Primary] += AttunedPrimary(tier);
-                        AttunedTotals[(int)attunement.Secondary] += AttunedSecondary(tier);
+                        AttunedTotals[(int)attunement.Primary] += PrimaryAmount(entry, tier);
+                        AttunedTotals[(int)attunement.Secondary] += SecondaryAmount(entry, tier);
                     }
             }
             return AttunedTotals[(int)stat];

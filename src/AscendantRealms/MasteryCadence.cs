@@ -101,6 +101,9 @@ namespace AscendantRealms
             }
             var spell = SpellConstellations.FromKey(key);
             if (spell == null || IsNativeSummon(spell)) return DefaultMasteryCadence;
+            // Invoke Storm keeps striking after the cast: one credit for the cast and one for each lightning strike.
+            if (spell.Id == InvokeStormSpellId)
+                return new MasteryCadence(StormStrikes * StormStrikeInterval + 1f, StormStrikes + 1);
             float cast = Mathf.Max(0f, spell.SpellChargeTime / 60f);
             float adjusted = CastTime(cast, spell, player) - cast * WorldrootGameplay.CastSpeedReduction(player) / 100f;
             float interval = WorldrootGameplay.ApplyTimingCurve(cast, adjusted, AtlasStat.CastSpeed, player)

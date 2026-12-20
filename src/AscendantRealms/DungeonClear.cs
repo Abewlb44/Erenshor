@@ -150,6 +150,7 @@ namespace AscendantRealms
         private static int ShownBossKills => Following ? shared.BossKills : run.BossKills;
         private static int ShownBosses => Following ? shared.Bosses : run.Bosses;
         private static bool ShownComplete => Following ? shared.Complete : run?.Complete == true;
+        internal static bool CompletedHere(string scene) => run != null && SceneManager.GetActiveScene().name == scene && ShownComplete;
 
         internal static void Tick()
         {
@@ -200,7 +201,7 @@ namespace AscendantRealms
             if (GameData.InCombat) confirmReset = false;
         }
 
-        private static bool Combatant(NPC npc) => CombatantInZone(npc, npc != null ? npc.gameObject.scene.name : null);
+        internal static bool Combatant(NPC npc) => CombatantInZone(npc, npc != null ? npc.gameObject.scene.name : null);
 
         private static bool CombatantInZone(NPC npc, string zone) => npc != null && !npc.SimPlayer && !npc.NeverAggro
             && !npc.TreasureChest && !npc.MiningNode && !npc.SummonedByPlayer
@@ -209,7 +210,7 @@ namespace AscendantRealms
             && character.MyFaction != Character.Faction.Villager && character.MyFaction != Character.Faction.GoodGuard
             && character.MyFaction != Character.Faction.GoodHuman && character.MyFaction != Character.Faction.OtherGood;
 
-        private static bool Boss(NPC npc, string zone) => npc != null && (IsRaid(zone)
+        internal static bool Boss(NPC npc, string zone) => npc != null && (IsRaid(zone)
             ? RaidBosses[zone].Contains(BossName(npc))
             : npc.GetComponent<Character>() is Character character && character.BossXp > 1f
                 || DungeonLoot.Boss(zone, npc.NPCName));
@@ -217,7 +218,7 @@ namespace AscendantRealms
         private static int Key(NPC npc) => SpawnOf(npc) is SpawnPoint spawn && spawn
             ? spawn.GetInstanceID() : npc.GetInstanceID();
 
-        private static string BossName(NPC npc) => string.IsNullOrWhiteSpace(npc.NPCName) ? npc.name : npc.NPCName.Trim();
+        internal static string BossName(NPC npc) => string.IsNullOrWhiteSpace(npc.NPCName) ? npc.name : npc.NPCName.Trim();
 
         private static bool AvailableSpawn(SpawnPoint spawn, Scene scene) => spawn != null
             && spawn.gameObject.scene == scene && spawn.isActiveAndEnabled && spawn.canSpawn
@@ -610,7 +611,7 @@ namespace AscendantRealms
             chest = null;
         }
 
-        private static IEnumerable<string> PlayersHere(string scene)
+        internal static IEnumerable<string> PlayersHere(string scene)
         {
             foreach (var friend in CoopInvites.Friends())
                 if (friend.Zone == scene && !string.IsNullOrEmpty(friend.Name)) yield return friend.Name;

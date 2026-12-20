@@ -42,6 +42,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      activeAtlas = this;
      try { CoopDifficulty.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op difficulty. " + exception); }
+     try { TierBossMechanics.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install boss mechanics. " + exception); }
      try { SavedSpellsKeeper.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install the saved spell fix. " + exception); }
      try { StormSpells.Install(atlasInput); }
@@ -86,6 +88,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      UpdateWellTravel();
      dungeonFinder.Update(GameData.PlayerStats);
      DungeonClear.Tick();
+     TierBossMechanics.Tick();
+     DungeonContracts.Tick();
      DungeonLoot.TickPreview();
      DungeonAuction.Tick();
      HeroicSlots.Tick();
@@ -132,7 +136,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (!Input.GetKeyDown(key)) return false;
      if (activeAtlas == null) return true;
      if (activeAtlas.open) activeAtlas.CloseWithEscape();
-     else activeAtlas.CloseWellTravel();
+     else if (!activeAtlas.CloseContractBoard()) activeAtlas.CloseWellTravel();
      return activeAtlas.escapeClosedFrame != Time.frameCount;
  }
 
@@ -161,7 +165,9 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
          fusion?.DrawSpellCast();
          if (!open)
          {
+             DrawContractBoard();
              DrawWellTravel();
+             DrawBossBanner();
              DungeonClear.Draw(skin, theme);
              CoopInvites.Draw(skin, theme);
              CoopTrade.Draw(skin, theme);
@@ -199,7 +205,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (!open && ExtraHotbars.Covers(position)) return true;
      var mouse = new Vector2(position.x, Screen.height - position.y);
      return open && atlas != null ? WindowBounds(out _, out _).Contains(mouse)
-         : travelButton.Contains(mouse) || travelWindow.Contains(mouse);
+         : travelButton.Contains(mouse) || travelWindow.Contains(mouse) || contractButton.Contains(mouse) || contractWindow.Contains(mouse);
  }
 
  static Vector2 ClampWindow(Vector2 position, Vector2 size) => new Vector2(

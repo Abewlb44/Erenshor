@@ -53,7 +53,7 @@ namespace AscendantRealms
                     for (string line; (line = reader.ReadLine()) != null;)
                     {
                         if (string.IsNullOrWhiteSpace(line) || line.StartsWith("#", StringComparison.Ordinal)) continue;
-                        var fields = line.Split('|');
+                        var fields = line.Split(new[] { '|' });
                         var area = new Area(fields);
                         if (area.MinLevel < 0 || area.MaxLevel < area.MinLevel)
                             throw new InvalidDataException("Invalid mob range for " + area.Scene);

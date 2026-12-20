@@ -216,6 +216,7 @@ namespace AscendantRealms
 
         private static void BeforePhysical(Character __instance, ref int __0, Character __3, ref int __6)
         {
+            if (TierBossMechanics.Resolving) return;
             var encounter = DamageEncounter(__instance, __3);
             if (encounter == null || encounter.Players <= 1) return;
             int rate = Rates(encounter.Kind).Damage;
@@ -225,6 +226,7 @@ namespace AscendantRealms
 
         private static void BeforeMagic(Character __instance, ref int __0, Character __3, ref int __5)
         {
+            if (TierBossMechanics.Resolving) return;
             var encounter = DamageEncounter(__instance, __3);
             if (encounter == null || encounter.Players <= 1) return;
             int rate = Rates(encounter.Kind).Damage;

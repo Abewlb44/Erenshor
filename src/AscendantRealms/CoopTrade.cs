@@ -140,6 +140,10 @@ namespace AscendantRealms
                 if (string.IsNullOrEmpty(from)) return false;
                 if (zone && text.Substring(ZoneMarker.Length).StartsWith("STORM|", StringComparison.Ordinal))
                     StormSpells.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
+                else if (zone && text.Substring(ZoneMarker.Length).StartsWith("BOSS|", StringComparison.Ordinal))
+                    TierBossMechanics.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
+                else if (zone && text.Substring(ZoneMarker.Length).StartsWith("CONTRACT|", StringComparison.Ordinal))
+                    DungeonContracts.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone) DungeonClear.ReceiveShared(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else Receive(from, text.Substring(Marker.Length).Split('|'));
             }

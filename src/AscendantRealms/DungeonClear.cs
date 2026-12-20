@@ -214,7 +214,14 @@ namespace AscendantRealms
         internal static bool Boss(NPC npc, string zone) => npc != null && (IsRaid(zone)
             ? RaidBosses[zone].Contains(BossName(npc))
             : npc.GetComponent<Character>() is Character character && character.BossXp > 1f && !Crowd(npc, zone)
-                || DungeonLoot.Boss(zone, npc.NPCName));
+                || DungeonLoot.Boss(zone, npc.NPCName)
+                || AddedBosses.TryGetValue(zone, out var added) && added.Contains(BossName(npc)));
+
+        // Dungeons where vanilla gives no enemy boss experience: the enemy that ends the dungeon is its boss here.
+        private static readonly Dictionary<string, HashSet<string>> AddedBosses = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
+        {
+            ["RipperPortal"] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Hypnic" }
+        };
 
         // Vanilla gives some ordinary monsters boss experience (Glowmere's 48 Skeletal Cutthroats). A name that more than
         // CrowdLimit spawn points or placements in its scene can produce is a regular enemy, not a boss.

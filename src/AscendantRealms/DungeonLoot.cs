@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -391,7 +391,7 @@ namespace AscendantRealms
 
         internal static float TrashTieredChance(int tier) => tier <= 0 ? 0f : Mathf.Lerp(.20f, .30f, (tier - 1) / 9f);
         internal const float PreviousTrashTableChance = .10f;
-        // Per kill, for trash that never rolls vanilla gear: a quarter of the gear-promotion chance (5% at T1 to 7.5% at T10).
+        // Per kill, for trash that rolled no vanilla gear: a quarter of the gear-promotion chance (5% at T1 to 7.5% at T10).
         internal static float GearlessTrashChance(int tier) => TrashTieredChance(tier) * .25f;
         private const int GearlessTrashKinds = 6;
 
@@ -471,8 +471,8 @@ namespace AscendantRealms
                     Replace(slot, entry, UnityEngine.Random.value < PreviousTrashTableChance);
                     if (replaced) keptSlot = slot;
                 }
-                // Trash whose vanilla pools hold no gear at all still has its own, smaller chance at a tiered piece.
-                else if (candidates.Count == 0 && sources.Length == 0 && !loot.ActualDrops.Any(IsDungeonGear)
+                // Trash that rolled no vanilla gear this kill (most never do, or only from rare pools) has its own, smaller chance.
+                else if (candidates.Count == 0 && !loot.ActualDrops.Any(IsDungeonGear)
                     && UnityEngine.Random.value < GearlessTrashChance(tier))
                 {
                     // Tier 1 has no earlier designs, and its tier-0 fallback needs a vanilla item to copy.

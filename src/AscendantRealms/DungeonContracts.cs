@@ -121,10 +121,10 @@ namespace AscendantRealms
             if (worthy) Advance(contract => contract.Scene == scene && contract.Kind == Kind.Patrol, null);
             if (worthy && UnityEngine.Random.value < .4f)
                 Advance(contract => contract.Scene == scene && contract.Kind == Kind.Relics, "You recover a relic");
-            if (boss && scene == TierBossMechanics.Scene)
+            if (boss && TierBossMechanics.Tiered(scene))
             {
                 if (blowsSeen.Contains(name) && !blowsTaken.Contains(name))
-                    Advance(contract => contract.Kind == Kind.Untouched && contract.Scene == scene, "Defeated without being hit by Crushing Blow");
+                    Advance(contract => contract.Kind == Kind.Untouched && contract.Scene == scene, "Defeated without being hit");
                 blowsSeen.Remove(name);
                 blowsTaken.Remove(name);
             }
@@ -225,9 +225,9 @@ namespace AscendantRealms
             var kinds = new List<Kind> { Kind.Relics, Kind.Patrol };
             if (hunts.Count > 0) kinds.Add(Kind.Hunt);
             if (zones.Any(zone => zone.Kind == TravelZones.Category.Dungeon && DungeonClear.IsDungeon(zone.Scene))) kinds.Add(Kind.Clear);
-            bool krakengard = zones.Any(zone => zone.Scene == TierBossMechanics.Scene);
-            if (krakengard && tier >= TierBossMechanics.BlowTier) kinds.Add(Kind.Untouched);
-            if (krakengard && tier >= TierBossMechanics.RitualTier) kinds.Add(Kind.Ritual);
+            var tiered = zones.Where(zone => TierBossMechanics.Tiered(zone.Scene)).ToList();
+            if (tiered.Count > 0 && tier >= TierBossMechanics.BlowTier) kinds.Add(Kind.Untouched);
+            if (tiered.Count > 0 && tier >= TierBossMechanics.RitualTier) kinds.Add(Kind.Ritual);
             for (int i = 0; i < Offers; i++)
             {
                 var kind = kinds[random.Next(kinds.Count)];
@@ -243,10 +243,10 @@ namespace AscendantRealms
                         contract.Scene = dungeons[random.Next(dungeons.Count)].Scene; contract.Needed = 1;
                         break;
                     case Kind.Untouched:
-                        contract.Scene = TierBossMechanics.Scene; contract.Needed = 1;
+                        contract.Scene = tiered[random.Next(tiered.Count)].Scene; contract.Needed = 1;
                         break;
                     case Kind.Ritual:
-                        contract.Scene = TierBossMechanics.Scene; contract.Needed = 2;
+                        contract.Scene = tiered[random.Next(tiered.Count)].Scene; contract.Needed = 2;
                         break;
                     case Kind.Relics:
                         contract.Scene = zones[random.Next(zones.Count)].Scene; contract.Needed = 5;
@@ -279,7 +279,7 @@ namespace AscendantRealms
             Kind.Relics => $"Relic Recovery in {ZoneName(contract.Scene)}",
             Kind.Patrol => $"Clear the Roads of {ZoneName(contract.Scene)}",
             Kind.Clear => $"Purge {ZoneName(contract.Scene)}",
-            Kind.Ritual => "Break the Rallying Ritual",
+            Kind.Ritual => $"Break the {TierBossMechanics.ThemeOf(contract.Scene).Ritual}",
             _ => "Untouched"
         };
 
@@ -289,8 +289,8 @@ namespace AscendantRealms
             Kind.Relics => $"Defeat enemies near your level in {ZoneName(contract.Scene)} to recover {contract.Needed} relics.",
             Kind.Patrol => $"Defeat {contract.Needed} enemies near your level in {ZoneName(contract.Scene)}.",
             Kind.Clear => $"Complete a full clear of {ZoneName(contract.Scene)}.",
-            Kind.Ritual => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.RitualTier}+), break a boss's Rallying Ritual {contract.Needed} times.",
-            _ => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.BlowTier}+), defeat a boss that used Crushing Blow without being hit by it."
+            Kind.Ritual => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.RitualTier}+), break a boss's {TierBossMechanics.ThemeOf(contract.Scene).Ritual} {contract.Needed} times.",
+            _ => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.BlowTier}+), defeat a boss that used {TierBossMechanics.ThemeOf(contract.Scene).Blow} without being hit by it."
         };
 
         internal static string SlotName(Item.SlotType slot) => slot switch

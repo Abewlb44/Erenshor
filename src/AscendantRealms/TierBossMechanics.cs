@@ -19,7 +19,24 @@ namespace AscendantRealms
     // player, so every player dodges for themselves.
     internal static class TierBossMechanics
     {
-        internal const string Scene = "Krakengard";
+        // Every dungeon with tiered loot, each with its own names for the same three moves.
+        internal readonly struct Theme
+        {
+            internal readonly string Blow, Ritual, Final;
+            internal Theme(string blow, string ritual, string final) { Blow = blow; Ritual = ritual; Final = final; }
+        }
+
+        internal static bool Tiered(string scene) => scene != null && DungeonLoot.ContractBosses().Any(boss => boss.Scene == scene);
+
+        internal static Theme ThemeOf(string scene) => scene switch
+        {
+            DungeonLoot.BonepitsScene => new Theme("Bone Slam", "Marrow Call", "Death Throes"),
+            DungeonLoot.IslandTombScene => new Theme("Tomb Quake", "Rite of the Ossuary", "Final Rite"),
+            _ => new Theme("Crushing Blow", "Rallying Ritual", "Last Stand")
+        };
+
+        private static string zone;
+        private static Theme Names => ThemeOf(zone);
         internal const int BlowTier = 3, RitualTier = 6, FinalTier = 10;
         private const float BlowRadius = 5f, BlowDelay = 3f, RitualSeconds = 5f, EmpowerSeconds = 25f;
         private const int BlowPercent = 40, FinalBlowPercent = 50;
@@ -108,11 +125,12 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             var scene = SceneManager.GetActiveScene();
-            if (player == null || GameData.Zoning || GameData.InCharSelect || scene.name != Scene)
+            if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name))
             {
                 if (Fights.Count > 0 || Telegraphs.Count > 0 || ritual != null) Reset();
                 return;
             }
+            if (zone != scene.name) { Reset(); zone = scene.name; }
             ResolveTelegraphs(player);
             if (Empowered.Count > 0)
                 foreach (var expired in Empowered.Where(entry => entry.Key == null || !entry.Key.Alive || entry.Value <= Time.time)
@@ -129,7 +147,7 @@ namespace AscendantRealms
             {
                 scanAt = Time.unscaledTime + 2f;
                 bosses = UnityEngine.Object.FindObjectsOfType<NPC>()
-                    .Where(npc => npc != null && npc.gameObject.scene == scene && DungeonClear.Combatant(npc) && DungeonClear.Boss(npc, Scene))
+                    .Where(npc => npc != null && npc.gameObject.scene == scene && DungeonClear.Combatant(npc) && DungeonClear.Boss(npc, scene.name))
                     .Select(npc => npc.GetComponent<Character>()).Where(character => character != null).ToList();
             }
             foreach (var boss in bosses)
@@ -155,7 +173,7 @@ namespace AscendantRealms
             {
                 fight.LastStand = true;
                 fight.NextBlow = Math.Min(fight.NextBlow, Time.time + 2f);
-                Announce(scene, $"{name} makes a Last Stand!");
+                Announce(scene, $"{name} begins its {Names.Final}!");
             }
             if (Time.time >= fight.NextBlow && !(ritual?.Boss == boss))
             {
@@ -185,7 +203,7 @@ namespace AscendantRealms
         }
 
         private static Character FindBoss(string name) => UnityEngine.Object.FindObjectsOfType<NPC>()
-            .Where(npc => npc != null && npc.gameObject.scene.name == Scene && DungeonClear.BossName(npc) == name)
+            .Where(npc => npc != null && npc.gameObject.scene.name == zone && DungeonClear.BossName(npc) == name)
             .Select(npc => npc.GetComponent<Character>()).FirstOrDefault(character => character != null && character.Alive);
 
         private static IEnumerable<Character> NearbyPlayers(Character boss)
@@ -208,7 +226,7 @@ namespace AscendantRealms
         {
             Telegraphs.Add(new Telegraph { Boss = boss, Center = center, Radius = radius, Resolve = Time.time + delay, Percent = percent });
             BlowStarted?.Invoke(boss);
-            ShowBanner($"{boss} winds up a Crushing Blow — get out of the red circle!", delay);
+            ShowBanner($"{boss} winds up a {Names.Blow} — get out of the red circle!", delay);
         }
 
         private static void ResolveTelegraphs(Stats player)
@@ -241,7 +259,7 @@ namespace AscendantRealms
                 try { me.MagicDamageMe(damage, false, GameData.DamageType.Magic, source, 0f, damage); }
                 catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Crushing Blow: " + exception.Message); }
                 finally { Resolving = false; }
-                UpdateSocialLog.LogAdd($"{blow.Boss}'s Crushing Blow hits you for {damage}.", "red");
+                UpdateSocialLog.LogAdd($"{blow.Boss}'s {Names.Blow} hits you for {damage}.", "red");
                 BlowLanded?.Invoke(blow.Boss);
             }
         }
@@ -276,7 +294,7 @@ namespace AscendantRealms
             {
                 if (rallied >= 4) break;
                 var ally = npc != null ? npc.GetComponent<Character>() : null;
-                if (ally == null || ally == boss || !ally.Alive || !DungeonClear.Combatant(npc) || DungeonClear.Boss(npc, Scene)
+                if (ally == null || ally == boss || !ally.Alive || !DungeonClear.Combatant(npc) || DungeonClear.Boss(npc, zone)
                     || Vector3.Distance(ally.transform.position, boss.transform.position) > 35f) continue;
                 ally.MyStats.HealMe(ally.MyStats.CurrentMaxHP);
                 Empowered[ally] = Time.time + EmpowerSeconds;
@@ -303,16 +321,16 @@ namespace AscendantRealms
             shownRitual = default;
             if (broken)
             {
-                ShowBanner($"The Rallying Ritual is broken!", 2f);
+                ShowBanner($"The {Names.Ritual} is broken!", 2f);
                 RitualBroken?.Invoke(name);
             }
-            else ShowBanner($"{name} completes the Rallying Ritual — its allies rally and strike harder!", 3f);
+            else ShowBanner($"{name} completes the {Names.Ritual} — its allies rally and strike harder!", 3f);
         }
 
         private static void ShowRitual(string boss, float seconds)
         {
             shownRitual = (boss, Time.time + seconds);
-            ShowBanner($"{boss} begins a Rallying Ritual — hit it hard or stun it to break it!", seconds);
+            ShowBanner($"{boss} begins the {Names.Ritual} — hit it hard or stun it to break it!", seconds);
         }
 
         private static void Announce(string scene, string message)
@@ -373,20 +391,24 @@ namespace AscendantRealms
             var old = GUI.contentColor;
             GUI.contentColor = Color.black;
             GUI.Label(new Rect(area.x + 2, area.y + 2, area.width, area.height), text, style);
-            GUI.contentColor = text.Contains("Ritual") ? new Color(.82f, .66f, 1f) : new Color(1f, .55f, .45f);
+            GUI.contentColor = (shownRitual.Boss != null || text.Contains(Names.Ritual)) ? new Color(.82f, .66f, 1f) : new Color(1f, .55f, .45f);
             GUI.Label(area, text, style);
             GUI.contentColor = old;
         }
 
         // The journal text shown in the Dungeon Finder and on the contract board.
-        internal static string[] Journal(int tier) => new[]
+        internal static string[] Journal(string scene, int tier)
         {
-            tier >= BlowTier ? "Crushing Blow (active): a red circle marks the ground under the boss's target. Step out within 3 seconds or take 40% of your health."
-                : $"Crushing Blow: from Tier {BlowTier}.",
-            tier >= RitualTier ? "Rallying Ritual (active): the boss channels for 5 seconds. Deal 5% of its health or stun it to break it; otherwise nearby enemies heal, join in and hit 35% harder."
-                : $"Rallying Ritual: from Tier {RitualTier}.",
-            tier >= FinalTier ? "Last Stand (active): below 40% health both come faster, and Crushing Blow marks two places."
-                : $"Last Stand: at Tier {FinalTier}."
-        };
+            var names = ThemeOf(scene);
+            return new[]
+            {
+            tier >= BlowTier ? $"{names.Blow} (active): a red circle marks the ground under the boss's target. Step out within 3 seconds or take 40% of your health."
+                : $"{names.Blow}: from Tier {BlowTier}.",
+            tier >= RitualTier ? $"{names.Ritual} (active): the boss channels for 5 seconds. Deal 5% of its health or stun it to break it; otherwise nearby enemies heal, join in and hit 35% harder."
+                : $"{names.Ritual}: from Tier {RitualTier}.",
+            tier >= FinalTier ? $"{names.Final} (active): below 40% health both come faster, and {names.Blow} marks two places."
+                : $"{names.Final}: at Tier {FinalTier}."
+            };
+        }
     }
 }

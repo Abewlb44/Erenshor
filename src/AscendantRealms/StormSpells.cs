@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Linq;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -29,6 +30,26 @@ namespace AscendantRealms
             if (misc == null || vesselSpell == null || vesselSource == null)
                 throw new MissingMemberException("SpellVessel storm spell members were not found.");
             harmony.Patch(misc, prefix: new HarmonyMethod(typeof(StormSpells), nameof(ResolveWeatherSpell)));
+            foreach (var cast in AccessTools.GetDeclaredMethods(typeof(CastSpell)).Where(method =>
+                (method.Name == "StartSpell" || method.Name == "StartSpellNoAnim")
+                && method.GetParameters().Length >= 2
+                && method.GetParameters()[0].ParameterType == typeof(Spell)
+                && method.GetParameters()[1].ParameterType == typeof(Stats)))
+                harmony.Patch(cast, prefix: new HarmonyMethod(typeof(StormSpells), nameof(UseCasterForWeatherRange))
+                { priority = Priority.First });
+        }
+
+        private static void UseCasterForWeatherRange(CastSpell __instance, Spell __0, ref Stats __1)
+        {
+            var player = GameData.PlayerStats;
+            // Native weather spells have zero range. Preserve the selected enemy for the separate perk targeting.
+            if (player != null && __instance.MyChar == player.Myself && FusionGameplay.IsWeatherTierSpell(__0))
+            {
+                __1 = player;
+                // The native check is strict: even zero distance fails against zero range.
+                float selfDistance = Vector3.Distance(__instance.transform.position, player.transform.position);
+                __0.SpellRange = Mathf.Max(__0.SpellRange, selfDistance + 1f);
+            }
         }
 
         private static bool ResolveWeatherSpell(SpellVessel __instance)

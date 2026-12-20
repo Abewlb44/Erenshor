@@ -10,7 +10,7 @@ namespace AscendantRealms
         private const float StormRadius = 4f;
         private (Stats Player, Spell Source, int Scene, float Expires, int Damage) stormLightning;
 
-        private static bool IsWeatherTierSpell(Spell spell) =>
+        internal static bool IsWeatherTierSpell(Spell spell) =>
             spell != null && (spell.Id == InvokeStormId || spell.Id == DissipateStormId);
 
         // This runs only after the native weather action resolves, after the game's normal cast checks.

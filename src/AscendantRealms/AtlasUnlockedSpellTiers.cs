@@ -77,7 +77,7 @@ public partial class AscendantRealmsPlugin
                     FusionPanel.DrawIcon(icon, new Rect(8, y + 7, 28, 28));
                     string level = item.Spell?.RequiredLevel > 0 ? $" · Level {item.Spell.RequiredLevel}" : "";
                     Text(new Rect(47, y + 2, 395, 21), item.Name + level, theme.RowName, AtlasBoardSkin.Light);
-                    Text(new Rect(47, y + 22, 407, 19), $"{GrandAtlas.Specs[item.Main.Branch]} · {GrandAtlas.Name(item.Main.Branch, item.Main.Node)}",
+                    Text(new Rect(47, y + 22, 407, 19), $"{atlas.BranchName(item.Main.Branch)} · {atlas.NodeName(item.Main.Branch, item.Main.Node)}",
                         theme.Column, Tint(item.Main.Branch));
                     Text(new Rect(463, y + 6, width - 580, 30), UnlockedTierStatus(item, GetSpellSearchRank(item)), detail, AtlasBoardSkin.Light);
                     if (GUI.Button(new Rect(width - 103, y + 7, 93, 28), "Go to node", theme.Action))

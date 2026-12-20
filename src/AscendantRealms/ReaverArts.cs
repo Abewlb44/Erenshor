@@ -187,21 +187,107 @@ namespace AscendantRealms
             if (spell == null || player == null) return;
             var info = ReaverArts[(int)art];
             spell.ManaCost = ReaverMana(art, player);
-            spell.Cooldown = info.Recharge;
+            spell.Cooldown = ReaverRecharge(art);
             spell.SpellChargeTime = 0f;
             spell.SpellRange = info.Range > 0f ? info.Range : ReaverRadius(art);
             string range = info.Range > 0f ? $" · {info.Range:0}m" : info.Range == 0f ? $" · {ReaverRadius(art):0}m around you" : " · Self";
             string cost = info.Mana > 0 ? $"{spell.ManaCost} mana" : art == ReaverArt.BloodPact ? "10% of current health" : "No mana";
             int rank = ReaverRank(art);
             spell.SpellDesc = ReaverDescription(art, player)
-                + $"\n{cost} · Instant · {info.Recharge:0}s recharge{range}" + (rank > 0 ? $" · Rank +{rank}" : "");
+                + $"\n{cost} · Instant · {ReaverRecharge(art):0.#}s recharge{range}" + (rank > 0 ? $" · Rank +{rank}" : "");
         }
 
         internal float ReaverCooldownRemaining(ReaverArt art) =>
             Math.Max(0f, Math.Max(reaverCooldowns[(int)art], reaverGlobalUntil) - Time.time);
 
-        private static int ReaverMana(ReaverArt art, Stats player) => ReaverArts[(int)art].Mana <= 0 ? 0
-            : Mathf.Max(1, Mathf.RoundToInt(ReaverArts[(int)art].Mana * PaladinManaLevelShare(player?.Level ?? 1)));
+        private int ReaverMana(ReaverArt art, Stats player) => ReaverArts[(int)art].Mana <= 0 ? 0
+            : Mathf.Max(1, Mathf.RoundToInt(ReaverArts[(int)art].Mana * PaladinManaLevelShare(player?.Level ?? 1) * (1f - ReaverManaCut(art))));
+
+        // --- Spell tiers: five perks per role, unlocked at fusion ranks +2, +4, +6, +8 and +10 -----------------------
+
+        internal static string[] ReaverTierPerks(ReaverArt art) => ReaverArts[(int)art].Role switch
+        {
+            ReaverRole.Builder => new[]
+            {
+                "10% shorter recharge.",
+                "Applies 1 extra Corruption.",
+                "+10% damage to a target already carrying 3 or more Corruption.",
+                "Grants 1 extra Soul.",
+                "Your next Detonator or Reaper gains +25% instead of +15% from the Builder combo."
+            },
+            ReaverRole.Detonator => new[]
+            {
+                "10% lower mana cost.",
+                "+10% damage.",
+                "15% shorter recharge.",
+                "+15% damage.",
+                "Hitting 3 or more enemies with one cast grants 1 Soul."
+            },
+            ReaverRole.Reaper => new[]
+            {
+                "10% lower mana cost.",
+                "+12% damage to enemies at or below 35% health.",
+                "15% shorter recharge.",
+                "+15% damage.",
+                "A killing blow refunds half the recharge and grants 1 Soul."
+            },
+            _ => new[]
+            {
+                "10% shorter recharge.",
+                "Casting heals you for 4% of your max health.",
+                "Casting grants 1 Soul.",
+                "A further 15% shorter recharge (25% in total).",
+                "Casting raises your armor by 10% for 10s."
+            }
+        };
+
+        internal AtlasTextSection ReaverTierSection(ReaverArt art) =>
+            KeystoneMilestoneRows(ReaverTierPerks(art), ReaverRank(art), nodeOwned: true);
+
+        private float ReaverManaCut(ReaverArt art) =>
+            ReaverPayoff(art) && ReaverRank(art) >= 2 ? .10f : 0f;
+
+        internal float ReaverRecharge(ReaverArt art)
+        {
+            var info = ReaverArts[(int)art];
+            int rank = ReaverRank(art);
+            float cut = info.Role switch
+            {
+                ReaverRole.Builder => rank >= 2 ? .10f : 0f,
+                ReaverRole.Warden => rank >= 8 ? .25f : rank >= 2 ? .10f : 0f,
+                _ => rank >= 6 ? .15f : 0f
+            };
+            return info.Recharge * (1f - cut);
+        }
+
+        private int reaverCastHits;
+        private bool reaverCastKill;
+        private float reaverComboBonus = .15f;
+
+        // Perks that follow a whole cast rather than a single hit.
+        private void ApplyReaverCastTiers(Stats player, ReaverArt art)
+        {
+            var info = ReaverArts[(int)art];
+            int rank = ReaverRank(art);
+            switch (info.Role)
+            {
+                case ReaverRole.Detonator:
+                    if (rank >= 10 && reaverCastHits >= 3) GainSouls(1);
+                    break;
+                case ReaverRole.Reaper:
+                    if (rank >= 10 && reaverCastKill)
+                    {
+                        reaverCooldowns[(int)art] -= ReaverRecharge(art) / 2f;
+                        GainSouls(1);
+                    }
+                    break;
+                case ReaverRole.Warden:
+                    if (rank >= 4) player.HealMe(Mathf.Max(1, Pct(player.CurrentMaxHP, 4)));
+                    if (rank >= 6) GainSouls(1);
+                    if (rank >= 10) FortifyRank(player.Myself, 10, 10f, defenseKey: ReaverKey(art));
+                    break;
+            }
+        }
 
         private static bool HasReaverTwoHander
         {
@@ -233,11 +319,17 @@ namespace AscendantRealms
             if (foe != null && reaperMarks.TryGetValue(foe, out float marked) && marked > Time.time) bonus += .12f;
             if (ascensionUntil > Time.time) bonus += .30f;
             if (bloodPactUntil > Time.time) bonus += .20f;
+            int rank = ReaverRank(art);
+            var role = ReaverArts[(int)art].Role;
             if (ReaverPayoff(art))
             {
-                if (reaverCombo.Until > Time.time) bonus += .15f;
-                if (ReaverRank(art) >= 8) bonus += .15f;
+                if (reaverCombo.Until > Time.time) bonus += reaverComboBonus;
+                if (rank >= 8) bonus += .15f;
             }
+            if (role == ReaverRole.Builder && rank >= 6 && CorruptionOn(foe) >= 3) bonus += .10f;
+            if (role == ReaverRole.Detonator && rank >= 4) bonus += .10f;
+            if (role == ReaverRole.Reaper && rank >= 4 && foe != null && foe.MyStats != null
+                && foe.MyStats.CurrentHP <= foe.MyStats.CurrentMaxHP * .35f) bonus += .12f;
             return 1f + bonus;
         }
 
@@ -363,15 +455,22 @@ namespace AscendantRealms
             int mana = ReaverMana(art, player);
             if (player.CurrentMana < mana) { Status = $"Requires {mana} mana."; return false; }
             player.CurrentMana -= mana;
-            reaverCooldowns[(int)art] = Time.time + info.Recharge;
+            reaverCooldowns[(int)art] = Time.time + ReaverRecharge(art);
             reaverGlobalUntil = Time.time + ReaverGlobalCooldown;
             var animator = caster.GetMyAnim();
             animator?.ResetTrigger("CastAtkEnd");
             animator?.SetTrigger("CastAtk");
             Schedule(player, .35f, () => { if (caster) caster.GetMyAnim()?.SetTrigger("CastAtkEnd"); });
+            reaverCastHits = 0;
+            reaverCastKill = false;
             ReleaseReaverArt(player, art, target);
+            ApplyReaverCastTiers(player, art);
             // Builder → payoff combo: the next Detonator or Reaper within 6s is stronger; a different family adds a Soul.
-            if (info.Role == ReaverRole.Builder) reaverCombo = (art, Time.time + ReaverComboWindow);
+            if (info.Role == ReaverRole.Builder)
+            {
+                reaverCombo = (art, Time.time + ReaverComboWindow);
+                reaverComboBonus = ReaverRank(art) >= 10 ? .25f : .15f;
+            }
             else if (ReaverPayoff(art) && reaverCombo.Until > Time.time)
             {
                 if (GrandAtlas.MotherOf(ReaverArts[(int)reaverCombo.Art].Branch) != GrandAtlas.MotherOf(info.Branch)) GainSouls(1);
@@ -388,6 +487,11 @@ namespace AscendantRealms
             int dealt = Hit(player.Myself, foe, amount, canOpen: true, type: school ?? ReaverArts[(int)art].School,
                 spellName: spell.SpellName, periodic: periodic, spellSource: spell);
             if (dealt > 0 && ascensionUntil > Time.time) player.HealMe(Mathf.Max(1, Pct(dealt, 10)));
+            if (dealt > 0 && !periodic)
+            {
+                reaverCastHits++;
+                if (!foe.Alive) reaverCastKill = true;
+            }
             return dealt;
         }
 
@@ -964,8 +1068,9 @@ namespace AscendantRealms
                 _ => ""
             };
             int rank = ReaverRank(art);
-            string perks = info.Role == ReaverRole.Builder ? $"Rank +4: +1 Corruption · Rank +8: +1 Soul{(rank >= 8 ? " (active)" : rank >= 4 ? " · +4 active" : "")}"
-                : ReaverPayoff(art) ? $"After a Builder: +15% (other family: +1 Soul) · Rank +8: +15%{(rank >= 8 ? " (active)" : "")}" : null;
+            int tiers = Math.Min(5, rank / 2);
+            string perks = (ReaverPayoff(art) ? "After a Builder: +15% (other family: +1 Soul)\n" : "")
+                + $"Spell tier {tiers}/5" + (tiers < 5 ? $" · next tier perk at rank +{2 * tiers + 2}" : " · all tier perks active");
             return $"{info.Role} · {ReaverConstellations.FamilyName(info.Branch)}\n{text}" + (perks != null ? "\n" + perks : "");
         }
 

@@ -779,9 +779,10 @@ namespace AscendantRealms
         {
             var route = SpellConstellations.For(spell);
             bool nodeOwned = HasSpellTierNode(spell);
-            bool paladin = IsPaladin(GameData.PlayerStats);
-            string branch = paladin ? PaladinConstellations.Name(route.Branch) : GrandAtlas.Specs[route.Branch];
-            string node = paladin ? PaladinConstellations.NodeName(route.Branch, route.Node) : GrandAtlas.Name(route.Branch, route.Node);
+            bool paladin = IsPaladin(GameData.PlayerStats), reaver = IsReaver(GameData.PlayerStats);
+            string branch = paladin ? PaladinConstellations.Name(route.Branch) : reaver ? ReaverConstellations.Name(route.Branch) : GrandAtlas.Specs[route.Branch];
+            string node = paladin ? PaladinConstellations.NodeName(route.Branch, route.Node)
+                : reaver ? ReaverConstellations.NodeName(route.Branch, route.Node) : GrandAtlas.Name(route.Branch, route.Node);
             var requirement = new AtlasTextSection("Atlas tier unlock",
                 $"{branch} · {node} · {(nodeOwned ? "Allocated" : "Allocate to unlock tier perks")}");
             if (IsWeatherTierSpell(spell)) return new[]

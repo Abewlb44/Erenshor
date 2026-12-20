@@ -60,58 +60,64 @@ public static class ReaverIconPainter
         return Render(index, pal, groups);
     }
 
-    static Bitmap Render(int index, Palette pal, List<Group> groups)
+    // Keystone spells: full-bleed square tiles with a thin dark bevel, like the Druid's spell icons.
+    // Atlas nodes (round): a full-bleed disc with a transparent outside, like the Druid's talent icons.
+    static Bitmap Render(int index, Palette pal, List<Group> groups, bool round = false)
     {
         var bmp = new Bitmap(S, S, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.Black);
-            var plate = RoundRect(14, 14, S - 28, S - 28, 64);
+            g.Clear(Color.Transparent);
+            var plate = new GraphicsPath();
+            if (round) plate.AddEllipse(2, 2, S - 4, S - 4);
+            else plate.AddRectangle(new RectangleF(0, 0, S, S));
             var rnd = new Random(index * 7919 + 17);
             using (var bg = new PathGradientBrush(plate))
             {
-                bg.CenterPoint = new PointF(C, C * .85f);
-                bg.CenterColor = Mix(pal.Bg, pal.Accent, .45f);
-                bg.SurroundColors = new[] { Color.FromArgb(4, 3, 8) };
+                bg.CenterPoint = new PointF(C, C * .9f);
+                bg.CenterColor = Mix(pal.Bg, pal.Accent, .5f);
+                bg.SurroundColors = new[] { Color.FromArgb(5, 3, 9) };
                 g.FillPath(bg, plate);
             }
             g.SetClip(plate);
-            // Painted backdrop: drifting smoke in the family colour, dark clouds, light rays and embers.
-            for (int i = 0; i < 7; i++)
-                SoftBlob(g, (float)rnd.NextDouble() * S, (float)rnd.NextDouble() * S, 70 + (float)rnd.NextDouble() * 110,
-                    Color.FromArgb(55 + rnd.Next(45), Mix(pal.Bg, pal.Accent, .3f + (float)rnd.NextDouble() * .4f)));
-            for (int i = 0; i < 4; i++)
-                SoftBlob(g, (float)rnd.NextDouble() * S, (i % 2 == 0 ? .8f : .1f) * S + (float)rnd.NextDouble() * 60, 90 + (float)rnd.NextDouble() * 80,
-                    Color.FromArgb(120, 2, 1, 6));
-            for (int i = 0; i < 14; i++)
+            for (int i = 0; i < 5; i++)
+                SoftBlob(g, (float)rnd.NextDouble() * S, (float)rnd.NextDouble() * S, 90 + (float)rnd.NextDouble() * 110,
+                    Color.FromArgb(50 + rnd.Next(40), Mix(pal.Bg, pal.Accent, .35f + (float)rnd.NextDouble() * .35f)));
+            SoftBlob(g, C, C, 175, Color.FromArgb(150, pal.Accent));
+            SoftBlob(g, C, C, 95, Color.FromArgb(60, pal.Light));
+            for (int i = 0; i < 10; i++)
             {
-                double a = i * Math.PI / 7 + rnd.NextDouble() * .2;
-                var ray = new GraphicsPath();
-                ray.AddPolygon(new[] { P(C, C), P(C + (float)Math.Cos(a - .05) * 260, C + (float)Math.Sin(a - .05) * 260),
-                    P(C + (float)Math.Cos(a + .05) * 260, C + (float)Math.Sin(a + .05) * 260) });
-                using (var b = new PathGradientBrush(ray)) { b.CenterPoint = P(C, C); b.CenterColor = Color.FromArgb(34, pal.Light); b.SurroundColors = new[] { Color.FromArgb(0, pal.Accent), Color.FromArgb(0, pal.Accent), Color.FromArgb(0, pal.Accent) }; g.FillPath(b, ray); }
-                ray.Dispose();
+                float x = (float)rnd.NextDouble() * S, y = (float)rnd.NextDouble() * S, r = 3f + (float)rnd.NextDouble() * 3f;
+                SoftBlob(g, x, y, r * 3.5f, Color.FromArgb(90, pal.Accent));
+                using (var b = new SolidBrush(Color.FromArgb(150 + rnd.Next(100), pal.Light))) g.FillEllipse(b, x - r, y - r, 2 * r, 2 * r);
             }
-            SoftBlob(g, C, C, 170, Color.FromArgb(130, pal.Accent));
-            SoftBlob(g, C, C, 90, Color.FromArgb(40, pal.Light));
-            for (int i = 0; i < 34; i++)
-            {
-                float x = (float)rnd.NextDouble() * S, y = (float)rnd.NextDouble() * S, r = 1.5f + (float)rnd.NextDouble() * 3.5f;
-                if (i % 4 == 0) SoftBlob(g, x, y, r * 4, Color.FromArgb(70, pal.Accent));
-                using (var b = new SolidBrush(Color.FromArgb(60 + rnd.Next(150), pal.Light))) g.FillEllipse(b, x - r, y - r, 2 * r, 2 * r);
-            }
+            // The symbol fills more of the tile, so it stays readable at hotbar and Atlas sizes.
+            float zoom = round ? 1.2f : 1.14f;
+            g.TranslateTransform(C, C); g.ScaleTransform(zoom, zoom); g.TranslateTransform(-C, -C);
             int n = 0;
             foreach (var group in groups) Draw(g, group, pal, index * 101 + n++);
-            // Vignette over everything, like a painted tile's darkened rim.
-            for (int k = 0; k < 10; k++)
-                using (var pen = new Pen(Color.FromArgb(22, 0, 0, 0), 12 + k * 7) { LineJoin = LineJoin.Round }) g.DrawPath(pen, plate);
+            g.ResetTransform();
+            for (int k = 0; k < 8; k++)
+                using (var pen = new Pen(Color.FromArgb(20, 0, 0, 0), 10 + k * 8)) g.DrawPath(pen, plate);
             g.ResetClip();
-            Frame(g, plate);
+            if (round)
+            {
+                using (var rim = new Pen(Color.FromArgb(230, 6, 3, 10), 8)) g.DrawEllipse(rim, 6, 6, S - 12, S - 12);
+                using (var lip = new Pen(Color.FromArgb(110, pal.Light), 2.5f)) g.DrawEllipse(lip, 11, 11, S - 22, S - 22);
+            }
+            else
+            {
+                using (var rim = new Pen(Color.FromArgb(240, 4, 2, 8), 10)) g.DrawRectangle(rim, 5, 5, S - 10, S - 10);
+                using (var light = new Pen(Color.FromArgb(120, Mix(pal.Light, Color.White, .4f)), 3)) { g.DrawLine(light, 11, 11, S - 11, 11); g.DrawLine(light, 11, 11, 11, S - 11); }
+                using (var dark = new Pen(Color.FromArgb(160, Mix(pal.Bg, Color.Black, .6f)), 3)) { g.DrawLine(dark, S - 11, 11, S - 11, S - 11); g.DrawLine(dark, 11, S - 11, S - 11, S - 11); }
+            }
+            plate.Dispose();
         }
         var small = new Bitmap(Tile, Tile, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(small))
         {
+            g.Clear(Color.Transparent);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.DrawImage(bmp, new Rectangle(0, 0, Tile, Tile));
@@ -131,6 +137,7 @@ public static class ReaverIconPainter
 
     static void Draw(Graphics g, Group group, Palette pal, int seed)
     {
+        var baseTransform = g.Transform;
         if (group.Paths.Count == 0) return;
         int alpha = group.Light.A;
         bool solid = group.Glow;
@@ -145,7 +152,7 @@ public static class ReaverIconPainter
             using (var b = new SolidBrush(Color.FromArgb(110, 0, 0, 0))) foreach (var p in group.Paths) g.FillPath(b, p);
             for (int k = 0; k < 4; k++)
                 using (var pen = new Pen(Color.FromArgb(26, 0, 0, 0), 6 + k * 8) { LineJoin = LineJoin.Round }) foreach (var p in group.Paths) g.DrawPath(pen, p);
-            g.ResetTransform();
+            g.Transform = baseTransform;
             // Coloured aura with a hot core.
             for (int k = 0; k < 8; k++)
                 using (var pen = new Pen(Color.FromArgb(k < 6 ? 26 : 70, k < 6 ? pal.Accent : pal.Light), 56 - k * 6) { LineJoin = LineJoin.Round })
@@ -178,7 +185,7 @@ public static class ReaverIconPainter
             float key = Math.Max(bounds.Width, bounds.Height) * .45f, thin = Math.Min(bounds.Width, bounds.Height);
             SoftBlob(g, bounds.Left + bounds.Width * .3f, bounds.Top + bounds.Height * .25f, key, Color.FromArgb(thin > 120 ? 45 : 20, 255, 255, 255));
             var rnd = new Random(seed);
-            int specks = (int)(bounds.Width * bounds.Height / 90);
+            int specks = (int)(bounds.Width * bounds.Height / 400);
             for (int i = 0; i < specks; i++)
             {
                 float x = bounds.Left + (float)rnd.NextDouble() * bounds.Width, y = bounds.Top + (float)rnd.NextDouble() * bounds.Height;
@@ -186,7 +193,7 @@ public static class ReaverIconPainter
                 bool dark = rnd.Next(2) == 0;
                 using (var b = new SolidBrush(dark ? Color.FromArgb(28, 0, 0, 0) : Color.FromArgb(22, 255, 255, 255))) g.FillEllipse(b, x - r, y - r, 2 * r, 2 * r);
             }
-            for (int i = 0; i < specks / 30; i++)
+            for (int i = 0; i < 0; i++)
             {
                 float x = bounds.Left + (float)rnd.NextDouble() * bounds.Width, y = bounds.Top + (float)rnd.NextDouble() * bounds.Height;
                 using (var pen = new Pen(Color.FromArgb(20, rnd.Next(2) == 0 ? Color.Black : Color.White), 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
@@ -196,13 +203,13 @@ public static class ReaverIconPainter
             {
                 g.TranslateTransform(-2.5f, -3);
                 foreach (var p in group.Paths) g.DrawPath(rim, p);
-                g.ResetTransform();
+                g.Transform = baseTransform;
             }
             using (var rim = new Pen(Color.FromArgb(150, Mix(group.Base, Color.Black, .55f)), 8) { LineJoin = LineJoin.Round })
             {
                 g.TranslateTransform(3, 4);
                 foreach (var p in group.Paths) g.DrawPath(rim, p);
-                g.ResetTransform();
+                g.Transform = baseTransform;
             }
             SoftBlob(g, bounds.Left + bounds.Width * .28f, bounds.Top + bounds.Height * .2f, Math.Min(bounds.Width, bounds.Height) * .12f + 4, Color.FromArgb(200, 255, 255, 255));
         }
@@ -250,7 +257,7 @@ public static class ReaverIconPainter
         using (var sheet = new Bitmap(4 * Tile, 5 * Tile, PixelFormat.Format32bppArgb))
         using (var g = Graphics.FromImage(sheet))
         {
-            g.Clear(Color.Black);
+            g.Clear(Color.Transparent);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             for (int i = 0; i < 20; i++)
@@ -258,7 +265,7 @@ public static class ReaverIconPainter
                 var pal = NodePalette(i);
                 var groups = new List<Group>();
                 ComposeNode(i, pal, groups);
-                using (var icon = Render(100 + i, pal, groups))
+                using (var icon = Render(100 + i, pal, groups, round: true))
                     g.DrawImage(icon, new Rectangle(i % 4 * Tile, i / 4 * Tile, Tile, Tile));
             }
             sheet.Save(output, ImageFormat.Png);

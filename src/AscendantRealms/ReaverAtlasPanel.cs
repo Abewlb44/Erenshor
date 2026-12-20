@@ -18,9 +18,14 @@ public partial class AscendantRealmsPlugin
             int keystone = index >= 0 && GrandAtlas.IsKeystone(index) ? index : index < 0 ? 18 : -1;
             if (keystone >= 0 && FusionGameplay.TryReaverArt(constellation, keystone, out var art))
                 icon = fusion.ReaverSpell(art).SpellIcon;
-            else if (index >= 0 && tier >= 1) icon = fusion.ReaverNodeIcon(constellation, index);
+            else if (index >= 0 && tier >= 1)
+            {
+                // Stat icons are round, drawn at the Druid talent icons' size.
+                icon = fusion.ReaverNodeIcon(constellation, index);
+                if (icon != null) { FusionPanel.DrawIcon(icon, NodeBounds(point, size * .72f), frame: false); return; }
+            }
         }
-        if (icon != null) FusionPanel.DrawIcon(icon, NodeBounds(point, size * .50f), frame: false);
+        if (icon != null) FusionPanel.DrawIcon(icon, NodeBounds(point, size * .53f), frame: false);
         else AtlasNodeArt.DrawCentered(point, size * .47f, Emblem(index >= 0 && GrandAtlas.IsKeystone(index) ? 21 : constellation), Tint(constellation));
     }
 
@@ -42,8 +47,11 @@ public partial class AscendantRealmsPlugin
 
         var sections = new List<AtlasTextSection>();
         if (castable)
+        {
             sections.Add(new AtlasTextSection("Spell effects", AtlasTextSection.LinesOf(
                 fusion.ReaverDescription(art, GameData.PlayerStats))));
+            sections.Add(fusion.ReaverTierSection(art));
+        }
         else if (keystone)
             sections.Add(new AtlasTextSection("Keystone", $"{ReaverConstellations.FamilyName(branch)} keystone. Allocate it to learn its spell."));
         else

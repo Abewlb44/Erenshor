@@ -76,6 +76,7 @@ namespace AscendantRealms
             : (Family + Entry + Tier) % 3 == 0 ? AlternateMaterials[Tier - 1] : TierMaterials[Tier - 1];
         internal bool Reverse => (Family + Tier + Entry) % 4 == 2;
         internal string Notes => $"{Maker} · {Titles[(int)Specialty]}";
+        internal string RoleTitle => Titles[(int)Specialty];
 
         private bool SharedAccessory => Basis is 12 or 15; // Signets and belts stay open to every class.
 

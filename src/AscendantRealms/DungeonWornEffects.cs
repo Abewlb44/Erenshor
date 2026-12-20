@@ -64,6 +64,16 @@ namespace AscendantRealms
                     (1, 1 or 4 or 5 or 13) => Effect.SivakayasTouch,
                     _ => null
                 },
+                // Dungeons without a hand-made table: by loot group and gear kind.
+                _ when DungeonLoot.GenericScene(scene) => (family % 4, gear) switch
+                {
+                    (0 or 2, 6 or 7 or 9 or 10 or DungeonLoot.ShieldBase or DungeonLoot.ShoulderBase) => Effect.Breakwater,
+                    (1 or 3, 8 or 11 or 13 or 14) => Effect.Regeneration,
+                    (0 or 1, 0 or 3 or DungeonLoot.TwoHandedBase or DungeonLoot.DaggerBase) => Effect.Nourished,
+                    (2 or 3, 1 or 4 or 5 or 12) => Effect.Candleward,
+                    (_, DungeonLoot.GlovesBase) => Effect.MinorProtection,
+                    _ => null
+                },
                 _ => null
             };
             if (item.Instrument)

@@ -286,7 +286,7 @@ namespace AscendantRealms
             ___CurrentRes += FusionGameplay.AuraStatPoints(__instance, FusionGameplay.AuraStat.Resonance);
             var atlas = AtlasFor(__instance);
             if (atlas == null) return;
-            ___AtkRollModifier += SquiresDiscipline.AttackRoll(__instance);
+            ___AtkRollModifier += SquiresDiscipline.AttackRoll(__instance) + AdventurersGrit.AttackRoll(__instance);
             ___CurrentMaxMana += StartingManaBonus;
             __instance.CurrentMaxHP = ScalePercent(__instance.CurrentMaxHP,
                 CombinedBonus(__instance, AtlasStat.Health, EquipmentEnchantments.Kind.Fortified))

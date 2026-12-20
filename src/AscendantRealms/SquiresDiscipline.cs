@@ -7,7 +7,7 @@ namespace AscendantRealms
     {
         internal const string Name = "Squire's Discipline";
         internal const int FadeLevel = 25;
-        private const float MaxAttackRoll = 20f, FloorAttackRoll = 8f;
+        internal const float MaxAttackRoll = 20f, FloorAttackRoll = 8f;
         private const float MaxMeleeDamagePercent = 130f, FloorMeleeDamagePercent = 37.5f;
         private const float MaxManaRegenerationPercent = 100f, FloorManaRegenerationPercent = 25f;
 
@@ -35,7 +35,8 @@ namespace AscendantRealms
         }
     }
 
-    // Every other class: a starting auto-attack bonus that fades out by level 20, so early fights go faster.
+    // Every other class: a starting auto-attack bonus that fades out by level 20, so early fights go faster, and the same
+    // attack roll bonus as the Paladin (+20 at level 1, fading to a permanent +8 from level 25).
     internal static class AdventurersGrit
     {
         internal const string Name = "Adventurer's Grit";
@@ -48,10 +49,13 @@ namespace AscendantRealms
         internal static float MeleeDamagePercent(Stats stats) => !Applies(stats) ? 0f
             : MaxMeleeDamagePercent * Mathf.Clamp01((FadeLevel - stats.Level) / (float)(FadeLevel - 1));
 
-        internal static string[] Describe(Stats stats) => !Applies(stats) || stats.Level >= FadeLevel ? null : new[]
+        internal static int AttackRoll(Stats stats) => !Applies(stats) ? 0 : Mathf.RoundToInt(Mathf.Max(SquiresDiscipline.FloorAttackRoll,
+            SquiresDiscipline.MaxAttackRoll * Mathf.Clamp01((SquiresDiscipline.FadeLevel - stats.Level) / (float)(SquiresDiscipline.FadeLevel - 1))));
+
+        internal static string[] Describe(Stats stats) => !Applies(stats) ? null : new[]
         {
-            $"+{MeleeDamagePercent(stats):0.#}% auto-attack damage",
-            $"Starts at +{MaxMeleeDamagePercent:0}% at level 1 and fades out by level {FadeLevel}."
+            stats.Level < FadeLevel ? $"+{AttackRoll(stats)} attack roll · +{MeleeDamagePercent(stats):0.#}% auto-attack damage" : $"+{AttackRoll(stats)} attack roll",
+            $"Auto-attack damage starts at +{MaxMeleeDamagePercent:0}% at level 1 and fades out by level {FadeLevel}. Attack roll starts at +{SquiresDiscipline.MaxAttackRoll:0} and settles at +{SquiresDiscipline.FloorAttackRoll:0} from level {SquiresDiscipline.FadeLevel}."
         };
     }
 }

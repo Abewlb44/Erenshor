@@ -16,8 +16,32 @@ namespace AscendantRealms
         private const int Cell = 96;
         private static bool previewChecked;
 
+        // "ascendant-loot-selftest.flag" runs the same preview from the main menu, with no character loaded, and then
+        // closes the game: an unattended check that never loads or saves a character.
+        private const string MenuSelfTestFlag = "ascendant-loot-selftest.flag";
+        private static bool menuChecked;
+
         internal static void TickPreview()
         {
+            if (!menuChecked && GameData.ItemDB?.ItemDB != null && GameData.ItemDB.ItemDB.Length > 0 && GameData.SpellDatabase != null)
+            {
+                menuChecked = true;
+                string home = Directory.GetParent(Application.dataPath).FullName;
+                string menuFlag = Path.Combine(home, MenuSelfTestFlag);
+                if (File.Exists(menuFlag))
+                {
+                    string output = Path.Combine(home, "ascendant-loot-preview");
+                    try
+                    {
+                        Directory.CreateDirectory(output);
+                        WritePreview(output);
+                    }
+                    catch (Exception exception) { File.WriteAllText(Path.Combine(output, "error.txt"), exception.ToString()); }
+                    File.Delete(menuFlag);
+                    Application.Quit();
+                    return;
+                }
+            }
             if (previewChecked || GameData.InCharSelect || GameData.Zoning || GameData.PlayerStats?.Myself == null
                 || GameData.ItemDB?.ItemDB == null || GameData.ItemDB.ItemDB.Length == 0 || GameData.SpellDatabase == null) return;
             previewChecked = true;

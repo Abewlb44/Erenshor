@@ -15,6 +15,7 @@
 <EmbeddedResource Include="PaladinKeystoneIcons.png" LogicalName="AscendantRealms.PaladinKeystoneIcons.png" />
 <EmbeddedResource Include="PaladinExpansionIcons.png" LogicalName="AscendantRealms.PaladinExpansionIcons.png" />
 <EmbeddedResource Include="ReaverKeystoneIcons.png" LogicalName="AscendantRealms.ReaverKeystoneIcons.png" />
+<EmbeddedResource Include="ReaverNodeIcons.png" LogicalName="AscendantRealms.ReaverNodeIcons.png" />
 <EmbeddedResource Include="AtlasTalentIcons.png" LogicalName="AscendantRealms.AtlasTalentIcons.png" />
 <EmbeddedResource Include="AtlasMinorIcons.png" LogicalName="AscendantRealms.AtlasMinorIcons.png" />
 <EmbeddedResource Include="AtlasConstellationIcons.png" LogicalName="AscendantRealms.AtlasConstellationIcons.png" />

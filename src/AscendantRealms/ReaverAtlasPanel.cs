@@ -12,9 +12,14 @@ public partial class AscendantRealmsPlugin
         nodeArt.Draw(point, size, tint, tier, owned, ready, selected);
         if (tier == 0) return;
         Sprite icon = null;
-        if (index >= 0 && GrandAtlas.IsKeystone(index) && fusion != null
-            && FusionGameplay.TryReaverArt(constellation, index, out var art))
-            icon = fusion.ReaverSpell(art).SpellIcon;
+        if (fusion != null)
+        {
+            // Keystones show their spell; the constellation's centre shows its first keystone; major nodes show their stat.
+            int keystone = index >= 0 && GrandAtlas.IsKeystone(index) ? index : index < 0 ? 18 : -1;
+            if (keystone >= 0 && FusionGameplay.TryReaverArt(constellation, keystone, out var art))
+                icon = fusion.ReaverSpell(art).SpellIcon;
+            else if (index >= 0 && tier >= 1) icon = fusion.ReaverNodeIcon(constellation, index);
+        }
         if (icon != null) FusionPanel.DrawIcon(icon, NodeBounds(point, size * .50f), frame: false);
         else AtlasNodeArt.DrawCentered(point, size * .47f, Emblem(index >= 0 && GrandAtlas.IsKeystone(index) ? 21 : constellation), Tint(constellation));
     }

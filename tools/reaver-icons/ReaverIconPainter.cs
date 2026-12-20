@@ -57,6 +57,11 @@ public static class ReaverIconPainter
         var pal = PaletteOf(index);
         var groups = new List<Group>();
         Compose(index, pal, groups);
+        return Render(index, pal, groups);
+    }
+
+    static Bitmap Render(int index, Palette pal, List<Group> groups)
+    {
         var bmp = new Bitmap(S, S, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
@@ -131,6 +136,27 @@ public static class ReaverIconPainter
         }
         using (var shine = new Pen(Color.FromArgb(150, 255, 246, 200), 3)) g.DrawPath(shine, RoundRect(8, 8, S - 16, S - 16, 70));
         using (var inner = new Pen(Color.FromArgb(200, 30, 16, 4), 4)) g.DrawPath(inner, RoundRect(25, 25, S - 50, S - 50, 54));
+    }
+
+    // Major Atlas nodes: a 4 x 5 sheet, one icon per stat (see FusionGameplay.NodeIconIndex).
+    public static void PaintNodes(string output)
+    {
+        using (var sheet = new Bitmap(4 * Tile, 5 * Tile, PixelFormat.Format32bppArgb))
+        using (var g = Graphics.FromImage(sheet))
+        {
+            g.Clear(Color.Black);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            for (int i = 0; i < 20; i++)
+            {
+                var pal = NodePalette(i);
+                var groups = new List<Group>();
+                ComposeNode(i, pal, groups);
+                using (var icon = Render(100 + i, pal, groups))
+                    g.DrawImage(icon, new Rectangle(i % 4 * Tile, i / 4 * Tile, Tile, Tile));
+            }
+            sheet.Save(output, ImageFormat.Png);
+        }
     }
 
     // ---------------------------------------------------------------- what each icon shows (ReaverArt order)
@@ -347,6 +373,126 @@ public static class ReaverIconPainter
                 Add(o, acc, Star(C - 26, C - 22, 20, 6, 4, 0));
                 break;
         }
+    }
+
+    static Palette NodePalette(int i)
+    {
+        switch (i)
+        {
+            case 0: case 6: case 9: case 15: case 18: return Void;
+            case 1: case 2: case 7: case 16: return Blood;
+            case 3: case 5: case 8: case 19: return Shadow;
+            case 4: case 11: case 12: return Venom;
+            default: return Dread;
+        }
+    }
+
+    static void ComposeNode(int i, Palette pal, List<Group> o)
+    {
+        Color[] acc = { pal.Light, pal.Accent };
+        Color[] deep = { pal.Accent, Mix(pal.Bg, Color.Black, .4f) };
+        switch (i)
+        {
+            case 0: // void spell damage
+                Add(o, acc, Wisp(C, C - 6, 1.1f, 0));
+                Add(o, Ink, Circle(C, C + 22, 50));
+                Add(o, acc, Ring(C, C + 22, 56, 56, 10, 0));
+                break;
+            case 1: // physical damage
+                Add(o, Gore, Crescent(C, C, 150, 34, 120, 130));
+                Sword(o, P(C + 70, 56), P(C - 40, 240), 50);
+                break;
+            case 2: // maximum health
+                Add(o, acc, Star(C, C, 156, 126, 22, 0));
+                Add(o, Gore, Heart(C, C + 10, 104));
+                break;
+            case 3: // armor
+                Add(o, Steel, Star(C, C - 40, 120, 70, 7, 0));
+                Add(o, Steel, Shield(C, C + 12, 200, 236));
+                Add(o, Gold, Lines(18, new[] { P(C, C - 96), P(C, C + 112) }), Lines(18, new[] { P(C - 92, C - 30), P(C + 92, C - 30) }));
+                break;
+            case 4: // damage over time
+                Add(o, Gold, Rect(C - 90, 62, 180, 20, 8), Rect(C - 90, 302, 180, 20, 8));
+                Add(o, Steel, Poly(P(C - 76, 82), P(C + 76, 82), P(C + 8, C), P(C + 76, 302), P(C - 76, 302), P(C - 8, C)));
+                Add(o, Ichor, Poly(P(C - 44, 120), P(C + 44, 120), P(C, C - 6)), Poly(P(C - 60, 296), P(C + 60, 296), P(C, 240)), Drop(C, 226, 9));
+                break;
+            case 5: // magic resistance
+                Add(o, acc, Ring(C, C, 150, 150, 12, 0), Lines(8, Pentagram(C, C, 140)));
+                Add(o, Steel, Shield(C, C + 8, 120, 146));
+                break;
+            case 6: // void resistance
+                Add(o, acc, Arc(C, C, 150, 16, 200, 140), Arc(C, C, 150, 16, 20, 140));
+                Add(o, acc, Circle(C, C - 8, 34));
+                Add(o, Steel, WithHole(Shield(C, C + 8, 196, 236), C, C - 8, 38));
+                break;
+            case 7: // health regeneration
+                Add(o, Gore, Heart(C - 10, C + 30, 92));
+                Add(o, acc, Rect(C + 78, 70, 30, 104, 8), Rect(C + 41, 107, 104, 30, 8));
+                Add(o, Gore, Drop(80, 120, 14), Drop(110, 76, 10));
+                break;
+            case 8: // maximum mana
+                Add(o, acc, Poly(P(C, 46), P(C + 84, C - 30), P(C + 52, 330), P(C - 52, 330), P(C - 84, C - 30)));
+                Add(o, Steel, Lines(6, new[] { P(C, 46), P(C, 330) }), Lines(6, new[] { P(C - 84, C - 30), P(C, C + 10), P(C + 84, C - 30) }));
+                o[o.Count - 1].Glow = false; o[o.Count - 1].Light = Color.FromArgb(170, 255, 255, 255); o[o.Count - 1].Base = Color.FromArgb(120, 200, 220, 255); o[o.Count - 1].Outline = .1f;
+                break;
+            case 9: // cast speed
+                Add(o, acc, Arc(C - 30, C, 130, 12, 120, 120), Arc(C - 50, C, 160, 10, 135, 90));
+                Add(o, Gold, Poly(P(C + 40, 46), P(C - 50, C + 16), P(C + 2, C + 16), P(C - 40, 338), P(C + 80, C - 26), P(C + 20, C - 26), P(C + 76, 46)));
+                break;
+            case 10: // buff potency
+                Add(o, acc, Chevron(C, 260, 120, 40), Chevron(C, 190, 120, 40), Chevron(C, 120, 120, 40));
+                Add(o, Gold, Star(C, 70, 26, 9, 4, 0));
+                break;
+            case 11: // poison spell damage
+                Add(o, Steel, Rect(C - 26, 60, 52, 80, 10));
+                Add(o, Ichor, Circle(C, C + 50, 104));
+                Add(o, Bone, Skull(C, C + 34, 44, open: false));
+                break;
+            case 12: // poison resistance
+                Add(o, Steel, Shield(C, C + 8, 210, 250));
+                Add(o, Ichor, Leaf(C, C - 6, 70, 0));
+                Add(o, Wood, Lines(6, new[] { P(C, C - 70), P(C, C + 70) }));
+                break;
+            case 13: // elemental resistance
+                Add(o, Steel, Shield(C, C + 8, 210, 250));
+                Add(o, Gold, Poly(P(C + 20, 80), P(C - 44, C + 14), P(C - 4, C + 14), P(C - 26, 300), P(C + 52, C - 20), P(C + 10, C - 20), P(C + 44, 80)));
+                break;
+            case 14: // soul (fallback)
+                Add(o, acc, Wisp(C, C + 20, 1.2f, 0));
+                Add(o, Ink, Ellipse(C - 22, C + 30, 10, 14, 0), Ellipse(C + 22, C + 30, 10, 14, 0));
+                break;
+            case 16: // strength
+                Add(o, acc, Star(C, C, 160, 120, 10, 18));
+                Add(o, Steel, Rect(C - 84, C - 30, 168, 140, 40), Rect(C - 120, C + 6, 70, 54, 24));
+                Add(o, Steel, Rect(C - 84, C - 86, 40, 72, 18), Rect(C - 42, C - 96, 40, 82, 18), Rect(C, C - 96, 40, 82, 18), Rect(C + 42, C - 86, 40, 72, 18));
+                Add(o, Gold, Rect(C - 70, C + 112, 140, 40, 10));
+                break;
+            case 17: // endurance
+                Add(o, Ink, Poly(P(40, 320), P(130, 160), P(210, 320)));
+                Add(o, Steel, Poly(P(90, 320), P(C + 20, 70), P(344, 320)));
+                Add(o, Bone, Poly(P(C - 12, 132), P(C + 20, 70), P(C + 56, 134), P(C + 34, 122), P(C + 18, 146), P(C, 122)));
+                Add(o, acc, Rect(30, 318, 324, 20, 8));
+                break;
+            case 18: // intelligence
+                Add(o, acc, Wisp(C, C - 70, .5f, 0));
+                Add(o, Bone, Poly(P(C, C - 6), P(C - 140, C - 40), P(C - 140, C + 110), P(C, C + 140)), Poly(P(C, C - 6), P(C + 140, C - 40), P(C + 140, C + 110), P(C, C + 140)));
+                Add(o, Gold, Lines(10, new[] { P(C, C - 6), P(C, C + 140) }));
+                Add(o, acc, Lines(5, new[] { P(C - 116, C - 4), P(C - 26, C + 20) }), Lines(5, new[] { P(C - 116, C + 30), P(C - 26, C + 54) }), Lines(5, new[] { P(C + 26, C + 20), P(C + 116, C - 4) }), Lines(5, new[] { P(C + 26, C + 54), P(C + 116, C + 30) }));
+                break;
+            case 19: // wisdom
+                Add(o, acc, Crescent(C - 10, C + 6, 130, 70, 100, 200));
+                Add(o, Gold, Star(C + 80, C - 80, 30, 11, 4, 0), Star(C + 110, C + 40, 20, 7, 4, 0), Star(C + 40, C - 10, 16, 6, 4, 0));
+                break;
+            default: // corruption sigil (fallback)
+                Add(o, acc, Ring(C, C, 140, 140, 14, 0), Lines(10, Pentagram(C, C, 126)));
+                Add(o, Ink, Circle(C, C, 30));
+                break;
+        }
+    }
+
+    static GraphicsPath Chevron(float cx, float cy, float w, float h)
+    {
+        return Poly(P(cx - w, cy + h * .6f), P(cx, cy - h * .9f), P(cx + w, cy + h * .6f), P(cx + w, cy + h * 1.4f), P(cx, cy - h * .1f), P(cx - w, cy + h * 1.4f));
     }
 
     // ---------------------------------------------------------------- building blocks

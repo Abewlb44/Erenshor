@@ -138,7 +138,9 @@ namespace AscendantRealms
                 if (!Equals(targetField.GetValue(__1), GameData.CurrentCharacterSlot?.CharName)) return false;
                 string from = __0 == null ? null : entityNameField.GetValue(__0) as string;
                 if (string.IsNullOrEmpty(from)) return false;
-                if (zone) DungeonClear.ReceiveShared(from, text.Substring(ZoneMarker.Length).Split('|'));
+                if (zone && text.Substring(ZoneMarker.Length).StartsWith("STORM|", StringComparison.Ordinal))
+                    StormSpells.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
+                else if (zone) DungeonClear.ReceiveShared(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else Receive(from, text.Substring(Marker.Length).Split('|'));
             }
             catch (Exception exception)

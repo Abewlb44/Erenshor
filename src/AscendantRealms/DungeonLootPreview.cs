@@ -93,10 +93,46 @@ namespace AscendantRealms
                 Save(Path.Combine(folder, name + "-gear.png"), gearSheet, Bases.Length * Cell, 10 * Cell);
                 Save(Path.Combine(folder, name + "-procs.png"), procSheet, 16 * Cell, 10 * Cell);
             }
+            WriteAttunedPreview(folder);
             report.AppendLine();
             report.AppendLine("Sheets: one row per tier (Tier 1 at the top); gear sheet columns are gear kinds 0-20 in this order:");
             report.AppendLine("  " + string.Join(", ", Enumerable.Range(0, Bases.Length).Select(gear => $"{gear} {Bases[gear].Name}")));
             File.WriteAllText(Path.Combine(folder, "report.txt"), report.ToString());
+        }
+
+
+        // Attuned pieces: per dungeon, every boss's three pieces at every tier, with stats, bonuses and worn look.
+        // Sheet: one row per tier (Tier 1 at the top), three columns per boss.
+        private static void WriteAttunedPreview(string folder)
+        {
+            var report = new StringBuilder();
+            report.AppendLine("Attuned boss pieces · " + DateTime.Now.ToString("u"));
+            foreach (var table in Tables)
+            {
+                var bosses = Enumerable.Range(0, table.Families.Length).Where(family => table.Families[family].Boss).ToArray();
+                int columns = bosses.Length * AttunedPieces;
+                var sheet = new Color32[columns * Cell * 10 * Cell];
+                report.AppendLine();
+                report.AppendLine("==== " + table.Name);
+                for (int tier = 1; tier <= 10; tier++)
+                {
+                    report.AppendLine($"-- Tier {tier} ({table.Tiers[tier - 1]})");
+                    for (int b = 0; b < bosses.Length; b++)
+                    {
+                        var entries = AttunedEntries(table, bosses[b], tier);
+                        for (int piece = 0; piece < entries.Length; piece++)
+                        {
+                            var item = Drop(table, bosses[b], tier, entries[piece]);
+                            int gear = BaseIndex(table, bosses[b], tier, entries[piece]);
+                            if (item == null) { report.AppendLine($"   MISSING {table.Families[bosses[b]].Name} piece {piece}"); continue; }
+                            report.AppendLine("   " + Describe(item, table.Families[bosses[b]], gear) + " ·" + AttunedLore(entries[piece], tier).Replace("\n", " "));
+                            Paste(sheet, columns, b * AttunedPieces + piece, 10 - tier, item.ItemIcon);
+                        }
+                    }
+                }
+                Save(Path.Combine(folder, table.Name.Replace(" ", "").Replace("'", "") + "-attuned.png"), sheet, columns * Cell, 10 * Cell);
+            }
+            File.WriteAllText(Path.Combine(folder, "attuned.txt"), report.ToString());
         }
 
         private static Spell ProcOf(Item item) => item.IsWand ? item.WandEffect : item.IsBow ? item.BowEffect : item.WeaponProcOnHit;
@@ -115,6 +151,7 @@ namespace AscendantRealms
             parts.Add($"AC {item.AC} HP {item.HP} MP {item.Mana} STR {item.Str} END {item.End} DEX {item.Dex} AGI {item.Agi} INT {item.Int} WIS {item.Wis} CHA {item.Cha}");
             if (proc != null) parts.Add($"proc {proc.SpellName} {chance:0.#}% icon {proc.SpellIcon?.name}: {proc.SpellDesc}");
             if (item.WornEffect != null) parts.Add("worn " + item.WornEffect.SpellName + " icon " + item.WornEffect.SpellIcon?.name);
+            parts.Add($"look {item.EquipmentToActivate} · trims {item.ShoulderTrimL}/{item.ElbowTrimL}/{item.KneeTrimL} · colour #{ColorUtility.ToHtmlStringRGB(item.ItemPrimaryColor)}");
             if (item.ItemEffectOnClick != null) parts.Add("click " + item.ItemEffectOnClick.SpellName);
             parts.Add("classes " + string.Join("/", item.Classes?.Where(kind => kind != null).Select(kind => kind.DisplayName) ?? new string[0]));
             return string.Join(" · ", parts);

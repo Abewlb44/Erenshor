@@ -26,24 +26,28 @@ namespace AscendantRealms
             }
         }
 
+        // Weapon kinds each style can drop (gear base numbers).
+        private static readonly int[] Caster = { 1, 5, 4, ShieldBase }, Melee = { 0, 3, TwoHandedBase, DaggerBase, ShieldBase },
+            Ranged = { 2, DaggerBase, 1, 3 }, Healer = { 5, ShieldBase, 1, 4 }, Pets = { 4, 5, 2, 1 }, Guardian = { ShieldBase, 0, 3, TwoHandedBase };
+
         private static readonly Attunement[] Attunements =
         {
-            new Attunement("of Embers", AtlasStat.FireDamage, AtlasStat.CastSpeed, new[] { 1, 5 }, EquipmentEnchantments.Primary.Intelligence),
-            new Attunement("of Rime", AtlasStat.FrostDamage, AtlasStat.Mana, new[] { 5, 1 }, EquipmentEnchantments.Primary.Intelligence),
-            new Attunement("of the Storm", AtlasStat.LightningDamage, AtlasStat.SpellCriticalChance, new[] { 1, 2 }, EquipmentEnchantments.Primary.Intelligence),
-            new Attunement("of the Arcane", AtlasStat.ArcaneDamage, AtlasStat.ManaRegeneration, new[] { 5, 1 }, EquipmentEnchantments.Primary.Intelligence),
-            new Attunement("of Sorcery", AtlasStat.MagicDamage, AtlasStat.SpellDamage, new[] { 1, 5 }, EquipmentEnchantments.Primary.Intelligence),
-            new Attunement("of Venom", AtlasStat.PoisonDamage, AtlasStat.PeriodicDamage, new[] { DaggerBase, 2 }, EquipmentEnchantments.Primary.Dexterity),
-            new Attunement("of the Void", AtlasStat.VoidDamage, AtlasStat.MeleeDamage, new[] { 0, TwoHandedBase }, EquipmentEnchantments.Primary.Strength),
-            new Attunement("of Blood", AtlasStat.BloodDamage, AtlasStat.Regeneration, new[] { 3, TwoHandedBase }, EquipmentEnchantments.Primary.Strength),
-            new Attunement("of Tides", AtlasStat.WaterDamage, AtlasStat.Healing, new[] { 5, ShieldBase }, EquipmentEnchantments.Primary.Wisdom),
-            new Attunement("of the Blade", AtlasStat.MeleeDamage, AtlasStat.Recovery, new[] { 0, TwoHandedBase, 3, DaggerBase }, EquipmentEnchantments.Primary.Strength),
-            new Attunement("of the Pack", AtlasStat.CompanionDamage, AtlasStat.CompanionGuard, new[] { 4, 5 }, EquipmentEnchantments.Primary.Charisma),
-            new Attunement("of Mending", AtlasStat.Healing, AtlasStat.ManaEfficiency, new[] { 5, ShieldBase }, EquipmentEnchantments.Primary.Wisdom),
-            new Attunement("of Blessings", AtlasStat.BuffPotency, AtlasStat.BuffDuration, new[] { ShieldBase, 5 }, EquipmentEnchantments.Primary.Wisdom),
-            new Attunement("of Withering", AtlasStat.PeriodicDamage, AtlasStat.SpellDamage, new[] { 1, DaggerBase }, EquipmentEnchantments.Primary.Intelligence),
-            new Attunement("of Radiance", AtlasStat.AuraPotency, AtlasStat.Healing, new[] { ShieldBase, 0 }, EquipmentEnchantments.Primary.Wisdom),
-            new Attunement("of the Bulwark", AtlasStat.Guard, AtlasStat.Armor, new[] { ShieldBase, 0 }, EquipmentEnchantments.Primary.Endurance)
+            new Attunement("of Embers", AtlasStat.FireDamage, AtlasStat.CastSpeed, Caster, EquipmentEnchantments.Primary.Intelligence),
+            new Attunement("of Rime", AtlasStat.FrostDamage, AtlasStat.Mana, Caster, EquipmentEnchantments.Primary.Intelligence),
+            new Attunement("of the Storm", AtlasStat.LightningDamage, AtlasStat.SpellCriticalChance, Ranged, EquipmentEnchantments.Primary.Intelligence),
+            new Attunement("of the Arcane", AtlasStat.ArcaneDamage, AtlasStat.ManaRegeneration, Caster, EquipmentEnchantments.Primary.Intelligence),
+            new Attunement("of Sorcery", AtlasStat.MagicDamage, AtlasStat.SpellDamage, Caster, EquipmentEnchantments.Primary.Intelligence),
+            new Attunement("of Venom", AtlasStat.PoisonDamage, AtlasStat.PeriodicDamage, Ranged, EquipmentEnchantments.Primary.Dexterity),
+            new Attunement("of the Void", AtlasStat.VoidDamage, AtlasStat.MeleeDamage, Melee, EquipmentEnchantments.Primary.Strength),
+            new Attunement("of Blood", AtlasStat.BloodDamage, AtlasStat.Regeneration, Melee, EquipmentEnchantments.Primary.Strength),
+            new Attunement("of Tides", AtlasStat.WaterDamage, AtlasStat.Healing, Healer, EquipmentEnchantments.Primary.Wisdom),
+            new Attunement("of the Blade", AtlasStat.MeleeDamage, AtlasStat.Recovery, Melee, EquipmentEnchantments.Primary.Strength),
+            new Attunement("of the Pack", AtlasStat.CompanionDamage, AtlasStat.CompanionGuard, Pets, EquipmentEnchantments.Primary.Charisma),
+            new Attunement("of Mending", AtlasStat.Healing, AtlasStat.ManaEfficiency, Healer, EquipmentEnchantments.Primary.Wisdom),
+            new Attunement("of Blessings", AtlasStat.BuffPotency, AtlasStat.BuffDuration, Healer, EquipmentEnchantments.Primary.Wisdom),
+            new Attunement("of Withering", AtlasStat.PeriodicDamage, AtlasStat.SpellDamage, Ranged, EquipmentEnchantments.Primary.Intelligence),
+            new Attunement("of Radiance", AtlasStat.AuraPotency, AtlasStat.Healing, Guardian, EquipmentEnchantments.Primary.Wisdom),
+            new Attunement("of the Bulwark", AtlasStat.Guard, AtlasStat.Armor, Guardian, EquipmentEnchantments.Primary.Endurance)
         };
 
         private static bool IsAttuned(int entry) => entry >= AttunedEntry && entry < AttunedEntry + AttunedPieces * 16;
@@ -57,17 +61,29 @@ namespace AscendantRealms
             return Enumerable.Range(0, AttunedPieces).Select(piece => AttunedEntry + piece * 16 + (seed + piece * 5) % 16).ToArray();
         }
 
-        // Piece 0 is a weapon of the attunement's style, piece 1 armor, piece 2 jewelry.
-        private static int AttunedGear(int family, int tier, int entry)
+        // Each tier's pieces are new items, not the last tier's scaled up: piece 0 is a weapon from its attunement's
+        // style, piece 1 armor and piece 2 jewelry or armor, each picked at random (fixed per boss and tier) and never
+        // the same kind as that piece at the tier before.
+        private static int AttunedGear(DungeonTable table, int family, int tier, int entry)
         {
-            var attunement = AttunementOf(entry);
-            int index = (entry - AttunedEntry) % 16;
-            return AttunedPiece(entry) switch
+            int piece = AttunedPiece(entry);
+            var pool = piece switch
             {
-                0 => attunement.Weapons[(tier + family) % attunement.Weapons.Length],
-                1 => Armor(tier + index + family),
-                _ => JewelryBases[(tier + index) % JewelryBases.Length]
+                0 => AttunementOf(entry).Weapons,
+                1 => ArmorBases,
+                _ => JewelryBases.Concat(new[] { GlovesBase, ShoulderBase, 6 }).ToArray()
             };
+            int Pick(int atTier) => pool[(int)(Mix(Array.IndexOf(Tables, table), family, atTier, piece) % (uint)pool.Length)];
+            int gear = Pick(tier);
+            if (tier > 1 && pool.Length > 1 && gear == Pick(tier - 1)) gear = pool[(Array.IndexOf(pool, gear) + 1) % pool.Length];
+            return gear;
+        }
+
+        private static uint Mix(int a, int b, int c, int d)
+        {
+            uint hash = 2166136261;
+            foreach (int part in new[] { a, b, c, d }) hash = unchecked((hash ^ (uint)part) * 16777619 ^ (hash >> 13));
+            return hash;
         }
 
         private static int AttunedPrimary(int tier) => Mathf.RoundToInt(1.5f + .85f * tier);

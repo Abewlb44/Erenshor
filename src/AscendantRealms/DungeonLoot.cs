@@ -332,7 +332,7 @@ namespace AscendantRealms
 
         private static int BaseIndex(DungeonTable table, int family, int tier, int entry, Func<int, int, int, int> preferred)
         {
-            if (IsAttuned(entry)) return AttunedGear(family, tier, entry);
+            if (IsAttuned(entry)) return AttunedGear(table, family, tier, entry);
             var used = new bool[Bases.Length];
             int choice = 0;
             for (int i = 0; i <= entry; i++)
@@ -652,7 +652,7 @@ namespace AscendantRealms
             item.ItemMetalSecondary = Color.Lerp(Metals[visualTier - 1], Color.white, family.Boss ? .33f : .16f);
             item.ItemMetalDark = Color.Lerp(Metals[visualTier - 1], Color.black, .45f);
             item.ItemLeatherSecondary = Color.Lerp(Metals[visualTier - 1], template.ItemLeatherSecondary, .62f);
-            ApplyLook(item, table, visualTier, gear, template);
+            ApplyLook(item, table, visualTier, gear, template, entry);
             item.Unique = false;
             item.NoTradeNoDestroy = false;
             item.PlayerCannotSell = false;

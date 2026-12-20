@@ -17,6 +17,10 @@ namespace AscendantRealms
         // Slot number of a dungeon tier: different for every tier of every dungeon.
         private static int TierSlot(DungeonTable table, int visualTier) => Array.IndexOf(Tables, table) * 10 + (visualTier - 1);
 
+        // Attuned pieces pick their model and icon from further along, so they never share a look with that tier's normal drops.
+        private static int LookSlot(DungeonTable table, int visualTier, int entry) => TierSlot(table, visualTier)
+            + (IsAttuned(entry) ? 200 * (1 + AttunedPiece(entry)) + (entry - AttunedEntry) % 16 * 7 : 0);
+
         // Spread the dungeons around the colour wheel (golden angle), each tier a step lighter and richer.
         private static Color DungeonColor(DungeonTable table, int visualTier)
         {
@@ -36,7 +40,7 @@ namespace AscendantRealms
             var pool = IconPool(gear, template);
             if (pool.Length == 0) return null;
             var charmPool = Charms();
-            int slot = TierSlot(table, visualTier);
+            int slot = LookSlot(table, visualTier, appearance.Entry);
             // Walk the base icons first, then move to the next charm, so a base and charm pair never repeats.
             var source = pool[slot % pool.Length];
             var charm = charmPool.Length == 0 ? null : charmPool[(slot / pool.Length * 7 + gear * 3 + slot) % charmPool.Length];
@@ -55,9 +59,9 @@ namespace AscendantRealms
                 .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
         }
 
-        private static void ApplyLook(Item item, DungeonTable table, int visualTier, int gear, Item template)
+        private static void ApplyLook(Item item, DungeonTable table, int visualTier, int gear, Item template, int entry)
         {
-            int slot = TierSlot(table, visualTier);
+            int slot = LookSlot(table, visualTier, entry);
             var donors = Donors(gear, template);
             if (donors.Length > 0)
             {

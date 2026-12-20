@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using AscendantRealms;
@@ -64,7 +64,7 @@ public partial class AscendantRealmsPlugin
         sections.Add(new AtlasTextSection("Reaver resources",
             $"Souls {fusion?.ReaverSouls ?? 0}/{FusionGameplay.MaxSouls}: each Soul held adds 2% Reaver damage; finishers spend them.",
             $"Corruption stacks up to {FusionGameplay.MaxCorruption} per enemy; a corrupted enemy's death grants a Soul.",
-            "Weapon: " + FusionGameplay.ReaverStyleName() + "."));
+            FusionGameplay.ReaverWeaponFit(branch)));
 
         float actions = height - (castable ? 130 : 68);
         DrawTextSections(new Rect(19, 129, 317, actions - 129 - 14), ref nodeScroll, sections);

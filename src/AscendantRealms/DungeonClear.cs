@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
@@ -212,8 +212,45 @@ namespace AscendantRealms
 
         internal static bool Boss(NPC npc, string zone) => npc != null && (IsRaid(zone)
             ? RaidBosses[zone].Contains(BossName(npc))
-            : npc.GetComponent<Character>() is Character character && character.BossXp > 1f
+            : npc.GetComponent<Character>() is Character character && character.BossXp > 1f && !Crowd(npc, zone)
                 || DungeonLoot.Boss(zone, npc.NPCName));
+
+        // Vanilla gives some ordinary monsters boss experience (Glowmere's 48 Skeletal Cutthroats). A name that more than
+        // CrowdLimit spawn points or placements in its scene can produce is a regular enemy, not a boss.
+        internal const int CrowdLimit = 3;
+        private static int crowdScene = -1, crowdSpawns = -1;
+        private static readonly Dictionary<string, int> CrowdCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        internal static int Placements(NPC npc, string zone)
+        {
+            // Spawn choices are prefabs outside any scene, so the zone names the scene to count in.
+            var scene = npc.gameObject.scene.IsValid() ? npc.gameObject.scene : SceneManager.GetSceneByName(zone);
+            if (!scene.IsValid()) return 0;
+            var spawns = SpawnPointManager.SpawnPointsInScene;
+            int spawnCount = spawns?.Count ?? 0;
+            if (crowdScene != scene.handle || crowdSpawns != spawnCount)
+            {
+                crowdScene = scene.handle;
+                crowdSpawns = spawnCount;
+                CrowdCounts.Clear();
+                void Count(string name) => CrowdCounts[name] = (CrowdCounts.TryGetValue(name, out int count) ? count : 0) + 1;
+                if (spawns != null)
+                    foreach (var spawn in spawns)
+                    {
+                        if (spawn == null || spawn.gameObject.scene != scene) continue;
+                        IEnumerable<GameObject> prefabs = (spawn.CommonSpawns ?? Enumerable.Empty<GameObject>())
+                            .Concat(spawn.RareSpawns ?? Enumerable.Empty<GameObject>());
+                        foreach (string name in prefabs.Select(prefab => prefab == null ? null : prefab.GetComponent<NPC>())
+                            .Where(choice => choice != null).Select(BossName).Distinct(StringComparer.OrdinalIgnoreCase))
+                            Count(name);
+                    }
+                foreach (var placed in UnityEngine.Object.FindObjectsOfType<NPC>())
+                    if (placed.gameObject.scene == scene && !(SpawnOf(placed) is SpawnPoint owner && owner)) Count(BossName(placed));
+            }
+            return CrowdCounts.TryGetValue(BossName(npc), out int found) ? found : 0;
+        }
+
+        private static bool Crowd(NPC npc, string zone) => Placements(npc, zone) > CrowdLimit;
 
         private static int Key(NPC npc) => SpawnOf(npc) is SpawnPoint spawn && spawn
             ? spawn.GetInstanceID() : npc.GetInstanceID();

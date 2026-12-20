@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -23,7 +23,9 @@ namespace AscendantRealms
         private readonly Dictionary<Character, float> atrophied = new Dictionary<Character, float>();
         private float nullMantleUntil, soulHoldUntil, freeSoulSpendUntil;
 
-        internal static ReaverFamily FamilyOf(ReaverArt art) => GrandAtlas.MotherOf(ReaverArts[(int)art].Branch) switch
+        internal static ReaverFamily FamilyOf(ReaverArt art) => FamilyOfBranch(ReaverArts[(int)art].Branch);
+
+        internal static ReaverFamily FamilyOfBranch(int branch) => GrandAtlas.MotherOf(branch) switch
         {
             0 => ReaverFamily.Void,
             1 => ReaverFamily.Shadow,
@@ -45,10 +47,11 @@ namespace AscendantRealms
         }
 
         // The family's preferred style; spells work with any weapon, the match just makes them stronger.
-        private static bool StyleMatches(ReaverArt art)
+        private static bool StyleMatches(ReaverArt art) => StyleFits(FamilyOf(art), ReaverWeaponStyle());
+
+        private static bool StyleFits(ReaverFamily family, ReaverStyle style)
         {
-            var style = ReaverWeaponStyle();
-            return FamilyOf(art) switch
+            return family switch
             {
                 ReaverFamily.Void => style == ReaverStyle.OneHanded,
                 ReaverFamily.Shadow => style == ReaverStyle.OneHanded || style == ReaverStyle.DualWield,
@@ -66,6 +69,21 @@ namespace AscendantRealms
         };
 
         private bool T(ReaverArt art, int rank) => ReaverRank(art) >= rank;
+
+        // The weapon style a constellation's arts are built for, and whether the equipped weapon matches it.
+        internal static string ReaverWeaponFit(int branch)
+        {
+            var family = FamilyOfBranch(branch);
+            string wanted = family switch
+            {
+                ReaverFamily.Void => "a one-handed weapon with an empty off-hand",
+                ReaverFamily.Shadow => "one-handed or dual-wielded weapons",
+                ReaverFamily.Blood => "a two-handed weapon",
+                _ => "a one-handed weapon and a shield"
+            };
+            bool fits = StyleFits(family, ReaverWeaponStyle());
+            return $"{family} arts are strongest with {wanted}. Equipped: {ReaverStyleName()}" + (fits ? " (matches)." : " (does not match).");
+        }
 
         internal static string ReaverStyleName() => ReaverWeaponStyle() switch
         {

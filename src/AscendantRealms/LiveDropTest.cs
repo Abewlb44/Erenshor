@@ -120,6 +120,10 @@ namespace AscendantRealms
             log($"Roster: {enemies.Length} monsters, {enemies.Count(npc => DungeonClear.Boss(npc, scene))} bosses ("
                 + string.Join(", ", enemies.Where(npc => DungeonClear.Boss(npc, scene)).GroupBy(DungeonClear.BossName).Select(group => $"{group.Key} ×{group.Count()}"))
                 + $"); trash with vanilla gear in their pools: {enemies.Count(npc => !DungeonClear.Boss(npc, scene) && DungeonLoot.Sources(npc.GetComponent<LootTable>()).Length > 0)}");
+            // Enemies with boss experience, with how many spawn points or placements can produce each.
+            log("Boss experience: " + string.Join(", ", enemies.Where(npc => npc.GetComponent<Character>().BossXp > 1f).GroupBy(DungeonClear.BossName)
+                .Select(group => $"{group.Key} ×{group.Count()} ({DungeonClear.Placements(group.First(), scene)} placements, {(DungeonClear.Boss(group.First(), scene) ? "boss" : "trash")})")));
+            if (settings.TryGetValue("scan", out var scanOnly) && scanOnly == "1") { log($"RESULT: {pass} passed, {fail} failed"); yield break; }
             int kills = 0, bossKills = 0, attunedDrops = 0, trashKills = 0, trashTiered = 0;
             foreach (var npc in enemies)
             {

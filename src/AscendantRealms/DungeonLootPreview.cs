@@ -198,7 +198,7 @@ namespace AscendantRealms
                             && item.Classes.All(kind => AttunedClassNames[(entry - AttunedEntry) % 16].Contains(kind.DisplayName)), where + " classes match attunement");
                         if (everyone != null) Check(item.Classes.Count == AttunedClasses(entry, everyone).Count, where + " every matching class can use it");
                         if (piece == 0)
-                            Check(item.WeaponDmg > 0 || item.Shield, where + " weapon has damage: " + item.ItemName);
+                            Check(item.WeaponDmg > 0 || item.Shield || item.Instrument, where + " weapon has damage: " + item.ItemName);
                         if (piece < 2 && string.IsNullOrEmpty(item.EquipmentToActivate)) noLook.Add(item.RequiredSlot.ToString());
                     }
                     foreach (int entry in BossEntries(table, family, tier, 3))

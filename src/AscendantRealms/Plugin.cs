@@ -95,6 +95,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      CoopTrade.Tick();
      CoopMarkers.Tick();
      StormSpells.Tick();
+     ExtraHotbars.Tick();
      StatusRowCompactor.Tick();
      InventoryBags.UpdateScroll(CoversPointer(Input.mousePosition));
      if (open && Input.GetKeyDown(KeyCode.Escape)) CloseWithEscape();
@@ -164,6 +165,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              DungeonClear.Draw(skin, theme);
              CoopInvites.Draw(skin, theme);
              CoopTrade.Draw(skin, theme);
+             ExtraHotbars.Draw();
          }
          if (!open || atlas == null)
          {
@@ -194,6 +196,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (!open && DungeonClear.Covers(position)) return true;
      if (!open && CoopInvites.Covers(position)) return true;
      if (!open && CoopTrade.Covers(position)) return true;
+     if (!open && ExtraHotbars.Covers(position)) return true;
      var mouse = new Vector2(position.x, Screen.height - position.y);
      return open && atlas != null ? WindowBounds(out _, out _).Contains(mouse)
          : travelButton.Contains(mouse) || travelWindow.Contains(mouse);

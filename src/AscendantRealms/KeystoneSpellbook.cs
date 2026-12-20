@@ -309,6 +309,19 @@ namespace AscendantRealms
             }
         }
 
+        // Resolves a saved hotbar spell id, including this mod's keystone spells, which the vanilla spell database lacks.
+        internal static Spell SavedHotbarSpell(string id)
+        {
+            var game = active;
+            if (game != null && !string.IsNullOrEmpty(id))
+            {
+                if (DecodeReaver(id, out var reaverArt)) return game.ReaverSpell(reaverArt);
+                if (DecodePaladin(id, PaladinSpellPrefix, out var paladinArt)) return game.PaladinSpell(paladinArt);
+                if (Decode(id, KeystonePrefix, out int branch, out int node)) return game.KeystoneSpell(branch, node);
+            }
+            return string.IsNullOrEmpty(id) ? null : GameData.SpellDatabase?.GetSpellByID(id);
+        }
+
         internal static void RefreshKeystoneBook()
         {
             var book = GameData.PlayerSpellBook;

@@ -3,12 +3,12 @@ using UnityEngine;
 namespace AscendantRealms
 {
     // Pets fall behind from mid-game on, so the player's own pets (native summons, charmed pets and the Grove's
-    // summons) gain strength with the owner's level: nothing up to level 12, then rising to +45% damage, +40%
-    // health and +25% armor at level 35. Early game is unchanged.
+    // summons) gain strength with the owner's level: nothing up to level 10, then rising to +80% damage, +70%
+    // health and +40% armor at level 35. Early game is unchanged.
     internal sealed partial class FusionGameplay
     {
-        private const int PetGrowthStart = 12, PetGrowthFull = 35;
-        internal const float PetLevelDamagePercent = 45f, PetLevelHealthPercent = 40f, PetLevelArmorPercent = 25f;
+        private const int PetGrowthStart = 10, PetGrowthFull = 35;
+        internal const float PetLevelDamagePercent = 80f, PetLevelHealthPercent = 70f, PetLevelArmorPercent = 40f;
 
         internal static float PetLevelPower(int ownerLevel)
         {

@@ -189,15 +189,9 @@ namespace AscendantRealms
         {
             int painted = table.PaintedStyles[visualTier - 1];
             if (gear < 16 && painted >= 0) return KrakengardArt.Gear(appearance, powerTier, painted);
-            var pool = IconPool(gear, template);
-            if (pool.Length > 0)
-            {
-                // Number this dungeon's unpainted tiers so each gets a different icon, offset per dungeon.
-                int position = Enumerable.Range(0, visualTier - 1).Count(index => gear >= 16 || table.PaintedStyles[index] < 0);
-                int offset = Array.IndexOf(Tables, table) * 7;
-                var icon = KrakengardArt.Vanilla(pool[(offset + position) % pool.Length], appearance, powerTier);
-                if (icon != null) return icon;
-            }
+            // Unpainted tiers: a vanilla icon and charm pair of their own, in the dungeon's colours.
+            var icon = UniqueIcon(table, visualTier, gear, template, appearance, powerTier);
+            if (icon != null) return icon;
             return gear < 16 ? KrakengardArt.Gear(appearance, powerTier) : null;
         }
 
@@ -338,6 +332,7 @@ namespace AscendantRealms
 
         private static int BaseIndex(DungeonTable table, int family, int tier, int entry, Func<int, int, int, int> preferred)
         {
+            if (IsAttuned(entry)) return AttunedGear(family, tier, entry);
             var used = new bool[Bases.Length];
             int choice = 0;
             for (int i = 0; i <= entry; i++)
@@ -490,6 +485,17 @@ namespace AscendantRealms
                     loot.ActualDropsQual.Add(1);
                 }
             }
+            // Bosses also have a chance at one of their three attuned pieces for this tier.
+            if (boss && !catalog && UnityEngine.Random.value < AttunedDropChance)
+            {
+                var choices = AttunedEntries(table, family, tier);
+                var attuned = Drop(table, family, tier, choices[UnityEngine.Random.Range(0, choices.Length)]);
+                if (attuned != null)
+                {
+                    loot.ActualDrops.Add(attuned);
+                    loot.ActualDropsQual.Add(1);
+                }
+            }
         }
 
         internal static Item Drop(int family, int tier, int entry) => Drop(Krakengard, family, tier, entry);
@@ -558,7 +564,7 @@ namespace AscendantRealms
                 : Array.FindIndex(table.Families, candidate => candidate.Boss && candidate.Name == boss);
             if (family < 0) yield break;
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (int entry in BossEntries(table, family, tier, 1).Distinct())
+            foreach (int entry in BossEntries(table, family, tier, 1).Distinct().Concat(AttunedEntries(table, family, tier)))
             {
                 Item item;
                 try { item = Drop(table, family, tier, entry); }
@@ -608,6 +614,8 @@ namespace AscendantRealms
                 PickedTemplates.Clear();
                 shoulderSlot = null;
                 IconPools.Clear();
+                LookDonors.Clear();
+                charms = null;
             }
             if (Resolved.TryGetValue(id, out Item existing) && existing != null)
             {
@@ -631,7 +639,8 @@ namespace AscendantRealms
             if (tierIcon != null) item.ItemIcon = tierIcon;
             item.hideFlags = HideFlags.HideAndDontSave;
             item.ItemName = $"{table.Tiers[visualTier - 1]} {family.Title} {GearName(table, gear, template)}";
-            if (Enumerable.Range(0, entry).Any(previous => BaseIndex(table, familyIndex, visualTier, previous) == gear))
+            if (IsAttuned(entry)) item.ItemName += " " + AttunementOf(entry).Suffix;
+            else if (Enumerable.Range(0, entry).Any(previous => BaseIndex(table, familyIndex, visualTier, previous) == gear))
                 item.ItemName += $" {entry + 1}";
             if (visualTier != tier) item.ItemName += $" (T{tier})";
             item.name = item.ItemName;
@@ -643,6 +652,7 @@ namespace AscendantRealms
             item.ItemMetalSecondary = Color.Lerp(Metals[visualTier - 1], Color.white, family.Boss ? .33f : .16f);
             item.ItemMetalDark = Color.Lerp(Metals[visualTier - 1], Color.black, .45f);
             item.ItemLeatherSecondary = Color.Lerp(Metals[visualTier - 1], template.ItemLeatherSecondary, .62f);
+            ApplyLook(item, table, visualTier, gear, template);
             item.Unique = false;
             item.NoTradeNoDestroy = false;
             item.PlayerCannotSell = false;
@@ -699,6 +709,7 @@ namespace AscendantRealms
             if (family.Boss) DungeonWornEffects.Apply(item, table.Scene, familyIndex, tier, gear);
             DungeonItemSpells.Apply(item, profile);
             DungeonGearBonuses.Apply(item, profile);
+            if (IsAttuned(entry)) ApplyAttunement(item, entry, tier);
             return Resolved[id] = item;
         }
 

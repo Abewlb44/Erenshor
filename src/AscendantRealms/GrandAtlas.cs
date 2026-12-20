@@ -287,7 +287,8 @@ namespace AscendantRealms {
  internal int WorldrootMaxMana() => IsClassTree ? 0 : WorldrootTalent.ByNode.Sum(node => Owned[WorldrootBranch, node.Key] ? node.Value.MaxMana : 0);
  internal int WorldrootMeleeDamage() => IsClassTree ? 0 : WorldrootTalent.ByNode.Sum(node => Owned[WorldrootBranch, node.Key] ? node.Value.MeleeDamage : 0);
 
- internal int RawPassive(AtlasStat stat) => passiveTotals[(int)stat];
+ // Plus what the player's attuned dungeon gear adds.
+ internal int RawPassive(AtlasStat stat) => passiveTotals[(int)stat] + DungeonLoot.AttunedBonus(stat);
  internal int Passive(AtlasStat stat) => AtlasPassives.Effective(stat, RawPassive(stat));
  internal int RawSpellDamage(bool periodic) => RawPassive(AtlasStat.SpellDamage)
      + (periodic ? RawPassive(AtlasStat.PeriodicDamage) : 0);

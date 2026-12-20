@@ -104,6 +104,69 @@ namespace AscendantRealms
         }
 
         // Vanilla sprites are not CPU-readable, so copy them through a render texture.
+        private static readonly Dictionary<string, Sprite> fusedIcons = new Dictionary<string, Sprite>(System.StringComparer.Ordinal);
+
+        // A vanilla item icon recoloured toward its dungeon's colour, with a second vanilla icon (a gem, skull or
+        // trinket) set into its lower corner as a charm, so every dungeon tier gets a picture of its own.
+        internal static Sprite Fused(string key, Sprite source, Sprite charm, Color dungeon, KrakengardRelicProfile profile, int powerTier)
+        {
+            if (source == null) return null;
+            if (fusedIcons.TryGetValue(key, out var cached) && cached != null) return cached;
+            if (powerTier == 0) powerTier = profile.Tier;
+            var pixels = ReadSprite(source);
+            if (pixels == null) return null;
+            const int size = 96;
+            var enamel = Color.Lerp(profile.Accent, dungeon, .55f);
+            var metal = Color.Lerp(dungeon, new Color(.91f, .75f, .50f), profile.Boss ? .45f : .2f);
+            float tintWeight = .30f + .018f * profile.Tier;
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color paint = pixels[i];
+                if (paint.a <= .01f) continue;
+                Color.RGBToHSV(paint, out _, out float saturation, out float value);
+                var material = (saturation >= .25f ? enamel : metal) * (.44f + value * .65f);
+                var pixel = Color.Lerp(paint, material, tintWeight * (1f - .45f * value));
+                pixel.a = paint.a;
+                pixels[i] = pixel;
+            }
+            var gem = charm != null ? ReadSprite(charm) : null;
+            if (gem != null)
+            {
+                // Shrink the charm to 40% and set it in the lower right, with a dark rim so it reads on any icon.
+                const int charmSize = 38, left = size - charmSize - 3, bottom = 3;
+                var placed = new Color[charmSize * charmSize];
+                for (int y = 0; y < charmSize; y++)
+                for (int x = 0; x < charmSize; x++)
+                    placed[y * charmSize + x] = gem[(y * size / charmSize) * size + x * size / charmSize];
+                for (int y = -2; y < charmSize + 2; y++)
+                for (int x = -2; x < charmSize + 2; x++)
+                {
+                    int tx = left + x, ty = bottom + y;
+                    if (tx < 0 || ty < 0 || tx >= size || ty >= size) continue;
+                    float rim = 0f;
+                    for (int oy = -2; oy <= 2; oy++)
+                    for (int ox = -2; ox <= 2; ox++)
+                    {
+                        int sx = x + ox, sy = y + oy;
+                        if (sx >= 0 && sy >= 0 && sx < charmSize && sy < charmSize) rim = Mathf.Max(rim, placed[sy * charmSize + sx].a);
+                    }
+                    Color under = pixels[ty * size + tx];
+                    Color shaded = Color.Lerp(under, new Color(.05f, .04f, .06f, 1f), rim * .8f);
+                    shaded.a = Mathf.Max(under.a, rim);
+                    if (x >= 0 && y >= 0 && x < charmSize && y < charmSize)
+                    {
+                        Color top = placed[y * charmSize + x];
+                        shaded = Color.Lerp(shaded, top, top.a);
+                        shaded.a = Mathf.Max(shaded.a, top.a);
+                    }
+                    pixels[ty * size + tx] = shaded;
+                }
+            }
+            if (powerTier > profile.Tier)
+                AddMakerInlay(pixels, profile.Family * 31 + profile.Tier * 17, 1, metal, enamel, profile.Boss, true);
+            return fusedIcons[key] = MakeIcon(pixels, key);
+        }
+
         internal static Color32[] ReadSprite(Sprite source)
         {
             const int size = 96;

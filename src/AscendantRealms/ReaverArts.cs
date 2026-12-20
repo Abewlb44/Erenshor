@@ -166,7 +166,7 @@ namespace AscendantRealms
             spell.name = spell.SpellName = ReaverArtName(art);
             spell.Type = info.Power > 0 ? Spell.SpellType.Damage : Spell.SpellType.Beneficial;
             spell.MyDamageType = info.School;
-            spell.SpellIcon = ReaverSource(art)?.SpellIcon;
+            spell.SpellIcon = ReaverKeystoneIcon(art) ?? ReaverSource(art)?.SpellIcon;
             reaverSpells[index] = spell;
             return spell;
         }

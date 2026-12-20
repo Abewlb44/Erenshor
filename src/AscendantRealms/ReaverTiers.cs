@@ -9,8 +9,8 @@ namespace AscendantRealms
     //
     // Souls are worth something held and spent: each Soul held adds 2% Reaver damage, and the finishers spend them.
     // Each family has its own job in that economy, so no two spells do the same thing:
-    //   Void (Rend)   — turns Corruption into Souls: rifts, spreads and ranged harvest. Best with a one-handed weapon.
-    //   Shadow (Reap) — spends Souls on single targets, from behind and on marks. Best one-handed or dual-wielding.
+    //   Void (Rend)   — turns Corruption into Souls: rifts, spreads and ranged harvest. Best two-handed.
+    //   Shadow (Reap) — spends Souls on single targets, from behind and on marks. Best one-handed with a shield or off-hand weapon.
     //   Blood (Feast) — trades health and Souls back and forth, and cleaves. Best with a two-handed weapon.
     //   Dread (Bind)  — turns Souls into wards, taunts and group healing. Any weapon; stronger with a shield.
     // Every spell has five tier perks at fusion ranks +2, +4, +6, +8 and +10, and most of them feed another spell.
@@ -53,19 +53,19 @@ namespace AscendantRealms
         {
             return family switch
             {
-                ReaverFamily.Void => style == ReaverStyle.OneHanded,
-                ReaverFamily.Shadow => style == ReaverStyle.OneHanded || style == ReaverStyle.DualWield,
-                ReaverFamily.Blood => style == ReaverStyle.TwoHanded,
-                _ => style == ReaverStyle.Shield
+                // Two styles, twenty arts each: two-handed (Void, Blood) hits harder; one-handed with a shield or an
+                // off-hand weapon (Shadow, Dread) trades damage for speed and defence. A bare off-hand matches neither.
+                ReaverFamily.Void or ReaverFamily.Blood => style == ReaverStyle.TwoHanded,
+                _ => style == ReaverStyle.Shield || style == ReaverStyle.DualWield
             };
         }
 
         internal static string ReaverStyleText(ReaverArt art) => FamilyOf(art) switch
         {
-            ReaverFamily.Void => "One-handed, free off-hand: 20% lower mana cost and +15% damage.",
-            ReaverFamily.Shadow => "One-handed or dual-wielding: 15% shorter recharge. Dual-wielding: your off-hand follows each strike for 25%.",
+            ReaverFamily.Void => "Two-handed: +20% damage and 20% lower mana cost.",
+            ReaverFamily.Shadow => "One-handed with a shield or off-hand weapon: +10% damage and 15% shorter recharge. Dual-wielding: your off-hand follows each strike for 25%.",
             ReaverFamily.Blood => "Two-handed: +20% damage and area strikes hit 2 more enemies.",
-            _ => "Shield: wards and taunts are 25% stronger."
+            _ => "One-handed with a shield or off-hand weapon: +10% damage; wards and taunts are 25% stronger."
         };
 
         private bool T(ReaverArt art, int rank) => ReaverRank(art) >= rank;
@@ -76,10 +76,8 @@ namespace AscendantRealms
             var family = FamilyOfBranch(branch);
             string wanted = family switch
             {
-                ReaverFamily.Void => "a one-handed weapon with an empty off-hand",
-                ReaverFamily.Shadow => "one-handed or dual-wielded weapons",
-                ReaverFamily.Blood => "a two-handed weapon",
-                _ => "a one-handed weapon and a shield"
+                ReaverFamily.Void or ReaverFamily.Blood => "a two-handed weapon",
+                _ => "a one-handed weapon and a shield or off-hand weapon"
             };
             bool fits = StyleFits(family, ReaverWeaponStyle());
             return $"{family} arts are strongest with {wanted}. Equipped: {ReaverStyleName()}" + (fits ? " (matches)." : " (does not match).");
@@ -90,7 +88,7 @@ namespace AscendantRealms
             ReaverStyle.TwoHanded => "two-handed",
             ReaverStyle.DualWield => "dual-wielding",
             ReaverStyle.Shield => "one-handed with a shield",
-            _ => "one-handed"
+            _ => "one-handed with an empty off-hand"
         };
 
         private static readonly Color ShadowBlue = new Color(.38f, .55f, 1f);
@@ -112,7 +110,7 @@ namespace AscendantRealms
         private float StyleDamage(ReaverArt art)
         {
             if (!StyleMatches(art)) return 0f;
-            return FamilyOf(art) switch { ReaverFamily.Void => .15f, ReaverFamily.Blood => .20f, _ => 0f };
+            return FamilyOf(art) is ReaverFamily.Void or ReaverFamily.Blood ? .20f : .10f;
         }
 
         private int BloodReach(ReaverArt art) => FamilyOf(art) == ReaverFamily.Blood && StyleMatches(art) ? 2 : 0;

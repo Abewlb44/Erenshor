@@ -63,6 +63,8 @@ namespace AscendantRealms
                 var resolve = AccessTools.DeclaredMethod(typeof(SpellVessel), "ResolveSpell", Type.EmptyTypes);
                 if (resolve == null) throw new MissingMethodException("ResolveSpell");
                 gameplay.harmony.Patch(resolve, prefix: PatchMethod(nameof(BeforeResolve)), finalizer: PatchMethod(nameof(AfterResolve)));
+                gameplay.harmony.Patch(AccessTools.DeclaredMethod(typeof(SpellVessel), "DoMiscSpells"),
+                    postfix: PatchMethod(nameof(AfterNativeWeatherSpell)));
                 gameplay.harmony.Patch(resolve,
                     prefix: new HarmonyMethod(AccessTools.DeclaredMethod(typeof(MeterResolveScope), nameof(MeterResolveScope.Enter))),
                     transpiler: PatchMethod(nameof(PatchScalarSpellHeals)),
@@ -540,7 +542,7 @@ namespace AscendantRealms
         internal static int ManaDiscount(Spell spell, int rank)
         {
             if (spell == null || spell.WornEffect || spell.ManaCost <= 0 || IsNativeSummon(spell)) return 0;
-            return rank > 0 && HasSpellTierNode(spell) ? Math.Min(rank, 5) : 0;
+            return HasSpellTierNode(spell) ? Math.Min(rank, 5) + (IsWeatherTierSpell(spell) ? 5 : 0) : 0;
         }
 
         private static bool BeforeResolve(SpellVessel __instance, Spell ___spell, CastSpell ___SpellSource, Stats ___targ, bool ___UseMana,
@@ -626,6 +628,7 @@ namespace AscendantRealms
             }
             if (!__state.LunarCast) game.RefundStarlight(__state);
             var result = __state.Best ?? __state.FallbackEvent();
+            game.ConsumeStormLightning(__state, result);
             game.ObserveNativeDruidResource(__state, result);
             if (result != null) game.Queue(result);
             if (__state.MasteryEvents > 0)

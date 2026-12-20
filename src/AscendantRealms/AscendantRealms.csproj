@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><TargetFramework>net48</TargetFramework><AssemblyName>AscendantRealms</AssemblyName><Version>0.7.93</Version><LangVersion>latest</LangVersion><GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Erenshor</GameDir></PropertyGroup>
+<PropertyGroup><TargetFramework>net48</TargetFramework><AssemblyName>AscendantRealms</AssemblyName><Version>0.7.94</Version><LangVersion>latest</LangVersion><GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Erenshor</GameDir></PropertyGroup>
 <PropertyGroup>
 <FrameworkPathOverride>$(GameDir)\Erenshor_Data\Managed</FrameworkPathOverride>
 <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>

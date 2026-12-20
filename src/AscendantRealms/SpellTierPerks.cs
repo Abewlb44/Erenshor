@@ -108,6 +108,7 @@ namespace AscendantRealms
                 focusCharge = default;
             }
 
+            if (IsWeatherTierSpell(effect.Spell)) return;
             int rank = ledger.Rank(key);
             var route = SpellConstellations.For(effect.Spell);
             bool nodeOwned = worldroot.CurrentAtlas.Owned[route.Branch, route.Node];
@@ -783,6 +784,12 @@ namespace AscendantRealms
             string node = paladin ? PaladinConstellations.NodeName(route.Branch, route.Node) : GrandAtlas.Name(route.Branch, route.Node);
             var requirement = new AtlasTextSection("Atlas tier unlock",
                 $"{branch} · {node} · {(nodeOwned ? "Allocated" : "Allocate to unlock tier perks")}");
+            if (IsWeatherTierSpell(spell)) return new[]
+            {
+                requirement,
+                new AtlasTextSection("Weather spell", $"Outdoor, open areas only. The linked node reduces base mana cost by {5 + Mathf.Min(rank, 5)}%."),
+                WeatherTierText(spell, GameData.PlayerStats, rank, nodeOwned)
+            };
             if (IsTangle(spell)) return new[] { requirement, TangleMilestones(rank, nodeOwned) };
             if (IsNativeSummon(spell))
             {

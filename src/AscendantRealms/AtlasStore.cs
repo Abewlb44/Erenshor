@@ -183,7 +183,7 @@ namespace AscendantRealms
 
         private GrandAtlas Replay(IEnumerable<(int Branch, int Node)> data, int earned, bool suspendUnearned = false)
         {
-            var atlas = new GrandAtlas(paladin);
+            var atlas = new GrandAtlas(paladin, reaver);
             atlas.SetBudget(earned);
             foreach (var item in data)
             {

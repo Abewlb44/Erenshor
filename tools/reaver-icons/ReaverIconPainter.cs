@@ -68,31 +68,44 @@ public static class ReaverIconPainter
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.Black);
             var plate = RoundRect(14, 14, S - 28, S - 28, 64);
+            var rnd = new Random(index * 7919 + 17);
             using (var bg = new PathGradientBrush(plate))
             {
-                bg.CenterPoint = new PointF(C, C * .9f);
-                bg.CenterColor = Mix(pal.Bg, pal.Accent, .35f);
-                bg.SurroundColors = new[] { Color.FromArgb(6, 4, 10) };
+                bg.CenterPoint = new PointF(C, C * .85f);
+                bg.CenterColor = Mix(pal.Bg, pal.Accent, .45f);
+                bg.SurroundColors = new[] { Color.FromArgb(4, 3, 8) };
                 g.FillPath(bg, plate);
             }
             g.SetClip(plate);
-            var rnd = new Random(index * 7919 + 17);
-            using (var halo = new GraphicsPath())
+            // Painted backdrop: drifting smoke in the family colour, dark clouds, light rays and embers.
+            for (int i = 0; i < 7; i++)
+                SoftBlob(g, (float)rnd.NextDouble() * S, (float)rnd.NextDouble() * S, 70 + (float)rnd.NextDouble() * 110,
+                    Color.FromArgb(55 + rnd.Next(45), Mix(pal.Bg, pal.Accent, .3f + (float)rnd.NextDouble() * .4f)));
+            for (int i = 0; i < 4; i++)
+                SoftBlob(g, (float)rnd.NextDouble() * S, (i % 2 == 0 ? .8f : .1f) * S + (float)rnd.NextDouble() * 60, 90 + (float)rnd.NextDouble() * 80,
+                    Color.FromArgb(120, 2, 1, 6));
+            for (int i = 0; i < 14; i++)
             {
-                halo.AddEllipse(C - 150, C - 150, 300, 300);
-                using (var b = new PathGradientBrush(halo))
-                {
-                    b.CenterColor = Color.FromArgb(110, pal.Accent);
-                    b.SurroundColors = new[] { Color.FromArgb(0, pal.Accent) };
-                    g.FillPath(b, halo);
-                }
+                double a = i * Math.PI / 7 + rnd.NextDouble() * .2;
+                var ray = new GraphicsPath();
+                ray.AddPolygon(new[] { P(C, C), P(C + (float)Math.Cos(a - .05) * 260, C + (float)Math.Sin(a - .05) * 260),
+                    P(C + (float)Math.Cos(a + .05) * 260, C + (float)Math.Sin(a + .05) * 260) });
+                using (var b = new PathGradientBrush(ray)) { b.CenterPoint = P(C, C); b.CenterColor = Color.FromArgb(34, pal.Light); b.SurroundColors = new[] { Color.FromArgb(0, pal.Accent), Color.FromArgb(0, pal.Accent), Color.FromArgb(0, pal.Accent) }; g.FillPath(b, ray); }
+                ray.Dispose();
             }
-            for (int i = 0; i < 26; i++)
+            SoftBlob(g, C, C, 170, Color.FromArgb(130, pal.Accent));
+            SoftBlob(g, C, C, 90, Color.FromArgb(40, pal.Light));
+            for (int i = 0; i < 34; i++)
             {
-                float x = (float)rnd.NextDouble() * S, y = (float)rnd.NextDouble() * S, r = 1.5f + (float)rnd.NextDouble() * 4f;
-                using (var b = new SolidBrush(Color.FromArgb(40 + rnd.Next(120), pal.Light))) g.FillEllipse(b, x - r, y - r, 2 * r, 2 * r);
+                float x = (float)rnd.NextDouble() * S, y = (float)rnd.NextDouble() * S, r = 1.5f + (float)rnd.NextDouble() * 3.5f;
+                if (i % 4 == 0) SoftBlob(g, x, y, r * 4, Color.FromArgb(70, pal.Accent));
+                using (var b = new SolidBrush(Color.FromArgb(60 + rnd.Next(150), pal.Light))) g.FillEllipse(b, x - r, y - r, 2 * r, 2 * r);
             }
-            foreach (var group in groups) Draw(g, group, pal);
+            int n = 0;
+            foreach (var group in groups) Draw(g, group, pal, index * 101 + n++);
+            // Vignette over everything, like a painted tile's darkened rim.
+            for (int k = 0; k < 10; k++)
+                using (var pen = new Pen(Color.FromArgb(22, 0, 0, 0), 12 + k * 7) { LineJoin = LineJoin.Round }) g.DrawPath(pen, plate);
             g.ResetClip();
             Frame(g, plate);
         }
@@ -107,35 +120,128 @@ public static class ReaverIconPainter
         return small;
     }
 
-    static void Draw(Graphics g, Group group, Palette pal)
+    static void SoftBlob(Graphics g, float x, float y, float r, Color color)
+    {
+        using (var p = new GraphicsPath())
+        {
+            p.AddEllipse(x - r, y - r, 2 * r, 2 * r);
+            using (var b = new PathGradientBrush(p)) { b.CenterColor = color; b.SurroundColors = new[] { Color.FromArgb(0, color) }; g.FillPath(b, p); }
+        }
+    }
+
+    static void Draw(Graphics g, Group group, Palette pal, int seed)
     {
         if (group.Paths.Count == 0) return;
-        if (group.Glow)
-            for (int k = 0; k < 7; k++)
-                using (var pen = new Pen(Color.FromArgb(Math.Min(255, 16 * group.Light.A / 255 + 4), pal.Accent), 46 - k * 6) { LineJoin = LineJoin.Round })
-                    foreach (var p in group.Paths) g.DrawPath(pen, p);
-        using (var pen = new Pen(Color.FromArgb(group.Light.A, 8, 4, 14), group.Outline) { LineJoin = LineJoin.Round })
-            foreach (var p in group.Paths) g.DrawPath(pen, p);
+        int alpha = group.Light.A;
+        bool solid = group.Glow;
         RectangleF bounds = group.Paths[0].GetBounds();
         foreach (var p in group.Paths) bounds = RectangleF.Union(bounds, p.GetBounds());
         bounds.Inflate(2, 2);
+
+        if (solid)
+        {
+            // Cast shadow down and to the right, softened with widening pens.
+            g.TranslateTransform(9, 12);
+            using (var b = new SolidBrush(Color.FromArgb(110, 0, 0, 0))) foreach (var p in group.Paths) g.FillPath(b, p);
+            for (int k = 0; k < 4; k++)
+                using (var pen = new Pen(Color.FromArgb(26, 0, 0, 0), 6 + k * 8) { LineJoin = LineJoin.Round }) foreach (var p in group.Paths) g.DrawPath(pen, p);
+            g.ResetTransform();
+            // Coloured aura with a hot core.
+            for (int k = 0; k < 8; k++)
+                using (var pen = new Pen(Color.FromArgb(k < 6 ? 26 : 70, k < 6 ? pal.Accent : pal.Light), 56 - k * 6) { LineJoin = LineJoin.Round })
+                    foreach (var p in group.Paths) g.DrawPath(pen, p);
+        }
+        using (var pen = new Pen(Color.FromArgb(alpha, 8, 4, 14), group.Outline) { LineJoin = LineJoin.Round })
+            foreach (var p in group.Paths) g.DrawPath(pen, p);
         using (var fill = new LinearGradientBrush(bounds, group.Light, group.Base, 70f))
+        {
+            var blend = new ColorBlend(3);
+            blend.Colors = new[] { group.Light, Color.FromArgb(alpha, Mix(group.Light, group.Base, .45f)), group.Base };
+            blend.Positions = new[] { 0f, .5f, 1f };
+            fill.InterpolationColors = blend;
             foreach (var p in group.Paths) g.FillPath(fill, p);
+        }
+        if (!solid) return;
+
+        // Paint inside the shape only: form shading, a soft key light, texture, rim light and a specular glint.
+        var saved = g.Clip;
+        using (var region = new Region(group.Paths[0]))
+        {
+            for (int i = 1; i < group.Paths.Count; i++) region.Union(group.Paths[i]);
+            g.SetClip(region, CombineMode.Intersect);
+            using (var shade = new LinearGradientBrush(bounds, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(200, 0, 0, 10), 50f))
+            {
+                var blend = new Blend(3) { Factors = new[] { 0f, .15f, 1f }, Positions = new[] { 0f, .45f, 1f } };
+                shade.Blend = blend;
+                g.FillRectangle(shade, bounds);
+            }
+            float key = Math.Max(bounds.Width, bounds.Height) * .45f, thin = Math.Min(bounds.Width, bounds.Height);
+            SoftBlob(g, bounds.Left + bounds.Width * .3f, bounds.Top + bounds.Height * .25f, key, Color.FromArgb(thin > 120 ? 45 : 20, 255, 255, 255));
+            var rnd = new Random(seed);
+            int specks = (int)(bounds.Width * bounds.Height / 90);
+            for (int i = 0; i < specks; i++)
+            {
+                float x = bounds.Left + (float)rnd.NextDouble() * bounds.Width, y = bounds.Top + (float)rnd.NextDouble() * bounds.Height;
+                float r = .8f + (float)rnd.NextDouble() * 2.2f;
+                bool dark = rnd.Next(2) == 0;
+                using (var b = new SolidBrush(dark ? Color.FromArgb(28, 0, 0, 0) : Color.FromArgb(22, 255, 255, 255))) g.FillEllipse(b, x - r, y - r, 2 * r, 2 * r);
+            }
+            for (int i = 0; i < specks / 30; i++)
+            {
+                float x = bounds.Left + (float)rnd.NextDouble() * bounds.Width, y = bounds.Top + (float)rnd.NextDouble() * bounds.Height;
+                using (var pen = new Pen(Color.FromArgb(20, rnd.Next(2) == 0 ? Color.Black : Color.White), 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawBezier(pen, x, y, x + 8, y - 6, x + 18, y + 4, x + 28, y - 2);
+            }
+            using (var rim = new Pen(Color.FromArgb(150, Mix(group.Light, Color.White, .5f)), 4.5f) { LineJoin = LineJoin.Round })
+            {
+                g.TranslateTransform(-2.5f, -3);
+                foreach (var p in group.Paths) g.DrawPath(rim, p);
+                g.ResetTransform();
+            }
+            using (var rim = new Pen(Color.FromArgb(150, Mix(group.Base, Color.Black, .55f)), 8) { LineJoin = LineJoin.Round })
+            {
+                g.TranslateTransform(3, 4);
+                foreach (var p in group.Paths) g.DrawPath(rim, p);
+                g.ResetTransform();
+            }
+            SoftBlob(g, bounds.Left + bounds.Width * .28f, bounds.Top + bounds.Height * .2f, Math.Min(bounds.Width, bounds.Height) * .12f + 4, Color.FromArgb(200, 255, 255, 255));
+        }
+        g.Clip = saved;
     }
 
     static void Frame(Graphics g, GraphicsPath plate)
     {
-        using (var dark = new Pen(Color.FromArgb(20, 10, 4), 30) { LineJoin = LineJoin.Round }) g.DrawPath(dark, plate);
+        using (var dark = new Pen(Color.FromArgb(18, 8, 2), 34) { LineJoin = LineJoin.Round }) g.DrawPath(dark, plate);
         using (var gold = new LinearGradientBrush(new RectangleF(0, 0, S, S), Color.FromArgb(255, 226, 140), Color.FromArgb(132, 78, 18), 60f))
         {
-            var blend = new ColorBlend(4);
-            blend.Colors = new[] { Color.FromArgb(255, 232, 150), Color.FromArgb(176, 112, 30), Color.FromArgb(255, 210, 110), Color.FromArgb(120, 70, 16) };
-            blend.Positions = new[] { 0f, .35f, .65f, 1f };
+            var blend = new ColorBlend(6);
+            blend.Colors = new[] { Color.FromArgb(255, 240, 170), Color.FromArgb(196, 128, 36), Color.FromArgb(255, 222, 120),
+                Color.FromArgb(150, 90, 20), Color.FromArgb(240, 190, 90), Color.FromArgb(104, 58, 12) };
+            blend.Positions = new[] { 0f, .22f, .45f, .62f, .8f, 1f };
             gold.InterpolationColors = blend;
-            using (var pen = new Pen(gold, 20) { LineJoin = LineJoin.Round }) g.DrawPath(pen, plate);
+            using (var pen = new Pen(gold, 22) { LineJoin = LineJoin.Round }) g.DrawPath(pen, plate);
         }
-        using (var shine = new Pen(Color.FromArgb(150, 255, 246, 200), 3)) g.DrawPath(shine, RoundRect(8, 8, S - 16, S - 16, 70));
-        using (var inner = new Pen(Color.FromArgb(200, 30, 16, 4), 4)) g.DrawPath(inner, RoundRect(25, 25, S - 50, S - 50, 54));
+        // Bevel: bright upper-left edge, dark lower-right edge, a thin inner lip and fine scratches.
+        using (var light = new Pen(Color.FromArgb(170, 255, 250, 215), 4)) { g.SetClip(new RectangleF(0, 0, S * .62f, S * .62f)); g.DrawPath(light, RoundRect(6, 6, S - 12, S - 12, 72)); g.ResetClip(); }
+        using (var shadow = new Pen(Color.FromArgb(150, 60, 30, 4), 4)) { g.SetClip(new RectangleF(S * .38f, S * .38f, S, S)); g.DrawPath(shadow, RoundRect(6, 6, S - 12, S - 12, 72)); g.ResetClip(); }
+        using (var inner = new Pen(Color.FromArgb(220, 28, 14, 2), 5)) g.DrawPath(inner, RoundRect(24, 24, S - 48, S - 48, 54));
+        using (var lip = new Pen(Color.FromArgb(120, 255, 236, 170), 2)) g.DrawPath(lip, RoundRect(28, 28, S - 56, S - 56, 50));
+        var rnd = new Random(5);
+        using (var scratch = new Pen(Color.FromArgb(60, 90, 50, 10), 1.5f))
+            for (int i = 0; i < 40; i++)
+            {
+                float t = (float)rnd.NextDouble() * 4, x, y;
+                if (t < 1) { x = 20 + t * (S - 40); y = 12 + (float)rnd.NextDouble() * 14; }
+                else if (t < 2) { x = 20 + (t - 1) * (S - 40); y = S - 26 + (float)rnd.NextDouble() * 14; }
+                else if (t < 3) { y = 20 + (t - 2) * (S - 40); x = 12 + (float)rnd.NextDouble() * 14; }
+                else { y = 20 + (t - 3) * (S - 40); x = S - 26 + (float)rnd.NextDouble() * 14; }
+                g.DrawLine(scratch, x, y, x + 6, y + 2);
+            }
+        foreach (var corner in new[] { P(44, 44), P(S - 44, 44), P(44, S - 44), P(S - 44, S - 44) })
+        {
+            using (var b = new SolidBrush(Color.FromArgb(220, 60, 34, 6))) g.FillEllipse(b, corner.X - 9, corner.Y - 9, 18, 18);
+            SoftBlob(g, corner.X - 2, corner.Y - 2, 8, Color.FromArgb(230, 255, 236, 160));
+        }
     }
 
     // Major Atlas nodes: a 4 x 5 sheet, one icon per stat (see FusionGameplay.NodeIconIndex).

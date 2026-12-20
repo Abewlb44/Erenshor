@@ -40,7 +40,7 @@ public partial class AscendantRealmsPlugin
             sections.Add(new AtlasTextSection("Spell effects", AtlasTextSection.LinesOf(
                 fusion.ReaverDescription(art, GameData.PlayerStats))));
         else if (keystone)
-            sections.Add(new AtlasTextSection("Keystone", $"{ReaverConstellations.FamilyName(branch)} keystone. This spell is still being forged and arrives in a later update; allocating it now keeps your path ready."));
+            sections.Add(new AtlasTextSection("Keystone", $"{ReaverConstellations.FamilyName(branch)} keystone. Allocate it to learn its spell."));
         else
         {
             sections.Add(new AtlasTextSection("Node bonuses", atlas.NodeRewards(branch, node).Select(reward => reward.ToString()).ToArray()));
@@ -51,7 +51,7 @@ public partial class AscendantRealmsPlugin
         sections.Add(new AtlasTextSection("Reaver resources",
             $"Souls {fusion?.ReaverSouls ?? 0}/{FusionGameplay.MaxSouls} · Corruption stacks up to {FusionGameplay.MaxCorruption} per enemy."));
 
-        float actions = height - (castable ? 98 : 68);
+        float actions = height - (castable ? 130 : 68);
         DrawTextSections(new Rect(19, 129, 317, actions - 129 - 14), ref nodeScroll, sections);
 
         int pathCost = atlas.PurchasePath(branch, node).Length;
@@ -72,8 +72,17 @@ public partial class AscendantRealmsPlugin
         if (castable)
         {
             GUI.enabled = enabled && owned && fusion != null;
-            if (GUI.Button(new Rect(20, actions + 48, 312, 25), "Cast", theme.Tab) && !fusion.CastReaverArt(art))
+            if (GUI.Button(new Rect(20, actions + 48, 150, 25), "Cast", theme.Tab) && !fusion.CastReaverArt(art))
                 status = fusion.Status;
+            int rank = fusion?.ReaverRank(art) ?? 0;
+            int copies = fusion?.ReaverScrollCount(art) ?? 0;
+            int cost = FusionLedger.CopyCost(rank);
+            GUI.enabled = enabled && fusion != null && cost > 0 && copies >= cost;
+            if (GUI.Button(new Rect(180, actions + 48, 152, 25), cost > 0 ? $"Fuse · {copies}/{cost} scrolls" : "Maximum rank", theme.Tab))
+                status = fusion.FuseReaverArt(art, all: false) ? $"{atlas.NodeName(branch, node)} is now rank +{fusion.ReaverRank(art)}." : fusion.Status ?? "Not enough scrolls.";
+            GUI.enabled = enabled && fusion != null && cost > 0 && copies > 0;
+            if (GUI.Button(new Rect(20, actions + 80, 312, 25), "Fuse all matching scrolls", theme.Tab))
+                status = fusion.FuseReaverArt(art, all: true) ? $"{atlas.NodeName(branch, node)} is now rank +{fusion.ReaverRank(art)}." : fusion.Status ?? "Not enough scrolls.";
             GUI.enabled = enabled;
         }
         else if (!keystone && GrandAtlas.IsSecondary(node)

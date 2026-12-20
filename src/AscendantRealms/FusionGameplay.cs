@@ -1006,7 +1006,8 @@ namespace AscendantRealms
                 && (rolledNativeScroll || UnityEngine.Random.value < HeroicRewards.BoostDropChance(KeystoneStandaloneScrollBaseChance, HeroicRewards.ActiveTier)))
             {
                 if (PaladinPrototypeActive) DropPaladinScroll(loot, save);
-                else if (!ReaverActive) AddKeystoneScroll(loot, save);
+                else if (ReaverActive) DropReaverScroll(loot, save);
+                else AddKeystoneScroll(loot, save);
             }
             if (loot.ActualDrops.Count < GameData.LootWindow.LootSlots.Count
                 && defeated.MyStats.Level >= Math.Max(1, player.Level - 5)
@@ -1050,7 +1051,8 @@ namespace AscendantRealms
         }
 
         internal static bool IsKeystoneScroll(Item item) =>
-            item != null && (Decode(item.Id, ScrollPrefix, out _, out _) || DecodePaladin(item.Id, PaladinScrollPrefix, out _));
+            item != null && (Decode(item.Id, ScrollPrefix, out _, out _) || DecodePaladin(item.Id, PaladinScrollPrefix, out _)
+                || DecodeReaverId(item.Id, ReaverScrollPrefix, out _));
 
         internal static bool IsNativeSpellScroll(Item item) =>
             item != null && item.TeachSpell != null && !string.IsNullOrEmpty(item.TeachSpell.Id)

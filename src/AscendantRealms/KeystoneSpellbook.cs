@@ -132,6 +132,11 @@ namespace AscendantRealms
                 __result = enchanted;
                 return false;
             }
+            if (DecodeReaverId(__0, ReaverScrollPrefix, out var reaverArt))
+            {
+                __result = active.ReaverScroll(reaverArt);
+                return false;
+            }
             if (DecodePaladin(__0, PaladinScrollPrefix, out var art))
             {
                 __result = active.PaladinScroll(art);

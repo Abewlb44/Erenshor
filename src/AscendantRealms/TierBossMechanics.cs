@@ -65,12 +65,58 @@ namespace AscendantRealms
 
         private static readonly Kit Default = new Kit(A("Crushing Blow", Move.Slam), A("Rallying Ritual", Move.Rally), A("Last Stand", Move.Nova));
 
-        internal static Kit KitOf(string boss) => boss != null && Kits.TryGetValue(boss, out var kit) ? kit : Default;
+        internal static Kit KitOf(string boss) => boss != null && Kits.TryGetValue(boss, out var kit) ? kit : Generated(boss);
 
-        internal static bool Tiered(string scene) => scene != null && DungeonLoot.ContractBosses().Any(boss => boss.Scene == scene);
+        // Every dungeon has boss moves; the ones with tiered loot have hand-made kits.
+        internal static bool Tiered(string scene) => scene != null && (DungeonClear.IsDungeon(scene) || LootTiered(scene));
 
+        internal static bool LootTiered(string scene) => scene != null && DungeonLoot.ContractBosses().Any(boss => boss.Scene == scene);
+
+        // Hand-made kits for tiered-loot bosses, then any boss met in this dungeon (remembered across characters).
         internal static IEnumerable<string> Bosses(string scene) =>
-            DungeonLoot.ContractBosses().Where(boss => boss.Scene == scene).Select(boss => boss.Boss);
+            DungeonLoot.ContractBosses().Where(boss => boss.Scene == scene).Select(boss => boss.Boss)
+                .Concat(BossBook.Seen(scene)).Distinct(StringComparer.Ordinal);
+
+        private static readonly Move[] Hazards = { Move.Slam, Move.Scatter, Move.Pool, Move.Nova, Move.Donut, Move.Mark, Move.Soak };
+        private static readonly Move[] Channels = { Move.Rally, Move.Mend, Move.Drain, Move.Ward };
+
+        private static readonly Dictionary<Move, string[]> MoveNames = new Dictionary<Move, string[]>
+        {
+            [Move.Slam] = new[] { "Crushing Blow", "Skullsplitter", "Earthbreaker", "Hammerfall", "Brutal Smash", "Ruinous Strike" },
+            [Move.Scatter] = new[] { "Hail of Stones", "Barrage", "Shrapnel", "Raining Debris", "Volley", "Falling Ash" },
+            [Move.Pool] = new[] { "Corrosive Spill", "Smoldering Ground", "Venom Pool", "Black Mire", "Searing Tar", "Rot Pool" },
+            [Move.Nova] = new[] { "Shockwave", "Blast Wave", "Thunderclap", "Detonation", "Eruption", "Shattering Roar" },
+            [Move.Donut] = new[] { "Whirling Ruin", "Sweeping Fury", "Outer Darkness", "Ring of Thorns", "Cyclone", "Wide Arc" },
+            [Move.Mark] = new[] { "Doom Mark", "Hex", "Curse of Ruin", "Death Sentence", "Brand", "Hunter's Mark" },
+            [Move.Soak] = new[] { "Falling Star", "Comet", "Sundering Seal", "Burden", "Toll of the Bell", "Weight of Stone" },
+            [Move.Rally] = new[] { "Call to Arms", "War Cry", "Summon the Guard", "Rallying Howl", "Muster", "Battle Hymn" },
+            [Move.Mend] = new[] { "Dark Mending", "Regrowth", "Feed", "Blood Rite", "Restoring Chant", "Mend Flesh" },
+            [Move.Drain] = new[] { "Mana Siphon", "Leech Spirit", "Void Drain", "Sap Will", "Wither Mind", "Soul Tax" },
+            [Move.Ward] = new[] { "Stone Skin", "Bone Ward", "Barrier", "Iron Hide", "Shadow Shell", "Bulwark" },
+        };
+
+        private static int StableHash(string text)
+        {
+            unchecked
+            {
+                int hash = 17;
+                foreach (char c in text ?? "") hash = hash * 31 + c;
+                return hash & int.MaxValue;
+            }
+        }
+
+        // Any other boss gets a stable kit of its own, chosen from its name.
+        internal static Kit Generated(string boss)
+        {
+            int h = StableHash(boss);
+            var first = Hazards[h % Hazards.Length];
+            var second = (h / 7) % 2 == 0 ? Channels[(h / 14) % Channels.Length]
+                : Hazards.Where(move => move != first).ElementAt((h / 14) % (Hazards.Length - 1));
+            var finals = Hazards.Where(move => move != first && move != second).ToArray();
+            var final = finals[(h / 101) % finals.Length];
+            string Name(Move move, int salt) => MoveNames[move][(h / salt) % MoveNames[move].Length];
+            return new Kit(A(Name(first, 3), first), A(Name(second, 5), second), A(Name(final, 11), final));
+        }
 
         // What each move asks of the player, for the journal.
         internal static string Explain(Move move) => move switch

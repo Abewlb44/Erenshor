@@ -251,6 +251,8 @@ public partial class AscendantRealmsPlugin
             return (Boss: boss, Lines: lines, Loot: loot);
         }).ToArray();
         float Height(string text) => journalText.CalcHeight(new GUIContent(text), width - 16);
+        if (entries.Length == 0)
+            Text(new Rect(40, 214, 640, 60), "Bosses appear here once you have met them in this dungeon.", detail, AtlasBoardSkin.Muted);
         float total = entries.Sum(entry => 34 + entry.Lines.Sum(line => Height(line) + 4) + Height(entry.Loot) + 18);
         journalScroll = GUI.BeginScrollView(new Rect(40, 208, 661, 478), journalScroll, new Rect(0, 0, width, total));
         try

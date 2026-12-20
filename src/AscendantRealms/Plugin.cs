@@ -89,6 +89,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      dungeonFinder.Update(GameData.PlayerStats);
      DungeonClear.Tick();
      TierBossMechanics.Tick();
+     BossBook.Tick();
      DungeonContracts.Tick();
      DungeonLoot.TickPreview();
      DungeonAuction.Tick();

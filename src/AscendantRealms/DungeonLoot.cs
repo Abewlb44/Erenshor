@@ -615,6 +615,7 @@ namespace AscendantRealms
                 shoulderSlot = null;
                 IconPools.Clear();
                 LookDonors.Clear();
+                TrimDonorCache.Clear();
                 charms = null;
             }
             if (Resolved.TryGetValue(id, out Item existing) && existing != null)
@@ -709,7 +710,11 @@ namespace AscendantRealms
             if (family.Boss) DungeonWornEffects.Apply(item, table.Scene, familyIndex, tier, gear);
             DungeonItemSpells.Apply(item, profile);
             DungeonGearBonuses.Apply(item, profile);
-            if (IsAttuned(entry)) ApplyAttunement(item, entry, tier);
+            if (IsAttuned(entry))
+            {
+                ApplyAttunement(item, entry, tier);
+                if (templates.TryGetValue("Vithean Sea Salt Ring", out Item everyone)) item.Classes = AttunedClasses(entry, everyone.Classes);
+            }
             return Resolved[id] = item;
         }
 

@@ -59,6 +59,20 @@ namespace AscendantRealms
                 .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
         }
 
+        private static readonly System.Collections.Generic.Dictionary<string, Item[]> TrimDonorCache = new System.Collections.Generic.Dictionary<string, Item[]>();
+
+        private static Item[] TrimDonors(Item template)
+        {
+            string key = template.RequiredSlot.ToString();
+            if (TrimDonorCache.TryGetValue(key, out var donors)) return donors;
+            return TrimDonorCache[key] = currentDatabase.ItemDB
+                .Where(item => item != null && !string.IsNullOrEmpty(item.Id) && !GeneratedId(item.Id) && item.RequiredSlot == template.RequiredSlot
+                    && !(string.IsNullOrEmpty(item.ShoulderTrimL) && string.IsNullOrEmpty(item.ElbowTrimL) && string.IsNullOrEmpty(item.KneeTrimL)))
+                .GroupBy(item => item.ShoulderTrimL + "|" + item.ElbowTrimL + "|" + item.KneeTrimL, StringComparer.Ordinal)
+                .Select(group => group.OrderBy(item => item.Id, StringComparer.Ordinal).First())
+                .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
+        }
+
         private static void ApplyLook(Item item, DungeonTable table, int visualTier, int gear, Item template, int entry)
         {
             int slot = LookSlot(table, visualTier, entry);
@@ -66,8 +80,9 @@ namespace AscendantRealms
             if (donors.Length > 0)
             {
                 var model = donors[slot % donors.Length];
-                // Trims from a different donor, so the same model still reads differently between tiers.
-                var trims = donors[(slot * 3 + 1 + slot / donors.Length) % donors.Length];
+                // Trims from a vanilla item of the same slot that has them, so the same model still reads differently between tiers.
+                var trimPool = TrimDonors(template);
+                var trims = trimPool.Length == 0 ? template : trimPool[(slot * 3 + 1 + slot / trimPool.Length) % trimPool.Length];
                 item.EquipmentToActivate = model.EquipmentToActivate;
                 item.HideHairWhenEquipped = model.HideHairWhenEquipped;
                 item.HideHeadWhenEquipped = model.HideHeadWhenEquipped;

@@ -76,6 +76,12 @@ namespace AscendantRealms
             int Pick(int atTier) => pool[(int)(Mix(Array.IndexOf(Tables, table), family, atTier, piece) % (uint)pool.Length)];
             int gear = Pick(tier);
             if (tier > 1 && pool.Length > 1 && gear == Pick(tier - 1)) gear = pool[(Array.IndexOf(pool, gear) + 1) % pool.Length];
+            // The jewel slot never repeats the armor piece's kind (both can roll cloaks, gloves or helms).
+            if (piece == 2)
+            {
+                int armor = AttunedGear(table, family, tier, AttunedEntries(table, family, tier)[1]);
+                while (gear == armor) gear = pool[(Array.IndexOf(pool, gear) + 1) % pool.Length];
+            }
             return gear;
         }
 
@@ -84,6 +90,33 @@ namespace AscendantRealms
             uint hash = 2166136261;
             foreach (int part in new[] { a, b, c, d }) hash = unchecked((hash ^ (uint)part) * 16777619 ^ (hash >> 13));
             return hash;
+        }
+
+        // Classes whose trees use each attunement, in attunement order.
+        private static readonly string[][] AttunedClassNames =
+        {
+            new[] { "Arcanist", "Paladin", "Stormcaller" },          // Embers
+            new[] { "Arcanist", "Stormcaller" },                     // Rime
+            new[] { "Arcanist", "Stormcaller", "Druid" },            // Storm
+            new[] { "Arcanist", "Bard" },                            // Arcane
+            new[] { "Arcanist", "Paladin", "Bard", "Druid" },        // Sorcery
+            new[] { "Druid", "Windblade", "Reaver" },                // Venom
+            new[] { "Reaver", "Windblade" },                         // Void
+            new[] { "Reaver", "Windblade" },                         // Blood
+            new[] { "Druid", "Stormcaller" },                        // Tides
+            new[] { "Paladin", "Windblade", "Reaver" },              // Blade
+            new[] { "Druid", "Bard" },                               // Pack
+            new[] { "Druid", "Paladin", "Bard" },                    // Mending
+            new[] { "Paladin", "Bard", "Druid", "Reaver" },          // Blessings
+            new[] { "Druid", "Arcanist", "Reaver" },                 // Withering
+            new[] { "Paladin", "Bard" },                             // Radiance
+            new[] { "Paladin", "Reaver", "Windblade" }               // Bulwark
+        };
+
+        private static System.Collections.Generic.List<Class> AttunedClasses(int entry, System.Collections.Generic.IEnumerable<Class> allClasses)
+        {
+            var names = AttunedClassNames[(entry - AttunedEntry) % 16];
+            return allClasses.Where(kind => kind != null && names.Contains(kind.DisplayName)).ToList();
         }
 
         private static int AttunedPrimary(int tier) => Mathf.RoundToInt(1.5f + .85f * tier);

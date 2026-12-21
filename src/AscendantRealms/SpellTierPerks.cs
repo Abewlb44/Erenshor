@@ -118,6 +118,7 @@ namespace AscendantRealms
             int grade = TierGrade(rank);
             if (grade == 0 || !nodeOwned) return;
             if (IsPaladin(player) && ApplyPaladinNativeSpellTier(player, effect, route.Nature, rank)) return;
+            if (IsReaver(player) && ApplyReaverNativeSpellTier(player, effect, rank)) return;
             if (IsTangle(effect.Spell))
             {
                 if (!effect.Periodic) ApplyTangleTier(player, target, rank);
@@ -807,6 +808,7 @@ namespace AscendantRealms
             var sections = new List<AtlasTextSection>
             {
                 requirement, (paladin ? PaladinNativeSpellMilestones(route.Nature, rank, nodeOwned) : null)
+                    ?? (reaver ? ReaverNativeSpellMilestones(spell, rank, nodeOwned) : null)
                     ?? MilestoneSection(style, affliction, rank, nodeOwned, atlasBoost: true, spell: spell)
             };
             if (spell.Lifetap)
@@ -847,7 +849,7 @@ namespace AscendantRealms
                 && (spell.Mana > 0 || spell.PercentManaRestoration > 0))
                 sections.Insert(0, new AtlasTextSection("Mana restoration per rank",
                     "Each rank adds 2% mana restored, with at least 1 additional mana per rank."));
-            if (grade > 0)
+            if (grade > 0 && !(reaver && ReaverKindOf(spell) != ReaverSpellKind.None))
             {
                 bool offensive = OffensiveTier(style);
                 sections.Add(new AtlasTextSection("Proc cooldown",

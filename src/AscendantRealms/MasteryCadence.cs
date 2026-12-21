@@ -63,6 +63,7 @@ namespace AscendantRealms
 
         private MasteryCadence GetMasteryCadence(string key, Stats player)
         {
+            if (PaladinNativeSkillFromKey(key) is Skill stance && IsStanceSkill(stance)) return new MasteryCadence(6f);
             if (PaladinNativeSkillFromKey(key) is Skill skill)
                 return new MasteryCadence(Mathf.Clamp(skill.Cooldown * player.seCDR / 60f, 3f, 90f));
             if (DecodePaladin(key, "paladin_", out var art))

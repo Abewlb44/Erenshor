@@ -96,6 +96,7 @@ namespace AscendantRealms
                 gameplay.InstallPaladinHooks();
                 gameplay.InstallCoopBuffSync();
                 gameplay.InstallSkillMasteryTooltips();
+                gameplay.InstallStanceMastery();
                 ClassMasters.Install();
                 gameplay.InstallDreamPrisonHooks();
                 gameplay.InstallEscapeHooks();
@@ -1881,6 +1882,8 @@ namespace AscendantRealms
             UpdateKeystoneCast(player);
             UpdatePaladinCast(player);
             UpdateReaver(player);
+            UpdateReaverBlight();
+            UpdateStanceMastery(player);
             if (GetLedger(player) == null || !player.Myself.Alive) return;
             TrainPassiveItemStatuses(player);
             ObserveRebirthHealth(player);

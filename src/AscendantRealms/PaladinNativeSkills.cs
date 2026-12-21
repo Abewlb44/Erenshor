@@ -197,11 +197,13 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             return skill != null && active?.GetLedger(player) != null && active.currentMastery != null
-                && (KnownPaladinSkills(player).Contains(skill) || KnownDamagingSkills(player).Contains(skill));
+                && (KnownPaladinSkills(player).Contains(skill) || KnownDamagingSkills(player).Contains(skill)
+                    || IsStanceSkill(skill) && player.Myself?.MySkills?.KnownSkills?.Contains(skill) == true);
         }
 
         private string PaladinSkillMasteryText(Skill skill)
         {
+            if (IsStanceSkill(skill)) return StanceMasteryText(skill);
             if (!PaladinPrototypeActive) return GeneralSkillMasteryText(skill);
             return AtlasTextSection.Rich(PaladinNativeSkillSections(skill).Where(section => section.Title != "Effects"))
                 + "\n\n" + NativeSkillRotationLine(skill);

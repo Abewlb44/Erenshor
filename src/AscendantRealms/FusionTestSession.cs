@@ -10,6 +10,8 @@ namespace AscendantRealms
     {
         private const string TestCharacter = "test";
         private static readonly Lazy<bool> TestInstall = new Lazy<bool>(DetectTestInstall);
+        // The test copy runs mod features for every class when its live tests ask for it.
+        private static readonly Lazy<bool> AllClasses = new Lazy<bool>(() => Environment.GetEnvironmentVariable("ASCENDANT_REALMS_TEST_ALL_CLASSES") == "1");
         private static Stats previous;
         private static int previousSlot = -1;
         private static string previousName;
@@ -32,7 +34,7 @@ namespace AscendantRealms
         internal static bool IsActive(Stats player) => player != null && !GameData.InCharSelect && player == GameData.PlayerStats
             && player.Myself != null && !player.Myself.isNPC && GameData.CurrentCharacterSlot != null
             && GameData.SaveSlots != null && !string.IsNullOrEmpty(player.MyName)
-            && (!IsTestInstall || (WorldrootGameplay.IsDruid(player) && string.Equals(player.MyName, TestCharacter, StringComparison.OrdinalIgnoreCase)) || FusionGameplay.IsPaladin(player));
+            && (!IsTestInstall || (WorldrootGameplay.IsDruid(player) && string.Equals(player.MyName, TestCharacter, StringComparison.OrdinalIgnoreCase)) || FusionGameplay.IsPaladin(player) || AllClasses.Value);
 
         internal static string StoragePath(Stats player)
         {

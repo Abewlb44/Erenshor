@@ -183,6 +183,216 @@ namespace AscendantRealms
             yield return new WaitForSecondsRealtime(1f);
         }
 
+        private static IEnumerable<object> ReaverSteps(Stats player, string home, Action<string> log, Action<bool, string> Check)
+        {
+            var caster = player.Myself;
+            var gameType = typeof(FusionGameplay);
+            var game = AccessTools.Field(gameType, "active").GetValue(null);
+            Check(game != null && FusionTestSession.IsActive(player), "mod features active for the Reaver");
+            if (game == null) yield break;
+            var eventType = AccessTools.Inner(gameType, "SpellEvent");
+            var apply = AccessTools.Method(gameType, "ApplyReaverNativeSpellTier");
+            var corruptionOn = AccessTools.Method(gameType, "CorruptionOn");
+            var corrupt = AccessTools.Method(gameType, "Corrupt");
+            var gainSouls = AccessTools.Method(gameType, "GainSouls");
+            var soulsField = AccessTools.Field(gameType, "reaverSouls");
+            var gates = (System.Collections.IDictionary)AccessTools.Field(gameType, "reaverSoulGates").GetValue(game);
+            Spell Find(string name) => GameData.SpellDatabase.SpellDatabase.First(spell => spell != null && spell.SpellName == name);
+
+            var foe = UnityEngine.Object.FindObjectsOfType<NPC>().Select(npc => npc.GetComponent<Character>())
+                .Where(c => c != null && c.Alive && c.MyNPC != null && !c.MyNPC.SimPlayer && !c.MyNPC.NeverAggro && !c.MyNPC.MiningNode && !c.MyNPC.TreasureChest && c.Master == null && c.MyFaction != Character.Faction.Player)
+                .OrderBy(c => Vector3.Distance(c.transform.position, caster.transform.position)).FirstOrDefault();
+            Check(foe != null, "an enemy to test on");
+            if (foe == null) yield break;
+            var second = UnityEngine.Object.FindObjectsOfType<NPC>().Select(npc => npc.GetComponent<Character>())
+                .FirstOrDefault(c => c != null && c != foe && c.Alive && c.MyNPC != null && !c.MyNPC.SimPlayer && !c.MyNPC.NeverAggro && !c.MyNPC.MiningNode && !c.MyNPC.TreasureChest && c.Master == null && c.MyFaction != Character.Faction.Player);
+            // Enemies move on the navmesh: warp the agent, or a plain move is undone.
+            void Warp(Character who, Vector3 at)
+            {
+                var agent = who.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                if (agent != null && agent.enabled && agent.isOnNavMesh) agent.Warp(at);
+                else who.transform.position = at;
+            }
+            void Place(Character who, float side)
+            {
+                if (who == null) return;
+                Warp(who, caster.transform.position + caster.transform.forward * 3f + caster.transform.right * side);
+                who.MyNPC.CurrentAggroTarget = caster;
+                who.MyStats.CurrentHP = who.MyStats.CurrentMaxHP;
+            }
+            // Teleported enemies walk home; keep them beside the player while a check needs them close.
+            void Pin(Character who, float side)
+            {
+                if (who == null || !who.Alive) return;
+                Warp(who, caster.transform.position + caster.transform.forward * 3f + caster.transform.right * side);
+                who.MyNPC.CurrentAggroTarget = caster;
+            }
+            Place(foe, 0f); Place(second, 1.5f);
+            Physics.SyncTransforms();
+            yield return new WaitForSecondsRealtime(.5f);
+            log($"Enemy {foe.MyStats.MyName} level {foe.MyStats.Level} HP {foe.MyStats.CurrentHP}/{foe.MyStats.CurrentMaxHP}");
+
+            int Corruption(Character who) => (int)corruptionOn.Invoke(game, new object[] { who });
+            int Souls() => (int)soulsField.GetValue(game);
+            void Reset()
+            {
+                Place(foe, 0f); Place(second, 1.5f);
+                corruptionOn.Invoke(game, new object[] { foe });
+                ((System.Collections.IDictionary)AccessTools.Field(gameType, "corruption").GetValue(game)).Clear();
+                soulsField.SetValue(game, 0);
+                gates.Clear();
+            }
+            int Fire(string name, int rank, int amount, bool healing = false, bool periodic = false, Character target = null)
+            {
+                target ??= foe;
+                target.MyStats.CurrentHP = target.MyStats.CurrentMaxHP;
+                int before = target.MyStats.CurrentHP;
+                var effect = Activator.CreateInstance(eventType, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, null,
+                    new object[] { Find(name), caster, target.MyStats, amount, healing, periodic }, null);
+                bool handled = (bool)apply.Invoke(game, new object[] { player, effect, rank });
+                Check(handled, name + " is handled by the Reaver tiers");
+                return before - target.MyStats.CurrentHP;
+            }
+
+            // Kinds.
+            foreach (var (name, kind) in new[] { ("Void Bolt", "Nuke"), ("Void Chaos", "Nuke"), ("Theft of Life", "Drain"), ("Devour", "Drain"), ("Mutual Ache", "Mutual"),
+                ("Waste", "Blight"), ("Necrosis", "Blight"), ("Corrupting Void", "Blight"), ("Atrophy", "Blight"), ("Instill Fear", "Dread"), ("Dark Ritual", "Offering"),
+                ("Emit Vitae", "Offering"), ("Affinity for Suffering", "Suffering"), ("Atonic Howl", "Hex"), ("Sivakaya's Dismay", "Hex"), ("Aura: Rising Shadows I", "None") })
+                Check(FusionGameplay.ReaverKindOf(Find(name)).ToString() == kind, $"{name} is a {kind} spell (got {FusionGameplay.ReaverKindOf(Find(name))})");
+
+            // Nuke: Corruption, echo, Soul, Void Collapse.
+            Reset();
+            int plain = Fire("Void Bolt", 2, 200);
+            Check(Corruption(foe) == 1 && plain == 0, $"Void Bolt +2 corrupts 1 with no echo (corruption {Corruption(foe)}, damage {plain})");
+            Reset();
+            int echo4 = Fire("Void Bolt", 4, 200);
+            Check(echo4 > 0, $"Void Bolt +4 echoes (dealt {echo4})");
+            Reset();
+            corrupt.Invoke(game, new object[] { foe, 3 });
+            int echo8 = Fire("Void Bolt", 8, 200);
+            Check(Corruption(foe) == 5 && Souls() == 1 && echo8 > echo4, $"Void Bolt +8 on 3 stacks: 5 corruption, 1 Soul, bigger echo (corruption {Corruption(foe)}, souls {Souls()}, dealt {echo8} vs {echo4})");
+            int collapse = Fire("Void Bolt", 10, 200);
+            Check(Corruption(foe) == 0 && collapse > echo8, $"Void Bolt +10 at 5 stacks collapses (corruption {Corruption(foe)}, dealt {collapse})");
+            log($"Void Bolt damage on a 200 hit: +4 {echo4}, +8 with 3 stacks {echo8}, +10 collapse {collapse}");
+
+            // Drain: Souls add damage and heal; low-health target gives a Soul; +10 consumes Corruption.
+            Reset();
+            gainSouls.Invoke(game, new object[] { 5 });
+            soulsField.SetValue(game, 5);
+            caster.MyStats.CurrentHP = caster.MyStats.CurrentMaxHP / 2;
+            int healthBefore = caster.MyStats.CurrentHP;
+            int drain = Fire("Theft of Life", 8, 200);
+            Check(drain > 0 && caster.MyStats.CurrentHP > healthBefore && Corruption(foe) == 1, $"Theft of Life +8 with 5 Souls: damage {drain}, healed {caster.MyStats.CurrentHP - healthBefore}, corruption {Corruption(foe)}");
+            corrupt.Invoke(game, new object[] { foe, 3 });
+            int consumed = Fire("Theft of Life", 10, 200);
+            Check(consumed > drain && Corruption(foe) == 1, $"Theft of Life +10 consumes Corruption and leaves a fresh stack (dealt {consumed}, corruption {Corruption(foe)})");
+
+            // Mutual: missing health scales the echo.
+            Reset();
+            caster.MyStats.CurrentHP = caster.MyStats.CurrentMaxHP;
+            int fullHealth = Fire("Mutual Ache", 4, 200);
+            Reset();
+            caster.MyStats.CurrentHP = caster.MyStats.CurrentMaxHP * 3 / 10;
+            int lowHealth = Fire("Mutual Ache", 6, 200);
+            Check(fullHealth == 0 && lowHealth > 0 && Souls() == 1 && Corruption(foe) == 2, $"Mutual Ache: no echo at full health, echo {lowHealth} at 30% health, 1 Soul, 2 Corruption");
+            caster.MyStats.CurrentHP = caster.MyStats.CurrentMaxHP;
+
+            // Blight: ticks gain from Corruption; a death hands it on.
+            Reset();
+            corrupt.Invoke(game, new object[] { foe, 5 });
+            int tick = Fire("Necrosis", 10, 200, periodic: true);
+            Check(tick > 0, $"Necrosis +10 tick on 5 Corruption deals bonus and rupture damage ({tick})");
+            if (second != null)
+            {
+                Reset();
+                Fire("Waste", 6, 100, periodic: true);
+                log($"Before the death: second {second.MyStats.MyName} alive {second.Alive} engaged-at {second.MyNPC.CurrentAggroTarget?.MyStats?.MyName} distance {Vector3.Distance(second.transform.position, foe.transform.position):0.0}");
+                var blighted = (System.Collections.IDictionary)AccessTools.Field(gameType, "reaverBlighted").GetValue(game);
+                log($"Blighted before: {blighted.Count}, die method {AccessTools.Method(typeof(Character), "Die") != null}");
+                foe.MyStats.CurrentHP = 0;
+                AccessTools.Method(typeof(Character), "Die")?.Invoke(foe, Array.Empty<object>());
+                log($"Right after: alive {foe.Alive}, null {foe == null}, blighted {blighted.Count}, near {string.Join(",", AccessTools.Method(gameType, "EnemiesNear").Invoke(null, new object[] { caster, foe.transform.position, 8f }) is IEnumerable<Character> near ? near.Select(c => c.MyStats.MyName) : new string[0])}");
+                float waitUntil = Time.realtimeSinceStartup + 5f;
+                while (foe.Alive && Time.realtimeSinceStartup < waitUntil) { Pin(foe, 0f); Pin(second, 1.5f); yield return null; }
+                for (int frame = 0; frame < 3; frame++) { Pin(second, 1.5f); yield return null; }
+                log($"Positions: foe {foe.transform.position} second {second.transform.position} me {caster.transform.position}");
+                log($"Died after the wait: alive {foe.Alive}, blighted {blighted.Count}, souls {Souls()}");
+                for (int frame = 0; frame < 5; frame++) { yield return null; log($"frame {frame}: blighted {blighted.Count}, souls {Souls()}, wolf {Corruption(second)}"); }
+                yield return new WaitForSecondsRealtime(.5f);
+                log($"Later: blighted {blighted.Count}, souls {Souls()}, second alive {second.Alive}, corruption {Corruption(second)}, all: {string.Join(",", ((System.Collections.IDictionary)AccessTools.Field(gameType, "corruption").GetValue(game)).Keys.Cast<Character>().Select(c => c.MyStats.MyName))}");
+                Check(!foe.Alive && Souls() >= 1 && Corruption(second) >= 2, $"A blighted enemy dying gives a Soul and corrupts the next (alive {foe.Alive}, souls {Souls()}, next corruption {Corruption(second)})");
+            }
+
+            // Dread, Hex, Offering: Corruption and Souls from non-damaging spells.
+            var living = new[] { foe, second }.FirstOrDefault(c => c != null && c.Alive);
+            if (living != null)
+            {
+                Reset();
+                Fire("Instill Fear", 6, 0, healing: true, target: living);
+                Check(Corruption(living) == 2 && Souls() == 1, $"Instill Fear +6: 2 Corruption, 1 Soul (got {Corruption(living)}, {Souls()})");
+                corrupt.Invoke(game, new object[] { living, 3 });
+                int burst = Fire("Instill Fear", 10, 0, healing: true, target: living);
+                Check(burst > 0, $"Instill Fear +10 Terror Burst deals damage ({burst})");
+                Reset();
+                Fire("Atonic Howl", 8, 0, healing: true, target: living);
+                Check(Corruption(living) == 2, $"Atonic Howl +8 corrupts 2 ({Corruption(living)})");
+            }
+            Reset();
+            bool combat = GameData.InCombat;
+            GameData.InCombat = true;
+            Fire("Dark Ritual", 10, 0, healing: true, target: caster);
+            Check(Souls() == 2, $"Dark Ritual +10 in combat gives 2 Souls ({Souls()})");
+            GameData.InCombat = combat;
+
+            // Tier text in the spell finder.
+            var sections = FusionGameplay.SpellTierSections(Find("Void Chaos"), 10);
+            string text = string.Join(" | ", sections.SelectMany(section => section.Lines));
+            Check(text.Contains("Void Collapse"), "Void Chaos tier text names the Void Collapse");
+            log("Void Chaos tiers: " + text);
+
+            // Stances: train Aggressive to level 50 and read the game's numbers with and without the mastered copy.
+            var aggressive = Resources.FindObjectsOfTypeAll<Skill>().FirstOrDefault(skill => skill != null && skill.StanceToUse != null && skill.StanceToUse.DisplayName == "Aggressive");
+            Check(aggressive != null, "the Aggressive stance skill");
+            if (aggressive == null) yield break;
+            if (!caster.MySkills.KnownSkills.Contains(aggressive)) caster.MySkills.KnownSkills.Add(aggressive);
+            player.CombatStance = aggressive.StanceToUse;
+            var mastery = AccessTools.Field(gameType, "currentMastery").GetValue(game);
+            string key = "skill_" + aggressive.Id;
+            var progress = AccessTools.Method(mastery.GetType(), "Progress");
+            var award = AccessTools.Method(mastery.GetType(), "AwardPrecise");
+            int Level() { var p = progress.Invoke(mastery, new object[] { key }); return (int)p.GetType().GetField("Item1").GetValue(p); }
+            int startLevel = Level();
+            GameData.InCombat = true;
+            for (int i = 0; i < 40; i++) { AccessTools.Method(gameType, "UpdateStanceMastery").Invoke(game, new object[] { player }); yield return new WaitForSecondsRealtime(.2f); }
+            GameData.InCombat = combat;
+            var after = progress.Invoke(mastery, new object[] { key });
+            Check(startLevel >= 50 || Level() > startLevel || (int)after.GetType().GetField("Item2").GetValue(after) > 0, $"fighting in Aggressive earns stance XP (level {Level()}, progress {after})");
+            for (int i = 0; i < 400 && Level() < 50; i++) award.Invoke(mastery, new object[] { key, 5_000_000 });
+            Check(Level() >= 50, $"Aggressive mastery reaches level 50 ({Level()})");
+            var sharedStance = aggressive.StanceToUse;
+            AccessTools.Method(gameType, "UpdateStanceMastery").Invoke(game, new object[] { player });
+            var copy = player.CombatStance;
+            Check(copy != sharedStance && copy.name == sharedStance.name && Mathf.Approximately(copy.DamageMod, 1.55f) && Mathf.Approximately(copy.DamageTakenMod, 1.15f) && !copy.StopRegen,
+                $"mastered Aggressive: damage {copy.DamageMod}, taken {copy.DamageTakenMod}, stops regen {copy.StopRegen}");
+            Check(Mathf.Approximately(sharedStance.DamageMod, 1.4f) && Mathf.Approximately(sharedStance.DamageTakenMod, 1.4f), "the shared Aggressive asset is unchanged");
+            // The game's own physical mitigation with the mastered copy against the shared asset.
+            var attacker = foe.Alive ? foe.MyStats : second?.MyStats ?? foe.MyStats;
+            long mastered = 0, shared = 0;
+            for (int i = 0; i < 200; i++) mastered += player.MitigatePhysical(1000, 0f, attacker);
+            player.CombatStance = sharedStance;
+            for (int i = 0; i < 200; i++) shared += player.MitigatePhysical(1000, 0f, attacker);
+            player.CombatStance = copy;
+            Check(mastered < shared, $"mastered Aggressive takes less physical damage ({mastered / 200} vs {shared / 200} per 1000)");
+            // Pressing the stance again toggles it off, as in the base game.
+            player.ChangeStance(sharedStance);
+            AccessTools.Method(gameType, "UpdateStanceMastery").Invoke(game, new object[] { player });
+            Check(player.CombatStance == GameData.SkillDatabase.NormalStance, $"pressing Aggressive again returns to the normal stance ({player.CombatStance?.DisplayName})");
+            player.ChangeStance(sharedStance);
+            AccessTools.Method(gameType, "UpdateStanceMastery").Invoke(game, new object[] { player });
+            Check(player.CombatStance != sharedStance && player.CombatStance.name == sharedStance.name, "pressing it once more takes up the mastered stance again");            var aggressiveText = (string)AccessTools.Method(gameType, "StanceMasteryText").Invoke(game, new object[] { aggressive });
+            log("Aggressive mastery text: " + aggressiveText.Replace('\n', ' '));
+            player.ChangeStance(GameData.SkillDatabase.NormalStance);
+        }
         private static void AfterDrop(LootTable loot, Character defeated)
         {
             if (defeated != null && defeated == watched) watchedLoot = loot.ActualDrops.ToArray();
@@ -238,6 +448,33 @@ namespace AscendantRealms
             caster.Invulnerable = true;
             yield return new WaitForSecondsRealtime(4f);
 
+            // reaver=1: the Reaver's own spell tiers and stance mastery, then stop.
+            if (settings.TryGetValue("reaver", out var reaverSetting) && reaverSetting == "1")
+            {
+                foreach (var step in ReaverSteps(player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+            // spells=1: every spell of this class and anything named a stance, then stop.
+            if (settings.TryGetValue("spells", out var spellSetting) && spellSetting == "1")
+            {
+                foreach (var spell in GameData.SpellDatabase.SpellDatabase.Where(spell => spell != null
+                    && (SpellConstellations.IsForClass(spell, player.CharacterClass) || spell.SpellName.IndexOf("stance", StringComparison.OrdinalIgnoreCase) >= 0)))
+                {
+                    var route = SpellConstellations.For(spell);
+                    log($"SPELL {spell.SpellName} | id {spell.Id} | {spell.Type} {spell.MyDamageType} line {spell.Line} | lvl {spell.RequiredLevel} | dmg {spell.TargetDamage} heal {spell.TargetHealing} mana {spell.ManaCost} cd {spell.Cooldown} dur {spell.SpellDurationInTicks} | status {spell.StatusEffectToApply?.SpellName} | route {route.Branch}/{route.Node} {route.Nature} | {spell.SpellDesc?.Replace('\n', ' ')}");
+                }
+                foreach (var thing in Resources.FindObjectsOfTypeAll<ScriptableObject>().Where(o => o != null && o.name.IndexOf("stance", StringComparison.OrdinalIgnoreCase) >= 0))
+                    log($"STANCE OBJECT {thing.GetType().Name} {thing.name}");
+                foreach (var skill in Resources.FindObjectsOfTypeAll<Skill>().Where(skill => skill != null && skill.StanceToUse != null))
+                {
+                    var stance = skill.StanceToUse;
+                    log($"STANCE {skill.SkillName} id {skill.Id} cd {skill.Cooldown} type {skill.TypeOfSkill} reaver {skill.ReaverRequiredLevel} duelist {skill.DuelistRequiredLevel} paladin {skill.PaladinRequiredLevel} | {stance.DisplayName}: hp {stance.MaxHPMod} dmg {stance.DamageMod} proc {stance.ProcRateMod} taken {stance.DamageTakenMod} selfAtk {stance.SelfDamagePerAttack} aggro {stance.AggroGenMod} spell {stance.SpellDamageMod} selfCast {stance.SelfDamagePerCast} steal {stance.LifestealAmount} reso {stance.ResonanceAmount} noRegen {stance.StopRegen} | {stance.StanceDesc?.Replace('\n', ' ')}");
+                }
+                log($"Current stance: {player.CombatStance?.DisplayName}");
+                log("RESULT: 0 passed, 0 failed");
+                yield break;
+            }
             // guide=1: screenshots of the Grand Atlas toolbar and every class guide page, then stop.
             if (settings.TryGetValue("guide", out var guideSetting) && guideSetting == "1")
             {

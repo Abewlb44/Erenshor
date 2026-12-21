@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using AscendantRealms;
@@ -27,14 +27,16 @@ public partial class AscendantRealmsPlugin
             OpenSpellCatalog();
         if (GUI.Button(new Rect(527, 66, 121, 25), "Combat skills", showPaladinSkills ? theme.ActiveTab : theme.Tab))
         {
-            showSpellCatalog = false;
+            showSpellCatalog = showClassGuide = false;
             showPaladinSkills = true;
         }
+        if (GUI.Button(new Rect(658, 66, 106, 25), "Class guide", showClassGuide ? theme.ActiveTab : theme.Tab)) OpenClassGuide();
         var (sun, moon) = fusion.ConvictionOrbs;
-        Text(new Rect(665, 67, 143, 24), $"Sun {sun}/{FusionGameplay.MaxConviction} · Moon {moon}/{FusionGameplay.MaxConviction}",
+        Text(new Rect(774, 67, 143, 24), $"Sun {sun}/{FusionGameplay.MaxConviction} · Moon {moon}/{FusionGameplay.MaxConviction}",
             detail, AtlasBoardSkin.Gold);
-        Text(new Rect(809, 66, 372, 25), worldroot.StorageStatus ?? status, centered, AtlasBoardSkin.Gold);
+        Text(new Rect(918, 66, 263, 25), worldroot.StorageStatus ?? status, centered, AtlasBoardSkin.Gold);
         if (showSpellCatalog) { DrawSpellCatalog(); return; }
+        if (showClassGuide) { DrawClassGuide(); return; }
         if (showPaladinSkills) { DrawPaladinCombatSkills(); return; }
         DrawMap();
         DrawSidebar();

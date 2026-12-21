@@ -77,12 +77,17 @@ namespace AscendantRealms
             while (((select = UnityEngine.Object.FindObjectOfType<CharSelectManager>()) == null || GameData.SaveSlots == null
                 || GameData.SaveSlots.Count == 0) && Time.realtimeSinceStartup < deadline) yield return null;
             if (select == null) throw new InvalidOperationException("No character selection.");
-            yield return new WaitForSecondsRealtime(1f);
+            // Slots fill in over a few seconds; wait until one of the wanted class appears.
+            deadline = Time.realtimeSinceStartup + 20f;
+            do yield return new WaitForSecondsRealtime(1f);
+            while (Time.realtimeSinceStartup < deadline && !GameData.SaveSlots.Any(saved => saved != null
+                && string.Equals(saved.CharClass, wantedClass, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(saved.CharName)));
             int slotIndex = Enumerable.Range(0, GameData.SaveSlots.Count)
                 .Where(i => GameData.SaveSlots[i] != null && !string.IsNullOrEmpty(GameData.SaveSlots[i].CharName)
                     && string.Equals(GameData.SaveSlots[i].CharClass, wantedClass, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(i => GameData.SaveSlots[i].CharLevel).DefaultIfEmpty(-1).First();
-            if (slotIndex < 0) throw new InvalidOperationException("No " + wantedClass + " character in the test profile.");
+            if (slotIndex < 0) throw new InvalidOperationException("No " + wantedClass + " character in the test profile. Slots: "
+                + string.Join("; ", GameData.SaveSlots.Select((saved, i) => saved == null ? $"{i}: empty" : $"{i}: {saved.CharName} {saved.CharClass} {saved.CharLevel}")));
             var area = TravelZones.Find(scene) ?? throw new InvalidOperationException("Unknown zone " + scene);
             var slot = GameData.SaveSlots[slotIndex];
             log($"Character: {slot.CharName} ({slot.CharClass} level {slot.CharLevel}) · {area.Name} · Heroic Tier {tier}");
@@ -99,6 +104,33 @@ namespace AscendantRealms
             var caster = player.Myself;
             caster.Invulnerable = true;
             yield return new WaitForSecondsRealtime(4f);
+
+            // guide=1: screenshots of the Grand Atlas toolbar and every class guide page, then stop.
+            if (settings.TryGetValue("guide", out var guideSetting) && guideSetting == "1")
+            {
+                var plugin = UnityEngine.Object.FindObjectOfType<AscendantRealmsPlugin>();
+                var type = typeof(AscendantRealmsPlugin);
+                AccessTools.Field(type, "open").SetValue(plugin, true);
+                yield return new WaitForSecondsRealtime(2f);
+                ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-guide-{wantedClass}-map.png"));
+                yield return new WaitForSecondsRealtime(1f);
+                AccessTools.Method(type, "OpenClassGuide").Invoke(plugin, null);
+                var which = AccessTools.Field(type, "guideClass");
+                foreach (var value in Enum.GetValues(which.FieldType))
+                {
+                    which.SetValue(plugin, value);
+                    AccessTools.Field(type, "classGuideScroll").SetValue(plugin, Vector2.zero);
+                    yield return new WaitForSecondsRealtime(1f);
+                    ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-guide-{wantedClass}-{value}.png"));
+                    yield return new WaitForSecondsRealtime(1f);
+                    AccessTools.Field(type, "classGuideScroll").SetValue(plugin, new Vector2(0, 600));
+                    yield return new WaitForSecondsRealtime(1f);
+                    ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-guide-{wantedClass}-{value}-2.png"));
+                    yield return new WaitForSecondsRealtime(1f);
+                }
+                log("RESULT: 0 passed, 0 failed");
+                yield break;
+            }
 
             // Heroic Tier.
             var progression = HeroicProgression.Connect(out string status);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using AscendantRealms;
 using UnityEngine;
@@ -12,6 +12,7 @@ public partial class AscendantRealmsPlugin
 
     private void OpenUnlockedSpellTiers()
     {
+        showClassGuide = false;
         showSpellCatalog = showUnlockedSpellTiers = true;
         unlockedTierSearch = "";
         unlockedTierScroll = Vector2.zero;

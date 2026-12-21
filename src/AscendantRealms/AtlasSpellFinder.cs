@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using AscendantRealms;
@@ -17,6 +17,7 @@ public partial class AscendantRealmsPlugin
 
     private void OpenSpellCatalog(SpellDestination? scope = null)
     {
+        showClassGuide = false;
         if (scope.HasValue || spellNodeFilter.HasValue)
         {
             spellSearch = "";

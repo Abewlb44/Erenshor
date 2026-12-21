@@ -1,4 +1,4 @@
-using Lunaris;
+﻿using Lunaris;
 using UnityEngine;
 using AscendantRealms;
 using System;
@@ -410,12 +410,14 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
         }
         if (!showSpellCatalog)
         {
-            if (GUI.Button(new Rect(408, 66, 145, 25), "Find spell tiers")) OpenSpellCatalog();
-            if (GUI.Button(new Rect(563, 66, 146, 25), "Unlocked tiers")) OpenUnlockedSpellTiers();
-            Text(new Rect(722, 70, 221, 23), "Scroll to zoom · Right-drag to pan", detail, AtlasBoardSkin.Muted);
+            if (GUI.Button(new Rect(408, 66, 122, 25), "Find spell tiers")) OpenSpellCatalog();
+            if (GUI.Button(new Rect(540, 66, 118, 25), "Unlocked tiers")) OpenUnlockedSpellTiers();
+            if (GUI.Button(new Rect(668, 66, 106, 25), "Class guide", showClassGuide ? theme.ActiveTab : theme.Tab)) OpenClassGuide();
+            Text(new Rect(784, 70, 214, 23), "Scroll to zoom · Right-drag to pan", detail, AtlasBoardSkin.Muted);
         }
-        Text(new Rect(950, 66, 231, 25), worldroot?.StorageStatus ?? status, centered, AtlasBoardSkin.Gold);
+        Text(new Rect(1000, 66, 181, 25), worldroot?.StorageStatus ?? status, centered, AtlasBoardSkin.Gold);
         if (showSpellCatalog) DrawSpellCatalog();
+        else if (showClassGuide) DrawClassGuide();
         else
         {
             DrawMap();
@@ -739,6 +741,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
 
     private void SelectBranch(int index)
     {
+        showClassGuide = false;
         branch = index;
         node = 0;
         rankPreview = 0;

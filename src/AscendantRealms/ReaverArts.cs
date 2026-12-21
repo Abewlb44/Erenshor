@@ -334,6 +334,7 @@ namespace AscendantRealms
                 reaverSouls--;
                 nextSoulFade = Time.time + 2f;
             }
+            UpdateReaverStatus(player);
         }
 
         private void ResetReaverRuntime()
@@ -349,6 +350,7 @@ namespace AscendantRealms
             nullMantleUntil = soulHoldUntil = freeSoulSpendUntil = 0f;
             Array.Clear(reaverCooldowns, 0, reaverCooldowns.Length);
             reaverGlobalUntil = 0f;
+            ClearReaverStatus();
         }
 
         internal bool CastReaverArt(ReaverArt art)
@@ -421,6 +423,7 @@ namespace AscendantRealms
 
         private void ReaverDot(Stats player, ReaverArt art, Character foe, float perTick, int ticks, float interval, GameData.DamageType? school = null)
         {
+            Afflict(foe, art, interval * ticks);
             for (int i = 1; i <= ticks; i++)
                 Schedule(player, interval * i, () =>
                 {
@@ -474,29 +477,7 @@ namespace AscendantRealms
         // Vanilla Reaver spell effect, recoloured toward violet, crimson or venom green.
         private static void ReaverEffect(ReaverArt art, Vector3 position, float scale, Color tint)
         {
-            tint = FamilyTint(art);
-            try
-            {
-                var source = ReaverSource(art);
-                var effects = GameData.EffectDB?.SpellEffects;
-                if (source != null && effects != null)
-                {
-                    int index = source.SpellResolveFXIndex;
-                    if (index >= 0 && index < effects.Count && effects[index])
-                    {
-                        var layer = KeystoneSpellEffects.NativeLayer(effects[index], position, Quaternion.identity, scale, 2.5f,
-                            name: "Reaver " + art + " FX");
-                        if (layer != null)
-                            foreach (var system in layer.GetComponentsInChildren<ParticleSystem>(true))
-                            {
-                                var main = system.main;
-                                main.startColor = new ParticleSystem.MinMaxGradient(Color.Lerp(main.startColor.color, tint, .55f));
-                            }
-                    }
-                    KeystoneSpellEffects.PlayNativeSound(source.CompleteSound, position, .7f);
-                }
-                KeystoneVisuals.Ring(position, .9f * scale, tint);
-            }
+            try { KeystoneVisuals.ReaverImpact(art, position, scale, FamilyTint(art)); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Reaver effect: " + exception.Message); }
         }
 

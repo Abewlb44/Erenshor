@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using ReaverArt = AscendantRealms.FusionGameplay.ReaverArt;
@@ -10,72 +11,48 @@ namespace AscendantRealms
     // as small orbiting lights on the Reaver.
     internal static partial class KeystoneVisuals
     {
-        internal enum ReaverMotion { Slash, Heavy, Bolt, Field, Nova, Ward }
-
-        internal static ReaverMotion MotionOf(ReaverArt art) => art switch
-        {
-            ReaverArt.Gorge or ReaverArt.Gravebreaker or ReaverArt.MarrowCrush or ReaverArt.RiftCleave => ReaverMotion.Heavy,
-            ReaverArt.VoidLance or ReaverArt.WeaveOfRuin or ReaverArt.Collapse or ReaverArt.Wither or ReaverArt.SharedDoom
-                or ReaverArt.InstillTerror or ReaverArt.MutualTorment or ReaverArt.ReapersMark => ReaverMotion.Bolt,
-            ReaverArt.EventHorizon => ReaverMotion.Field,
-            ReaverArt.Backlash or ReaverArt.CrimsonTide or ReaverArt.ReavingArc or ReaverArt.GraveQuake or ReaverArt.CallOfSuffering
-                or ReaverArt.DreadHowl or ReaverArt.Atonia => ReaverMotion.Nova,
-            ReaverArt.NullMantle or ReaverArt.Shroud or ReaverArt.SoulBarrier or ReaverArt.Undying or ReaverArt.BloodPact
-                or ReaverArt.DarkRitual or ReaverArt.EmitVitae or ReaverArt.ReapersAscension => ReaverMotion.Ward,
-            _ => ReaverMotion.Slash
-        };
-
-        // Swing, throw or channel; returns how long until the hit lands, so the impact can follow it.
+        // Animation, wind-up, trail or missile and ground circle at the moment of casting; returns how long until a
+        // thrown missile lands, so the impact follows it.
         internal static float ReaverCast(ReaverArt art, Character caster, Character target, Spell source, Color tint)
         {
             if (!caster) return 0f;
             try
             {
-                var motion = MotionOf(art);
+                var look = LookOf(art);
                 var self = caster.transform;
-                // Wind-up: the borrowed Reaver spell's charge effect, briefly, at the caster.
-                Tint(DrawPaladinEffect(PaladinNativePrefab(source, charge: true), self.position, self.rotation, .7f, .45f, self), tint);
-                PlayPaladinSound(source, self.position, charge: true, gain: .5f);
-                switch (motion)
+                float amount = look.TintAmount;
+                Animate(caster, look.Anim);
+                if (look.WindUp != null)
+                    Tint(DrawPaladinEffect(PaladinNativePrefab(look.WindUp), self.position, self.rotation, .75f, .55f, self), tint, amount);
+                PlayReaverSound(look.ChargeSound, self.position, charge: true, gain: .5f);
+                if (look.Trail != null)
+                    Tint(DrawPaladinEffect(PaladinNativePrefab(look.Trail), Chest(self), self.rotation, 1.1f, .7f), tint, amount);
+                if (look.Echo != null)
+                    KeystoneSpellEffects.After(.32f, self, actor =>
+                    {
+                        var echo = actor ? actor.GetComponent<Character>() : null;
+                        if (!echo) return;
+                        Animate(echo, look.Echo);
+                        if (look.Trail != null)
+                            Tint(DrawPaladinEffect(PaladinNativePrefab(look.Trail), Chest(actor), actor.rotation * Quaternion.Euler(0f, 0f, 180f),
+                                1f, .6f), tint, amount * .7f);
+                    });
+                var groundAt = target ? target.transform : self;
+                if (look.Ground != null)
+                    Tint(DrawPaladinEffect(PaladinNativePrefab(look.Ground), groundAt.position + Vector3.up * .05f, Quaternion.identity,
+                        look.GroundScale, 1.8f), tint, amount);
+                if (look.Aura != null)
+                    Tint(DrawPaladinEffect(PaladinNativePrefab(look.Aura), self.position, Quaternion.identity, .95f, 2.4f, self), tint, amount);
+                float travel = 0f;
+                if (look.Missile != null && target)
                 {
-                    case ReaverMotion.Slash:
-                    case ReaverMotion.Heavy:
-                    {
-                        bool heavy = motion == ReaverMotion.Heavy;
-                        Swing(caster, heavy ? "Stunning Strike" : "Sever");
-                        var slash = PaladinNativeSkill(heavy ? "Stunning Strike" : "Sever")?.SpawnOnUse ?? PaladinNativePrefab("FX_SwordSlash_01");
-                        Tint(DrawPaladinEffect(slash, Chest(self), self.rotation, heavy ? 1.25f : 1.05f, .7f), tint);
-                        if (heavy && target)
-                            Tint(DrawPaladinEffect(PaladinNativePrefab("FX_ArtilleryStrike_01"), target.transform.position, Quaternion.identity, .7f, 1.1f), tint);
-                        else if (target)
-                            Tint(DrawPaladinEffect(PaladinNativePrefab("Hit Sparks"), Chest(target.transform), Quaternion.identity, .8f, .8f), tint);
-                        return 0f;
-                    }
-                    case ReaverMotion.Bolt:
-                    {
-                        Cast(caster);
-                        if (!target) return 0f;
-                        float travel = TravelTime(self, target.transform);
-                        var orb = PaladinNativePrefab(source, charge: true) ?? PaladinNativePrefab("BlueOrbit");
-                        Tint(FlyPaladinEffect(orb, Chest(self), target.transform, travel, .35f, .5f), tint);
-                        return travel;
-                    }
-                    case ReaverMotion.Field:
-                        Cast(caster);
-                        if (target)
-                            Tint(DrawPaladinEffect(PaladinNativePrefab("Magic circle Runes"), target.transform.position + Vector3.up * .05f,
-                                Quaternion.identity, 1.3f, 2.6f), tint);
-                        return 0f;
-                    case ReaverMotion.Nova:
-                        Swing(caster, "Stunning Strike");
-                        Tint(DrawPaladinEffect(PaladinNativePrefab("Magic circle Runes"), self.position + Vector3.up * .05f,
-                            Quaternion.identity, 1.1f, 1.2f), tint);
-                        return 0f;
-                    default:
-                        Cast(caster);
-                        Tint(DrawPaladinEffect(PaladinNativePrefab("MagicShield"), self.position, Quaternion.identity, .95f, 1.6f, self), tint);
-                        return 0f;
+                    travel = TravelTime(self, target.transform);
+                    Tint(FlyPaladinEffect(PaladinNativePrefab(look.Missile), Chest(self), target.transform, travel, .35f, .5f), tint, amount);
                 }
+                if (look.Drain != null && target)
+                    Tint(FlyPaladinEffect(PaladinNativePrefab(look.Drain), Chest(target.transform), self, TravelTime(target.transform, self),
+                        .3f, .45f, delay: travel + .2f), tint, amount);
+                return travel;
             }
             catch (Exception exception)
             {
@@ -84,6 +61,54 @@ namespace AscendantRealms
             }
         }
 
+        private static readonly Dictionary<string, (AudioClip Charge, AudioClip Impact)> reaverSounds =
+            new Dictionary<string, (AudioClip, AudioClip)>(StringComparer.Ordinal);
+        private static readonly Dictionary<ReaverArt, float> nextReaverImpactSound = new Dictionary<ReaverArt, float>();
+
+        // A vanilla spell's wind-up or impact sound, from whichever copy of that spell carries it.
+        private static void PlayReaverSound(string spellName, Vector3 point, bool charge, float gain)
+        {
+            if (spellName == null) return;
+            if (!reaverSounds.TryGetValue(spellName, out var clips) || (charge ? clips.Charge : clips.Impact) == null)
+            {
+                var copies = GameData.SpellDatabase?.SpellDatabase?.Where(spell => spell && spell.SpellName == spellName).ToArray();
+                if (copies == null) return;
+                clips = (copies.Select(spell => spell.ChargeSound).FirstOrDefault(clip => clip),
+                    copies.Select(spell => spell.CompleteSound).FirstOrDefault(clip => clip));
+                reaverSounds[spellName] = clips;
+            }
+            KeystoneSpellEffects.PlayNativeSound(charge ? clips.Charge : clips.Impact, point, gain);
+        }
+
+        // The landed effect of a Reaver art: its impact layers and its own impact sound.
+        internal static void ReaverImpact(ReaverArt art, Vector3 position, float scale, Color tint)
+        {
+            var look = LookOf(art);
+            foreach (string name in look.Impact)
+            {
+                bool grounded = name.StartsWith("Magic circle", StringComparison.Ordinal) || name == "FX_ArtilleryStrike_01"
+                    || name == "DeadExplode" || name == "PlanarHeal" || name == "Wind" || name == "FX_Water_Splash_Cast";
+                var at = grounded ? position + Vector3.up * .05f : position + Vector3.up * 1.05f;
+                Tint(DrawPaladinEffect(PaladinNativePrefab(name), at, Quaternion.identity, scale, 2.5f), tint, look.TintAmount);
+            }
+            if (!nextReaverImpactSound.TryGetValue(art, out float next) || Time.unscaledTime >= next)
+            {
+                nextReaverImpactSound[art] = Time.unscaledTime + .13f;
+                PlayReaverSound(look.ImpactSound, position, charge: false, gain: .7f);
+            }
+            Ring(position, .9f * scale, tint);
+        }
+
+        private static void Animate(Character caster, string trigger)
+        {
+            if (string.IsNullOrEmpty(trigger)) return;
+            if (trigger == "Cast") { Cast(caster); return; }
+            var animator = caster.GetMyAnim();
+            if (animator == null) return;
+            if (!animator.parameters.Any(parameter => parameter.name == trigger && parameter.type == AnimatorControllerParameterType.Trigger))
+                trigger = "MeleeSwing";
+            if (animator.parameters.Any(parameter => parameter.name == trigger)) animator.SetTrigger(trigger);
+        }
         private static float nextSoulVisual;
 
         internal static void ReaverSouls(Character caster, bool gained, Color tint)
@@ -97,17 +122,6 @@ namespace AscendantRealms
                     caster.transform), tint);
             }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Reaver soul visual: " + exception.Message); }
-        }
-
-        private static void Swing(Character caster, string skillName)
-        {
-            var animator = caster.GetMyAnim();
-            if (animator == null) return;
-            string trigger = PaladinNativeSkill(skillName)?.SkillAnimName;
-            if (string.IsNullOrEmpty(trigger) || !animator.parameters.Any(parameter => parameter.name == trigger
-                && parameter.type == AnimatorControllerParameterType.Trigger))
-                trigger = "MeleeSwing";
-            if (animator.parameters.Any(parameter => parameter.name == trigger)) animator.SetTrigger(trigger);
         }
 
         private static void Cast(Character caster)

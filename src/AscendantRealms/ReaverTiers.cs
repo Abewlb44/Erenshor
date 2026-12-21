@@ -545,6 +545,7 @@ namespace AscendantRealms
                     Corrupt(target, T(art, 10) && before >= 3 ? 2 : 1);
                     GainSouls(1 + voidSoul);
                     int ticks = T(art, 2) ? 5 : 4;
+                    Afflict(target, art, 2f * ticks);
                     for (int i = 1; i <= ticks; i++)
                     {
                         bool last = i == ticks;
@@ -666,6 +667,7 @@ namespace AscendantRealms
                                 int stacks = last && T(art, 10) ? ConsumeCorruption(foe) * 2 : CorruptionOn(foe);
                                 ReaverStrike(player, art, foe, info.Power + info.PerStack * stacks);
                                 if (first) TryKeystoneRoot(caster, foe, T(art, 4) ? 4f : 3f, EnemyDebuff.Root);
+                                if (!last) Afflict(foe, art, 1.1f);
                             }
                             if (T(art, 6) && foes.Length >= 3) GainSouls(1);
                         });
@@ -814,6 +816,7 @@ namespace AscendantRealms
                     ReaverEffect(art, target.transform.position, 1f, VoidViolet);
                     if (ReaverStrike(player, art, target, info.Power) > 0) { Corrupt(target); GainSouls(1); }
                     int echoes = T(art, 8) ? 2 : 1;
+                    Afflict(target, art, 1f * echoes);
                     float share = T(art, 2) ? .8f : .6f;
                     for (int i = 1; i <= echoes; i++)
                         Schedule(player, 1f * i, () =>
@@ -1109,6 +1112,7 @@ namespace AscendantRealms
                     Corrupt(target);
                     GainSouls(1);
                     int ticks = T(art, 8) ? 8 : 6;
+                    Afflict(target, art, 2f * ticks);
                     for (int i = 1; i <= ticks; i++)
                     {
                         int index = i;
@@ -1188,6 +1192,7 @@ namespace AscendantRealms
         private void Weave(Stats player, ReaverArt art, Character target, int ticks, bool jumped)
         {
             var info = ReaverArts[(int)art];
+            Afflict(target, art, 2f * ticks);
             float tick = info.Power * (T(art, 2) ? 1.15f : 1f);
             for (int i = 1; i <= ticks; i++)
             {

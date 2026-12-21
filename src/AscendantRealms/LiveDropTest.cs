@@ -597,6 +597,15 @@ namespace AscendantRealms
                     var tAfter = Xp();
                     log($"Mutual Torment cast {tCast} ({AccessTools.Property(gameType, "Status")?.GetValue(game) ?? AccessTools.Field(gameType, "Status")?.GetValue(game)}): XP {tBefore.Level}:{tBefore.Progress} -> {tAfter.Level}:{tAfter.Progress}");
                     Check(tCast && (tAfter.Level > tBefore.Level || tAfter.Progress > tBefore.Progress), "Casting Mutual Torment earns spell XP");
+                    // The torment, its Corruption and a Reaper's Mark show in the target's debuff row.
+                    ((System.Collections.Generic.Dictionary<Character, float>)AccessTools.Field(gameType, "reaperMarks").GetValue(game))[tTarget] = Time.time + 12f;
+                    for (int frame = 0; frame < 3; frame++) yield return null;
+                    var targetIcons = (System.Collections.Generic.List<TargetStatusIcon>)AccessTools.Field(typeof(ShowTargetEffects), "AllIcons").GetValue(GameData.NPCEffects);
+                    var shown = targetIcons.Where(icon => icon != null && !icon.IsEmpty() && icon.Effect != null).Select(icon => icon.Effect.SpellName).ToArray();
+                    log("Target debuff row: " + string.Join(" · ", shown));
+                    Check(shown.Contains("Mutual Torment"), "Mutual Torment shows on the enemy");
+                    Check(shown.Any(name => name.StartsWith("Corruption")), "Corruption shows on the enemy");
+                    Check(shown.Contains("Reaper's Mark"), "Reaper's Mark shows on the enemy");
                 }
                 tOwned[10, 18] = tWasOwned;
                 var tDamage = AccessTools.Method(gameType, "ReaverDamage");
@@ -620,6 +629,39 @@ namespace AscendantRealms
                 float tRecharge = (float)AccessTools.Method(gameType, "ReaverRecharge").Invoke(game, new object[] { tTorment });
                 log($"Mutual Torment recharge {tRecharge:0.##}s");
                 Check(tRecharge >= 12f, "Mutual Torment recharge is at least its 12s duration");
+                // Reaver windows sit on the buff bar while they last.
+                AccessTools.Field(gameType, "shroudUntil").SetValue(game, Time.time + 8f);
+                AccessTools.Method(gameType, "UpdateReaverStatus").Invoke(game, new object[] { player });
+                var shroud = player.StatusEffects.FirstOrDefault(s => s != null && s.Effect != null && s.Effect.SpellName == "Shroud");
+                log($"Shroud on the buff bar: {(shroud != null ? shroud.Duration + " ticks" : "missing")}");
+                Check(shroud != null && shroud.Duration >= 2f, "Shroud shows on your buff bar");
+                AccessTools.Field(gameType, "shroudUntil").SetValue(game, 0f);
+                AccessTools.Method(gameType, "UpdateReaverStatus").Invoke(game, new object[] { player });
+                Check(!player.StatusEffects.Any(s => s != null && s.Effect != null && s.Effect.SpellName == "Shroud"), "Shroud leaves the buff bar when it ends");
+
+                // Every art's look is built from vanilla parts that exist, with its own impact sound.
+                var prefabOf = AccessTools.Method(typeof(KeystoneVisuals), "PaladinNativePrefab", new[] { typeof(string) });
+                var animator = caster.GetMyAnim();
+                var triggers = new System.Collections.Generic.HashSet<string>(animator.parameters.Select(p => p.name));
+                var missing = new System.Collections.Generic.List<string>();
+                var impactClips = new System.Collections.Generic.Dictionary<string, string>();
+                var allSpells = GameData.SpellDatabase.SpellDatabase.Where(s => s != null).ToArray();
+                AudioClip Clip(string name, bool charge) => allSpells.Where(s => s.SpellName == name).Select(s => charge ? s.ChargeSound : s.CompleteSound).FirstOrDefault(c => c);
+                foreach (FusionGameplay.ReaverArt art in System.Enum.GetValues(typeof(FusionGameplay.ReaverArt)))
+                {
+                    var look = KeystoneVisuals.LookOf(art);
+                    foreach (var part in new[] { look.WindUp, look.Trail, look.Missile, look.Drain, look.Ground, look.Aura }.Concat(look.Impact))
+                        if (part != null && prefabOf.Invoke(null, new object[] { part }) == null) missing.Add($"{art}: effect {part}");
+                    if (look.Anim != "Cast" && !triggers.Contains(look.Anim)) missing.Add($"{art}: animation {look.Anim}");
+                    if (look.Echo != null && !triggers.Contains(look.Echo)) missing.Add($"{art}: animation {look.Echo}");
+                    if (!Clip(look.ChargeSound, true)) missing.Add($"{art}: wind-up sound {look.ChargeSound}");
+                    var clip = Clip(look.ImpactSound, false);
+                    if (!clip) missing.Add($"{art}: impact sound {look.ImpactSound}");
+                    else if (impactClips.TryGetValue(clip.name, out var other)) missing.Add($"{art}: impact sound {clip.name} also used by {other}");
+                    else impactClips[clip.name] = art.ToString();
+                }
+                log("Reaver looks: " + (missing.Count == 0 ? "all 40 complete" : string.Join("; ", missing)));
+                Check(missing.Count == 0, "Every Reaver art has its own complete vanilla look and sound");
             }
             // Stances: train Aggressive to level 50 and read the game's numbers with and without the mastered copy.
             var aggressive = Resources.FindObjectsOfTypeAll<Skill>().FirstOrDefault(skill => skill != null && skill.StanceToUse != null && skill.StanceToUse.DisplayName == "Aggressive");
@@ -719,6 +761,39 @@ namespace AscendantRealms
             caster.Invulnerable = true;
             yield return new WaitForSecondsRealtime(4f);
 
+            // fx=1: every vanilla effect prefab, spell look and sound, and skill animation, then stop.
+            if (settings.TryGetValue("fx", out var fxSetting) && fxSetting == "1")
+            {
+                {
+                    var probe = ScriptableObject.CreateInstance<Spell>();
+                    probe.Id = probe.name = probe.SpellName = "ar_probe";
+                    probe.Type = Spell.SpellType.Beneficial;
+                    probe.SpellDurationInTicks = 10;
+                    probe.StatusEffectMessageOnPlayer = probe.StatusEffectMessageOnNPC = "";
+                    var me = GameData.PlayerStats;
+                    me.AddStatusEffect(probe, true, 0, me.Myself, 10f);
+                    StatusEffect Probe() => me.StatusEffects.FirstOrDefault(s => s != null && s.Effect == probe);
+                    log($"PROBE start {Probe()?.Duration}");
+                    float t0 = Time.time;
+                    while (Time.time - t0 < 7.5f) { yield return null; }
+                    log($"PROBE after {Time.time - t0:0.00}s {Probe()?.Duration}");
+                }
+                var effects = GameData.EffectDB.SpellEffects;
+                for (int i = 0; i < effects.Count; i++) log($"FX {i} {(effects[i] ? effects[i].name : "-")}");
+                string Fx(int index) => index >= 0 && index < effects.Count && effects[index] ? effects[index].name : "-";
+                foreach (var spell in GameData.SpellDatabase.SpellDatabase.Where(spell => spell != null && !string.IsNullOrEmpty(spell.Id) && char.IsDigit(spell.Id[0])))
+                    log($"SPELLFX {spell.SpellName} | {spell.Id} | {spell.Type} {spell.MyDamageType} | charge {Fx(spell.SpellChargeFXIndex)} | resolve {Fx(spell.SpellResolveFXIndex)} | sounds {(spell.ChargeSound ? spell.ChargeSound.name : "-")} / {(spell.CompleteSound ? spell.CompleteSound.name : "-")} | users {string.Join(",", spell.UsedBy?.Where(c => c != null).Select(c => c.ClassName) ?? new string[0])}");
+                foreach (var skill in GameData.SkillDatabase.SkillDatabase.Where(skill => skill != null))
+                {
+                    var extras = typeof(Skill).GetFields(BindingFlags.Instance | BindingFlags.Public)
+                        .Where(field => typeof(UnityEngine.Object).IsAssignableFrom(field.FieldType) && field.FieldType != typeof(Sprite))
+                        .Select(field => (field.Name, Value: field.GetValue(skill) as UnityEngine.Object)).Where(pair => pair.Value)
+                        .Select(pair => $"{pair.Name}={pair.Value.name}");
+                    log($"SKILLFX {skill.SkillName} | anim {skill.SkillAnimName} | {string.Join(" ", extras)}");
+                }
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // tiers=1: the Druid's and the Paladin's own spell tiers, then stop.
             if (settings.TryGetValue("tiers", out var tiersSetting) && tiersSetting == "1")
             {

@@ -42,6 +42,7 @@ namespace AscendantRealms
             foreach (var entry in active.enemyDebuffs)
                 if (entry.Key.Target == target)
                     ShowEnemyDebuffIcon(___AllIcons, entry.Value);
+            ShowReaverTargetMarkers(___AllIcons, target);
         }
 
         private static void ShowEnemyDebuffIcon(List<TargetStatusIcon> icons, (StatusEffect Effect, float Ends) marker)

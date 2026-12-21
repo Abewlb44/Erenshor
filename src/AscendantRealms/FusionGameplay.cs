@@ -83,6 +83,7 @@ namespace AscendantRealms
                 gameplay.harmony.Patch(addStatus, prefix: PatchMethod(nameof(RememberStatusBeforeCast)),
                     postfix: PatchMethod(nameof(RememberPeriodicCast)));
                 gameplay.InstallWardBubbles();
+                gameplay.InstallReaverStatus();
                 var hotbar = AccessTools.DeclaredMethod(typeof(Hotkeys), nameof(Hotkeys.OnPointerEnter));
                 if (hotbar == null) throw new MissingMethodException(nameof(Hotkeys.OnPointerEnter));
                 gameplay.harmony.Patch(hotbar, prefix: PatchMethod(nameof(ResetSpellHover)), postfix: PatchMethod(nameof(TrackHotbarHover)));

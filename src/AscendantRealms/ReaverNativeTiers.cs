@@ -178,7 +178,6 @@ namespace AscendantRealms
                     int missingTenths = Mathf.Clamp((int)((player.CurrentMaxHP - player.CurrentHP) * 10L / Math.Max(1, player.CurrentMaxHP)), 0, 9);
                     if (rank >= 4 && missingTenths > 0)
                     {
-                        int unusedTenths = Mathf.Clamp((int)((player.CurrentMaxHP - player.CurrentHP) * 10L / Math.Max(1, player.CurrentMaxHP)), 0, 9);
                         int echo = Pct(effect.Amount, missingTenths * (rank >= 10 ? 7 : 5));
                         int dealt = ReaverEcho(caster, target, echo, spell, "shared agony");
                         if (rank >= 8 && echo > 0 && TierEnemies(caster, target.transform.position, target, 1, 6f).FirstOrDefault() is Character other)

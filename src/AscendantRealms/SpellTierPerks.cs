@@ -117,8 +117,9 @@ namespace AscendantRealms
                 ObserveColdSpellHit(player, target, effect.Spell, rank >= 10 && nodeOwned);
             int grade = TierGrade(rank);
             if (grade == 0 || !nodeOwned) return;
-            if (IsPaladin(player) && ApplyPaladinNativeSpellTier(player, effect, route.Nature, rank)) return;
+            if (IsPaladin(player) && ApplyPaladinNativeSpellTier(player, effect, rank)) return;
             if (IsReaver(player) && ApplyReaverNativeSpellTier(player, effect, rank)) return;
+            if (WorldrootGameplay.IsDruid(player) && ApplyDruidNativeSpellTier(player, effect, rank)) return;
             if (IsTangle(effect.Spell))
             {
                 if (!effect.Periodic) ApplyTangleTier(player, target, rank);
@@ -780,7 +781,7 @@ namespace AscendantRealms
         {
             var route = SpellConstellations.For(spell);
             bool nodeOwned = HasSpellTierNode(spell);
-            bool paladin = IsPaladin(GameData.PlayerStats), reaver = IsReaver(GameData.PlayerStats);
+            bool paladin = IsPaladin(GameData.PlayerStats), reaver = IsReaver(GameData.PlayerStats), druid = WorldrootGameplay.IsDruid(GameData.PlayerStats);
             string branch = paladin ? PaladinConstellations.Name(route.Branch) : reaver ? ReaverConstellations.Name(route.Branch) : GrandAtlas.Specs[route.Branch];
             string node = paladin ? PaladinConstellations.NodeName(route.Branch, route.Node)
                 : reaver ? ReaverConstellations.NodeName(route.Branch, route.Node) : GrandAtlas.Name(route.Branch, route.Node);
@@ -807,8 +808,9 @@ namespace AscendantRealms
             int grade = TierGrade(rank);
             var sections = new List<AtlasTextSection>
             {
-                requirement, (paladin ? PaladinNativeSpellMilestones(route.Nature, rank, nodeOwned) : null)
+                requirement, (paladin ? PaladinNativeSpellMilestones(spell, rank, nodeOwned) : null)
                     ?? (reaver ? ReaverNativeSpellMilestones(spell, rank, nodeOwned) : null)
+                    ?? (druid ? DruidNativeSpellMilestones(spell, rank, nodeOwned) : null)
                     ?? MilestoneSection(style, affliction, rank, nodeOwned, atlasBoost: true, spell: spell)
             };
             if (spell.Lifetap)
@@ -849,7 +851,8 @@ namespace AscendantRealms
                 && (spell.Mana > 0 || spell.PercentManaRestoration > 0))
                 sections.Insert(0, new AtlasTextSection("Mana restoration per rank",
                     "Each rank adds 2% mana restored, with at least 1 additional mana per rank."));
-            if (grade > 0 && !(reaver && ReaverKindOf(spell) != ReaverSpellKind.None))
+            if (grade > 0 && !(reaver && ReaverKindOf(spell) != ReaverSpellKind.None) && !(paladin && PaladinKindOf(spell) != PaladinSpellKind.None)
+                && !(druid && DruidKindOf(spell) != DruidSpellKind.None))
             {
                 bool offensive = OffensiveTier(style);
                 sections.Add(new AtlasTextSection("Proc cooldown",

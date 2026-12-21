@@ -1883,6 +1883,7 @@ namespace AscendantRealms
             UpdatePaladinCast(player);
             UpdateReaver(player);
             UpdateReaverBlight();
+            UpdateDruidRot();
             UpdateStanceMastery(player);
             if (GetLedger(player) == null || !player.Myself.Alive) return;
             TrainPassiveItemStatuses(player);

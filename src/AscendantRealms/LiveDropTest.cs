@@ -183,6 +183,225 @@ namespace AscendantRealms
             yield return new WaitForSecondsRealtime(1f);
         }
 
+        // tiers=1: the Druid's and the Paladin's own spell tiers against a live enemy.
+        private static IEnumerable<object> NativeTierSteps(Stats player, Action<string> log, Action<bool, string> Check)
+        {
+            var caster = player.Myself;
+            var gameType = typeof(FusionGameplay);
+            var game = AccessTools.Field(gameType, "active").GetValue(null);
+            Check(game != null, "mod features active");
+            if (game == null) yield break;
+            var eventType = AccessTools.Inner(gameType, "SpellEvent");
+            var druidApply = AccessTools.Method(gameType, "ApplyDruidNativeSpellTier");
+            var paladinApply = AccessTools.Method(gameType, "ApplyPaladinNativeSpellTier");
+            var rots = (System.Collections.IDictionary)AccessTools.Field(gameType, "druidRots").GetValue(game);
+            var barriers = (System.Collections.IDictionary)AccessTools.Field(gameType, "barriers").GetValue(game);
+            var convictionField = AccessTools.Field(gameType, "conviction");
+            Spell Find(string name) => name == "Moonburst" ? GameData.SpellDatabase.SpellDatabase.First(spell => spell != null && spell.Id == "9311575")
+                : GameData.SpellDatabase.SpellDatabase.First(spell => spell != null && spell.SpellName == name);
+            bool Combatant(Character c) => c != null && c.Alive && c.MyNPC != null && !c.MyNPC.SimPlayer && !c.MyNPC.NeverAggro && !c.MyNPC.MiningNode
+                && !c.MyNPC.TreasureChest && c.Master == null && c.MyFaction != Character.Faction.Player;
+            var foes = UnityEngine.Object.FindObjectsOfType<NPC>().Select(npc => npc.GetComponent<Character>()).Where(Combatant)
+                .OrderBy(c => Vector3.Distance(c.transform.position, caster.transform.position)).Take(4).ToList();
+            Check(foes.Count >= 2, "two enemies to test on");
+            if (foes.Count < 2) yield break;
+            var foe = foes[0];
+            var second = foes[1];
+            void Warp(Character who, Vector3 at)
+            {
+                var agent = who.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                if (agent != null && agent.enabled && agent.isOnNavMesh) agent.Warp(at);
+                else who.transform.position = at;
+            }
+            void Pin(Character who, float side, bool heal)
+            {
+                if (who == null || !who.Alive) return;
+                Warp(who, caster.transform.position + caster.transform.forward * 3f + caster.transform.right * side);
+                who.MyNPC.CurrentAggroTarget = caster;
+                if (heal) who.MyStats.CurrentHP = who.MyStats.CurrentMaxHP;
+            }
+            // Vanilla resist rolls can swallow a whole hit; measure against unresisting enemies.
+            var resistFields = typeof(Stats).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(field => (field.FieldType == typeof(int) || field.FieldType == typeof(float))
+                    && System.Text.RegularExpressions.Regex.IsMatch(field.Name, "^(Current|Base)(MR|ER|PR|VR)$|Resist", System.Text.RegularExpressions.RegexOptions.IgnoreCase)).ToArray();
+            log("Resist fields cleared: " + string.Join(", ", resistFields.Select(field => field.Name)));
+            void NoResists(Character who)
+            {
+                if (who == null) return;
+                foreach (var field in resistFields) field.SetValue(who.MyStats, field.FieldType == typeof(int) ? (object)0 : 0f);
+            }
+            void Reset()
+            {
+                Pin(foe, 0f, true); Pin(second, 1.5f, true);
+                NoResists(foe); NoResists(second);
+                rots.Clear();
+                barriers.Remove(caster);
+                foreach (var name in new[] { "primalEssence", "solarEnergy", "lunarEnergy", "predatoryInstinct" })
+                    AccessTools.Field(gameType, name).SetValue(game, 0);
+                AccessTools.Field(gameType, "druidStormCharge").SetValue(game, default((int, float)));
+                AccessTools.Field(gameType, "nextThornCull").SetValue(game, 0f);
+                AccessTools.Field(gameType, "nextCelestialEruption").SetValue(game, 0f);
+                SetConviction(0, 0);
+                caster.MyStats.CurrentHP = caster.MyStats.CurrentMaxHP;
+            }
+            void SetConviction(int sun, int moon) => convictionField.SetValue(game, (caster, SceneManager.GetActiveScene().handle, sun, moon, Time.time + 30f, 0f));
+            int seed = 0;
+            int Fire(MethodInfo apply, string name, int rank, int amount, bool healing = false, bool periodic = false, Character target = null, int healthPercent = 100)
+            {
+                target ??= foe;
+                target.MyStats.CurrentHP = Math.Max(1, target.MyStats.CurrentMaxHP * healthPercent / 100);
+                int before = target.MyStats.CurrentHP;
+                var effect = Activator.CreateInstance(eventType, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, null,
+                    new object[] { Find(name), caster, target.MyStats, amount, healing, periodic }, null);
+                if (seed != 0) UnityEngine.Random.InitState(seed);
+                bool handled = (bool)apply.Invoke(game, new object[] { player, effect, rank });
+                Check(handled, $"{name} is handled by its class tiers");
+                return before - target.MyStats.CurrentHP;
+            }
+            int Druid(string name, int rank, int amount, bool periodic = false, Character target = null, int healthPercent = 100) =>
+                Fire(druidApply, name, rank, amount, false, periodic, target, healthPercent);
+            int Paladin(string name, int rank, int amount, bool healing = false, Character target = null) =>
+                Fire(paladinApply, name, rank, amount, healing, false, target);
+            int Lost(Character who) => who.MyStats.CurrentMaxHP - who.MyStats.CurrentHP;
+            Reset();
+            yield return new WaitForSecondsRealtime(.5f);
+            // The game rolls to resist each hit outright. Seed the roll so measured hits land and compare cleanly.
+            Reset();
+            seed = 0;
+            for (int candidate = 1; candidate < 500 && seed == 0; candidate++)
+            {
+                UnityEngine.Random.InitState(candidate);
+                bool landed = true;
+                for (int i = 0; i < 10 && landed; i++)
+                {
+                    foe.MyStats.CurrentHP = foe.MyStats.CurrentMaxHP;
+                    landed = foe.MagicDamageMe(100, true, GameData.DamageType.Poison, caster, 0f, 100) > 0;
+                }
+                if (landed) seed = candidate;
+            }
+            log($"Seed with ten landing hits: {seed}");
+            log($"Enemies {foe.MyStats.MyName} HP {foe.MyStats.CurrentMaxHP} and {second.MyStats.MyName} HP {second.MyStats.CurrentMaxHP}");
+
+            foreach (var (name, kind) in new[] { ("Toxicity", "Rot"), ("Melting Bones", "Rot"), ("Necrotizing Bloom", "Rot"), ("Biting Vines", "Rot"),
+                ("Blast of Thorns", "Thorn"), ("Cull the Unfit", "Thorn"), ("Theft of Life", "Moon"), ("Magic Bolt", "Moon"), ("Void Touch", "Moon"),
+                ("Lightning", "Storm"), ("Jolt", "Storm"), ("Healing", "Mend"), ("Florablast", "Mend"), ("Group Heal", "Grove"), ("Regrowth", "Bloom"),
+                ("Tangle", "None"), ("Summon Dire Wolf", "None"), ("Aura: Presence of Fernalla I", "None") })
+                Check(FusionGameplay.DruidKindOf(Find(name)).ToString() == kind, $"Druid {name} is {kind} (got {FusionGameplay.DruidKindOf(Find(name))})");
+            foreach (var (name, kind) in new[] { ("Moon Bolt", "Celestial"), ("Moonburst", "Celestial"), ("Voidblast", "Celestial"), ("Soluna's Touch", "Celestial"),
+                ("Lunar Madness", "Challenge"), ("Celestial Pull", "Challenge"), ("Glare of Soluna", "Radiance"), ("Spectrum", "Radiance"), ("Sunburst", "Radiance"),
+                ("Healing", "Mending"), ("Air of Intimidation", "None"), ("Aura: Presence of Soluna I", "None") })
+                Check(FusionGameplay.PaladinKindOf(Find(name)).ToString() == kind, $"Paladin {name} is {kind} (got {FusionGameplay.PaladinKindOf(Find(name))})");
+
+            // Druid rot: other rots and Primal Essence raise each tick; every 4th tick at +10 blooms.
+            Reset();
+            int lone = Druid("Toxicity", 2, 200, periodic: true);
+            int paired = Druid("Melting Bones", 2, 200, periodic: true);
+            Check(lone > 0 && paired > lone, $"A second rot raises the tick bonus ({lone} -> {paired})");
+            Reset();
+            AccessTools.Field(gameType, "primalEssence").SetValue(game, 5);
+            int essence = Druid("Toxicity", 6, 200, periodic: true);
+            Check(essence > lone, $"Primal Essence raises the +6 rot bonus ({essence})");
+            Reset();
+            int[] ticks = Enumerable.Range(0, 4).Select(_ => Druid("Toxicity", 10, 200, periodic: true)).ToArray();
+            Check(ticks[3] > ticks[2], $"The 4th tick at +10 blooms ({string.Join(", ", ticks)}; second lost {Lost(second)})");
+            caster.MyStats.CurrentHP = caster.MyStats.CurrentMaxHP / 2;
+            int hpBefore = caster.MyStats.CurrentHP;
+            Druid("Toxicity", 8, 400, periodic: true);
+            Check(caster.MyStats.CurrentHP > hpBefore, $"A +8 rot tick heals the Druid ({caster.MyStats.CurrentHP - hpBefore})");
+            log($"Rot ticks on a 200 tick: +2 alone {lone}, with a second rot {paired}, +6 with 5 Essence {essence}, +10 {string.Join("/", ticks)}");
+
+            // Druid thorn: echo grows with rots; wounded targets take more; +10 culls into the pack.
+            Reset();
+            int thornPlain = Druid("Blast of Thorns", 2, 300);
+            int thornEcho = Druid("Blast of Thorns", 4, 300);
+            Druid("Toxicity", 4, 50, periodic: true); Druid("Melting Bones", 4, 50, periodic: true);
+            int thornRots = Druid("Blast of Thorns", 4, 300);
+            int thornLow = Druid("Blast of Thorns", 8, 300, healthPercent: 25);
+            Check(thornPlain == 0 && thornEcho > 0 && thornRots > thornEcho && thornLow > thornRots,
+                $"Thorns: +2 full health {thornPlain}, +4 {thornEcho}, +4 with 2 rots {thornRots}, +8 at 25% health {thornLow}");
+            Reset();
+            Druid("Cull the Unfit", 10, 300, healthPercent: 10);
+            Check(Lost(second) > 0, $"Cull the Unfit +10 culls into the nearby enemy ({Lost(second)})");
+
+            // Druid moon and storm: resources and the +10 riders.
+            Reset();
+            int moonNone = Druid("Magic Bolt", 4, 300);
+            AccessTools.Field(gameType, "lunarEnergy").SetValue(game, 5);
+            int moonFull = Druid("Magic Bolt", 4, 300);
+            Check(moonNone > 0 && moonFull > moonNone, $"Lunar Energy raises the lunar echo ({moonNone} -> {moonFull})");
+            Reset();
+            Druid("Magic Bolt", 10, 300);
+            Check(Lost(second) > 0, $"Magic Bolt +10 eclipses the nearby enemy ({Lost(second)})");
+            Reset();
+            int[] storm = Enumerable.Range(0, 3).Select(_ => Druid("Jolt", 10, 300)).ToArray();
+            Check(storm[2] > storm[1] && Lost(second) > 0, $"The 3rd storm hit at +10 overcharges ({string.Join(", ", storm)}; arcs {Lost(second)})");
+
+            // Druid rot spreads on death.
+            Reset();
+            Druid("Toxicity", 4, 120, periodic: true);
+            foe.MyStats.CurrentHP = 0;
+            AccessTools.Method(typeof(Character), "Die")?.Invoke(foe, Array.Empty<object>());
+            float until = Time.realtimeSinceStartup + 5f;
+            while (foe.Alive && Time.realtimeSinceStartup < until) { Pin(foe, 0f, false); Pin(second, 1.5f, false); yield return null; }
+            for (int frame = 0; frame < 4; frame++) { Pin(second, 1.5f, false); yield return null; }
+            Check(!foe.Alive && Lost(second) > 0 && rots.Contains(second), $"A rotting enemy's death spreads the rot (dead {!foe.Alive}, next lost {Lost(second)})");
+            foe = foes.Skip(2).FirstOrDefault(Combatant) ?? second;
+            if (foe == second) second = foes.Skip(3).FirstOrDefault(Combatant) ?? second;
+
+            // Druid healing.
+            Reset();
+            bool combat = GameData.InCombat;
+            GameData.InCombat = true;
+            caster.MyStats.CurrentHP = caster.MyStats.CurrentMaxHP / 2;
+            Fire(druidApply, "Healing", 10, 400, healing: true, target: caster, healthPercent: 50);
+            int afterHeal = caster.MyStats.CurrentHP;
+            Check(barriers.Contains(caster), "Healing +10 wards the ally");
+            yield return new WaitForSecondsRealtime(3.4f);
+            Check(caster.MyStats.CurrentHP > afterHeal, $"Lifebloom heals again 3s later (+{caster.MyStats.CurrentHP - afterHeal})");
+            barriers.Remove(caster);
+            Fire(druidApply, "Group Heal", 10, 300, healing: true, target: caster, healthPercent: 40);
+            Check(barriers.Contains(caster), "Group Heal +10 wards the ally");
+            int bloomBefore = Math.Max(1, caster.MyStats.CurrentMaxHP / 3);
+            for (int i = 0; i < 6; i++) Fire(druidApply, "Regrowth", 10, 100, healing: true, periodic: true, target: caster, healthPercent: 33);
+            Check(caster.MyStats.CurrentHP > bloomBefore, $"Regrowth +10 ticks heal extra ({caster.MyStats.CurrentHP - bloomBefore})");
+
+            // Paladin celestial strikes: Conviction raises the echo; marks; eruption at 5.
+            Reset();
+            Pin(foe, 0f, true); Pin(second, 1.5f, true);
+            int celestialNone = Paladin("Moon Bolt II", 4, 300);
+            SetConviction(2, 3);
+            int celestialHeld = Paladin("Moon Bolt II", 4, 300);
+            Check(celestialNone > 0 && celestialHeld > celestialNone, $"Conviction raises the conviction echo ({celestialNone} -> {celestialHeld})");
+            Paladin("Moon Bolt II", 6, 300);
+            Check((bool)AccessTools.Method(gameType, "HasPaladinMark").Invoke(game, new object[] { foe }), "Moon Bolt II +6 leaves a Lunar mark");
+            int marked = Paladin("Moon Bolt II", 8, 300);
+            SetConviction(0, 5);
+            int erupt = Paladin("Moon Bolt II", 10, 300);
+            Check(erupt > marked && Lost(second) > 0, $"At 5 Moon Conviction +10 erupts ({marked} -> {erupt}; splash {Lost(second)})");
+            log($"Moon Bolt II on a 300 hit: +4 {celestialNone}, +4 with 5 Conviction {celestialHeld}, +8 marked {marked}, +10 eruption {erupt}");
+
+            // Paladin challenge and radiance land without damage.
+            Reset();
+            int rebuke = Paladin("Lunar Madness", 10, 0, healing: true);
+            Check(rebuke > 0 && (bool)AccessTools.Method(gameType, "HasSunder").Invoke(game, new object[] { foe }) && barriers.Contains(caster),
+                $"Lunar Madness +10: Rebuke {rebuke}, Sunder, and a ward");
+            Reset();
+            int radiant = Paladin("Spectrum", 10, 0, healing: true);
+            Check(radiant > 0 && Lost(second) > 0, $"Spectrum +10 Radiant Burst hits the target and its neighbour ({radiant}, {Lost(second)})");
+
+            // Paladin heal: ward and Retribution on the enemy fighting the healed ally.
+            Reset();
+            Pin(foe, 0f, true);
+            Fire(paladinApply, "Healing", 10, 400, healing: true, target: caster, healthPercent: 30);
+            Check(barriers.Contains(caster) && Lost(foe) > 0, $"Healing +10 wards and smites the attacker ({Lost(foe)})");
+            GameData.InCombat = combat;
+            caster.MyStats.CurrentHP = caster.MyStats.CurrentMaxHP;
+
+            // Tier text for both classes.
+            var milestones = AccessTools.Method(gameType, "DruidNativeSpellMilestones");
+            Check(milestones.Invoke(null, new object[] { Find("Toxicity"), 10, true }) != null, "Druid rot tier text exists");
+            Check(AccessTools.Method(gameType, "PaladinNativeSpellMilestones").Invoke(null, new object[] { Find("Lunar Madness"), 10, true }) != null, "Paladin taunt tier text exists");
+        }
         private static IEnumerable<object> ReaverSteps(Stats player, string home, Action<string> log, Action<bool, string> Check)
         {
             var caster = player.Myself;
@@ -448,6 +667,13 @@ namespace AscendantRealms
             caster.Invulnerable = true;
             yield return new WaitForSecondsRealtime(4f);
 
+            // tiers=1: the Druid's and the Paladin's own spell tiers, then stop.
+            if (settings.TryGetValue("tiers", out var tiersSetting) && tiersSetting == "1")
+            {
+                foreach (var step in NativeTierSteps(player, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // reaver=1: the Reaver's own spell tiers and stance mastery, then stop.
             if (settings.TryGetValue("reaver", out var reaverSetting) && reaverSetting == "1")
             {
@@ -459,7 +685,8 @@ namespace AscendantRealms
             if (settings.TryGetValue("spells", out var spellSetting) && spellSetting == "1")
             {
                 foreach (var spell in GameData.SpellDatabase.SpellDatabase.Where(spell => spell != null
-                    && (SpellConstellations.IsForClass(spell, player.CharacterClass) || spell.SpellName.IndexOf("stance", StringComparison.OrdinalIgnoreCase) >= 0)))
+                    && (settings.TryGetValue("spellclass", out var spellClass) ? spell.UsedBy?.Any(used => used != null && string.Equals(used.ClassName, spellClass, StringComparison.OrdinalIgnoreCase)) == true
+                        : SpellConstellations.IsForClass(spell, player.CharacterClass) || spell.SpellName.IndexOf("stance", StringComparison.OrdinalIgnoreCase) >= 0)))
                 {
                     var route = SpellConstellations.For(spell);
                     log($"SPELL {spell.SpellName} | id {spell.Id} | {spell.Type} {spell.MyDamageType} line {spell.Line} | lvl {spell.RequiredLevel} | dmg {spell.TargetDamage} heal {spell.TargetHealing} mana {spell.ManaCost} cd {spell.Cooldown} dur {spell.SpellDurationInTicks} | status {spell.StatusEffectToApply?.SpellName} | route {route.Branch}/{route.Node} {route.Nature} | {spell.SpellDesc?.Replace('\n', ' ')}");

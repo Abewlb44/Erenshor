@@ -2,20 +2,27 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using AscendantRealms;
+using HarmonyLib;
 using UnityEngine;
 
-// The contract board window, opened from a button beside Well Travel at any well: contracts on one tab, the seal shop
-// on the other.
+// The contract board window, opened from a button beside Well Travel at any well: the area's contracts on one tab, the
+// seal shop on the other. Rewards are shown as item icons; hovering one opens the game's own item window with its stats.
 public partial class AscendantRealmsPlugin
 {
     private static readonly Color VeteranColor = new Color(.55f, .80f, 1f), EliteColor = new Color(.86f, .62f, 1f),
         GrandColor = new Color(1f, .62f, .36f);
+    private const float Cell = 44f, RowHeight = 100f;
     private Rect contractButton, contractWindow;
     private bool contractsOpen, sealShop;
     private int contractSlot, contractStat;
     private string contractMessage;
     private Vector2 contractScroll;
-    private GUIStyle bossBannerStyle;
+    private GUIStyle bossBannerStyle, cellCount;
+    // Hover state for the reward icons: what the pointer is over this frame and what the game's item window shows.
+    private Item hoveredReward, shownReward;
+    private Vector2 hoveredAt;
+    private bool viewHovered;
+    private static readonly System.Reflection.MethodInfo CloseItemWindow = AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CloseItemWindow");
 
     private void UpdateContractButton() =>
         contractButton = travelButton.width > 0
@@ -27,6 +34,7 @@ public partial class AscendantRealmsPlugin
         contractsOpen = false;
         contractWindow = default;
         escapeClosedFrame = Time.frameCount;
+        ShowRewardTooltip(null);
         return true;
     }
 
@@ -44,16 +52,97 @@ public partial class AscendantRealmsPlugin
         _ => AtlasBoardSkin.Light
     };
 
-    private static string RewardText(DungeonContracts.Reward reward, bool grand)
+    // The game's own item window beside the board, or closed.
+    private void ShowRewardTooltip(Item item)
     {
-        var parts = new List<string> { reward.Item != null ? reward.Item.ItemName : "no item for this slot" };
-        parts.Add($"{reward.Gold:N0} gold");
-        parts.Add($"{reward.Essence} Enchanting Essence");
-        if (reward.Materials > 0) parts.Add($"{reward.Materials} {EquipmentEnchantments.GemName(reward.Material)}");
-        if (reward.ScrollChance >= 1f) parts.Add(grand ? "a stat scroll of your choice" : "a stat scroll");
-        else if (reward.ScrollChance > 0f) parts.Add($"{reward.ScrollChance * 100:0}% stat scroll");
-        parts.Add($"{reward.Seals} seal{(reward.Seals == 1 ? "" : "s")}");
-        return "Reward: " + string.Join(" · ", parts);
+        if (item == shownReward) return;
+        var window = GameData.ItemInfoWindow;
+        shownReward = item;
+        if (window == null) return;
+        if (item == null) { CloseItemWindow?.Invoke(window, null); return; }
+        DisplayRewardWindow(item, hoveredAt);
+    }
+
+    private static readonly System.Reflection.FieldInfo InspectParent = AccessTools.Field(typeof(ItemInfoWindow), "ParentWindow");
+
+    // The game opens its item window at the mouse, which is over the board, and the board would hide it. It is moved
+    // beside the board instead: right of it where it fits, otherwise left, with its top at the hovered icon (screen pixels,
+    // y up; the game's interface canvas overlays the screen, so its corners are screen pixels).
+    private void DisplayRewardWindow(Item item, Vector2 at)
+    {
+        var window = GameData.ItemInfoWindow;
+        if (window == null || item == null) return;
+        window.DisplayItem(item, at, 1, GameData.PlayerInv);
+        var panel = (InspectParent?.GetValue(window) as GameObject)?.transform as RectTransform;
+        if (panel == null) return;
+        Canvas.ForceUpdateCanvases();
+        var corners = new Vector3[4];
+        panel.GetWorldCorners(corners);
+        float panelWidth = corners[2].x - corners[0].x, panelHeight = corners[1].y - corners[0].y;
+        float left = contractWindow.xMax + 8 + panelWidth <= Screen.width ? contractWindow.xMax + 8 : Mathf.Max(0, contractWindow.x - 8 - panelWidth);
+        float top = Mathf.Clamp(at.y, panelHeight, Screen.height);
+        panel.position += new Vector3(left - corners[0].x, top - corners[1].y, 0);
+    }
+
+    // One reward icon with an optional count or note in its corner; hovering it shows the item's details.
+    private void RewardCell(float x, float y, Item item, string corner)
+    {
+        var rect = new Rect(x, y, Cell, Cell);
+        if (Event.current.type == EventType.Repaint)
+        {
+            var previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, .45f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = new Color(AtlasBoardSkin.Gold.r, AtlasBoardSkin.Gold.g, AtlasBoardSkin.Gold.b, .55f);
+            GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width, 1), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(rect.x, rect.yMax - 1, rect.width, 1), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(rect.x, rect.y, 1, rect.height), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(rect.xMax - 1, rect.y, 1, rect.height), Texture2D.whiteTexture);
+            GUI.color = previous;
+            var sprite = item?.ItemIcon;
+            if (sprite != null && sprite.texture != null)
+            {
+                var area = sprite.textureRect;
+                var texture = sprite.texture;
+                GUI.DrawTextureWithTexCoords(new Rect(rect.x + 3, rect.y + 3, Cell - 6, Cell - 6), texture,
+                    new Rect(area.x / texture.width, area.y / texture.height, area.width / texture.width, area.height / texture.height));
+            }
+        }
+        if (!string.IsNullOrEmpty(corner))
+        {
+            cellCount ??= theme.Label(13, Color.white, TextAnchor.LowerRight, FontStyle.Bold, wrap: false);
+            var shadow = new Rect(rect.x, rect.y, Cell - 2, Cell - 1);
+            Text(new Rect(shadow.x + 1, shadow.y + 1, shadow.width, shadow.height), corner, cellCount, Color.black);
+            Text(shadow, corner, cellCount, Color.white);
+        }
+        if (item != null && viewHovered && Event.current.type == EventType.Repaint && rect.Contains(Event.current.mousePosition))
+        {
+            hoveredReward = item;
+            // The game places its window from a slot position in screen pixels with y up: just right of the board.
+            var top = GUIUtility.GUIToScreenPoint(new Vector2(rect.xMax, rect.y));
+            hoveredAt = new Vector2(contractWindow.xMax + 8, Screen.height - top.y);
+        }
+    }
+
+    // The reward as icons (gear piece, essence, material, stat scroll) followed by gold, experience and seals.
+    private void RewardRow(float x, float y, float width, DungeonContracts.Reward reward, bool grand)
+    {
+        if (reward.Item != null) { RewardCell(x, y, reward.Item, null); x += Cell + 6; }
+        RewardCell(x, y, EquipmentEnchantments.Essence(), reward.Essence.ToString()); x += Cell + 6;
+        if (reward.Materials > 0)
+        {
+            RewardCell(x, y, EquipmentEnchantments.Material(reward.Material), reward.Materials.ToString());
+            x += Cell + 6;
+        }
+        if (reward.ScrollChance > 0f)
+        {
+            // The Grand Contract pays the stat picked above; the others roll one.
+            var scroll = FusionGameplay.ContractStatScroll(grand ? contractStat : 0, reward.Tier);
+            RewardCell(x, y, scroll, grand ? null : reward.ScrollChance >= 1f ? "?" : $"{reward.ScrollChance * 100:0}%");
+            x += Cell + 6;
+        }
+        string extra = $"{reward.Gold:N0} gold\n{reward.Experience:N0} xp · {reward.Seals} seal{(reward.Seals == 1 ? "" : "s")}";
+        Text(new Rect(x + 4, y, width - x, Cell), extra, detail, AtlasBoardSkin.Gold);
     }
 
     private void DrawContractBoard()
@@ -72,14 +161,17 @@ public partial class AscendantRealmsPlugin
             }
             return;
         }
+        bool repaint = Event.current.type == EventType.Repaint;
+        if (repaint) hoveredReward = null;
         float width = Mathf.Min(820, Screen.width - 20);
-        float height = Mathf.Min(680, Screen.height - 20);
+        float height = Mathf.Min(700, Screen.height - 20);
         contractWindow = new Rect((Screen.width - width) / 2, (Screen.height - height) / 2, width, height);
         skin.Panel(contractWindow);
         GUI.BeginGroup(contractWindow);
         try
         {
-            Text(new Rect(15, 7, width - 65, 34), "Contract Board", heading, AtlasBoardSkin.Light);
+            string zone = DungeonContracts.OfferScene != null ? DungeonContracts.ZoneName(DungeonContracts.OfferScene) : "this area";
+            Text(new Rect(15, 7, width - 65, 34), $"Contract Board · {zone}", heading, AtlasBoardSkin.Light);
             if (GUI.Button(new Rect(width - 43, 9, 29, 24), "×", theme.Tab)) { CloseContractBoard(); return; }
             var left = DungeonContracts.UntilRotation;
             var weekLeft = DungeonContracts.UntilWeek;
@@ -103,14 +195,16 @@ public partial class AscendantRealmsPlugin
             if (GUI.Button(new Rect(722, 69, 26, 26), "›", theme.Tab)) contractStat = (contractStat + 1) % stats;
 
             var view = new Rect(13, 104, width - 26, height - 150);
+            viewHovered = view.Contains(Event.current.mousePosition);
             if (sealShop) DrawSealShop(view, slot);
             else DrawContracts(view, slot);
             Text(new Rect(15, height - 42, width - 30, 36), contractMessage ?? (sealShop
-                ? "Every claimed contract pays Contract Seals: 1 Standard, 2 Veteran, 4 Elite, 10 Grand."
-                : "Pick the reward slot before accepting: each contract pays an item for that slot. Claim at any well."),
+                ? "Every claimed contract pays Contract Seals: 1 Standard, 2 Veteran, 4 Elite, 10 Grand. Hover an icon for its details."
+                : "Pick the reward slot before accepting: each contract pays an item for that slot. Hover an icon for its details."),
                 detail, AtlasBoardSkin.Muted);
         }
         finally { GUI.EndGroup(); }
+        if (repaint) ShowRewardTooltip(hoveredReward);
     }
 
     private void DrawContracts(Rect view, Item.SlotType slot)
@@ -120,8 +214,7 @@ public partial class AscendantRealmsPlugin
         var offers = DungeonContracts.Available.ToArray();
         var grand = DungeonContracts.GrandOffer;
         bool grandHeld = activeList.Any(contract => contract.Kind == DungeonContracts.Kind.Grand);
-        const int row = 84;
-        float content = (activeList.Length + offers.Length + (grand != null && !grandHeld ? 1 : 0)) * row + 110;
+        float content = (activeList.Length + offers.Length + (grand != null && !grandHeld ? 1 : 0)) * RowHeight + 130;
         float inner = view.width - 18;
         contractScroll = GUI.BeginScrollView(view, contractScroll, new Rect(0, 0, inner, content));
         try
@@ -133,9 +226,9 @@ public partial class AscendantRealmsPlugin
             foreach (var contract in activeList)
             {
                 bool done = contract.Done;
-                string action = done ? "Claim" : "Abandon";
-                if (ContractRow(contract, ref y, inner, $" — {contract.Progress}/{contract.Needed} · {DungeonContracts.SlotName(contract.Slot)}",
-                    action, true, done ? theme.Action : theme.Tab, player, slot))
+                string where = contract.Scene != null && contract.Scene != DungeonContracts.OfferScene ? $" · {DungeonContracts.ZoneName(contract.Scene)}" : "";
+                if (ContractRow(contract, ref y, inner, $" — {contract.Progress}/{contract.Needed} · {DungeonContracts.SlotName(contract.Slot)}{where}",
+                    done ? "Claim" : "Abandon", true, done ? theme.Action : theme.Tab, player, slot))
                 {
                     if (done) DungeonContracts.Claim(contract, contractStat, out contractMessage);
                     else { DungeonContracts.Abandon(contract); contractMessage = "Contract abandoned."; }
@@ -150,8 +243,11 @@ public partial class AscendantRealmsPlugin
                 if (ContractRow(grand, ref y, inner, can ? "" : " — " + reason, "Accept", can, theme.Action, player, slot))
                     DungeonContracts.Accept(grand, slot, out contractMessage);
             }
-            Text(new Rect(3, y + 4, inner, 22), "Available", detail, AtlasBoardSkin.Light);
+            Text(new Rect(3, y + 4, inner, 22), "Available here", detail, AtlasBoardSkin.Light);
             y += 30;
+            if (offers.Length == 0)
+                Text(new Rect(3, y, inner, 40), "No contracts at this well: this area has no enemies to fight. The Grand Contract and seal shop are still open.",
+                    detail, AtlasBoardSkin.Muted);
             foreach (var offer in offers)
             {
                 bool can = DungeonContracts.CanAccept(offer, out string reason);
@@ -162,7 +258,7 @@ public partial class AscendantRealmsPlugin
         finally { GUI.EndScrollView(); }
     }
 
-    // One contract: grade and title, description, reward line and its button. True when the button was pressed.
+    // One contract: grade and title, description, reward icons and its button. True when the button was pressed.
     private bool ContractRow(DungeonContracts.Contract contract, ref float y, float inner, string suffix, string button, bool enabled,
         GUIStyle style, Stats player, Item.SlotType slot)
     {
@@ -170,13 +266,12 @@ public partial class AscendantRealmsPlugin
         Text(new Rect(3, y, inner - 130, 22), $"[{DungeonContracts.GradeName(grade)}] {DungeonContracts.Title(contract)}{suffix}", detail,
             enabled ? GradeColor(grade) : AtlasBoardSkin.Muted);
         Text(new Rect(3, y + 21, inner - 130, 22), DungeonContracts.Describe(contract), detail, AtlasBoardSkin.Muted);
-        var reward = DungeonContracts.Preview(contract, slot, player);
-        Text(new Rect(3, y + 41, inner - 130, 40), RewardText(reward, grade == DungeonContracts.Grade.Grand), detail, AtlasBoardSkin.Gold);
+        RewardRow(3, y + 47, inner - 130, DungeonContracts.Preview(contract, slot, player), grade == DungeonContracts.Grade.Grand);
         bool was = GUI.enabled;
         GUI.enabled = was && enabled;
-        bool pressed = GUI.Button(new Rect(inner - 112, y + 22, 104, 28), button, style);
+        bool pressed = GUI.Button(new Rect(inner - 112, y + 40, 104, 28), button, style);
         GUI.enabled = was;
-        y += 84;
+        y += RowHeight;
         return pressed;
     }
 
@@ -190,14 +285,14 @@ public partial class AscendantRealmsPlugin
         {
             (What: DungeonContracts.Purchase.Piece, Title: $"Gear piece: {DungeonContracts.SlotName(slot)}",
                 Note: tier >= 1 && dungeon != null
-                    ? $"A Tier {tier} piece from {DungeonContracts.ZoneName(dungeon)} (the tiered dungeon nearest your level) where it has one for this slot; otherwise an ordinary item for your level."
+                    ? $"A Tier {tier} piece from {DungeonContracts.ZoneName(dungeon)}, the tiered dungeon nearest your level."
                     : "An ordinary Erenshor item for your level and class. On Heroic Tiers: a tiered dungeon piece."),
             (What: DungeonContracts.Purchase.Scroll, Title: $"Stat scroll: {FusionGameplay.StatScrollStatName(contractStat)}",
-                Note: $"Permanently raises {FusionGameplay.StatScrollStatName(contractStat)}; Heroic Tier {tier} strength. Pick the stat above."),
+                Note: $"Permanently raises {FusionGameplay.StatScrollStatName(contractStat)} at Heroic Tier {tier} strength. Pick the stat above."),
             (What: DungeonContracts.Purchase.Essence, Title: "Essence bundle",
                 Note: $"{DungeonContracts.ShopEssenceCount} Enchanting Essence and 1 {EquipmentEnchantments.GemName(EquipmentEnchantments.ContractMaterial(tier))}.")
         };
-        GUI.BeginScrollView(view, Vector2.zero, new Rect(0, 0, inner, rows.Length * 84 + 30));
+        GUI.BeginScrollView(view, Vector2.zero, new Rect(0, 0, inner, rows.Length * RowHeight + 30));
         try
         {
             float y = 0;
@@ -206,19 +301,28 @@ public partial class AscendantRealmsPlugin
             foreach (var row in rows)
             {
                 int price = DungeonContracts.Price(row.What);
-                var item = row.What == DungeonContracts.Purchase.Essence ? null : CachedShopItem(row.What, player, slot);
                 Text(new Rect(3, y, inner - 130, 22), $"{row.Title} — {price} seals", detail, AtlasBoardSkin.Light);
-                Text(new Rect(3, y + 21, inner - 130, 40), row.Note, detail, AtlasBoardSkin.Muted);
-                if (item != null) Text(new Rect(3, y + 58, inner - 130, 22), "You get: " + item.ItemName, detail, AtlasBoardSkin.Gold);
+                Text(new Rect(3, y + 21, inner - 130, 22), row.Note, detail, AtlasBoardSkin.Muted);
+                if (row.What == DungeonContracts.Purchase.Essence)
+                {
+                    RewardCell(3, y + 47, EquipmentEnchantments.Essence(), DungeonContracts.ShopEssenceCount.ToString());
+                    RewardCell(3 + Cell + 6, y + 47, EquipmentEnchantments.Material(EquipmentEnchantments.ContractMaterial(tier)), "1");
+                }
+                else
+                {
+                    var item = CachedShopItem(row.What, player, slot);
+                    RewardCell(3, y + 47, item, null);
+                    Text(new Rect(3 + Cell + 10, y + 47, inner - 190, Cell), item?.ItemName ?? "Nothing for this slot yet", detail, AtlasBoardSkin.Gold);
+                }
                 bool was = GUI.enabled;
                 GUI.enabled = was && DungeonContracts.Seals >= price;
-                if (GUI.Button(new Rect(inner - 112, y + 22, 104, 28), "Buy", theme.Action))
+                if (GUI.Button(new Rect(inner - 112, y + 40, 104, 28), "Buy", theme.Action))
                 {
                     DungeonContracts.Buy(row.What, slot, contractStat, out contractMessage);
                     shopCacheKey = null;
                 }
                 GUI.enabled = was;
-                y += 84;
+                y += RowHeight;
             }
         }
         finally { GUI.EndScrollView(); }

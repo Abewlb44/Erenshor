@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
@@ -76,13 +76,14 @@ namespace AscendantRealms
                     + $" · normal mode: {plain?.ItemName ?? "none"} (level {plain?.ItemLevel})");
                 check(fits(piece), $"{slot}: a Heroic reward the class can wear");
                 check(fits(plain), $"{slot}: a normal-mode reward the class can wear");
-                check(slot == Item.SlotType.Aura || slot == Item.SlotType.Charm || DungeonLoot.IsDungeonGear(piece),
+                check(!DungeonLoot.HasTable(scene) || slot == Item.SlotType.Aura || slot == Item.SlotType.Charm || DungeonLoot.IsDungeonGear(piece),
                     $"{slot}: the Heroic reward is the dungeon's tiered piece");
             }
 
             var offers = DungeonContracts.Available.ToArray();
             log("Offers: " + string.Join("; ", offers.Select(offer => $"[{offer.Grade}] {DungeonContracts.Title(offer)}")));
-            check(offers.Length == DungeonContracts.Offers, $"{DungeonContracts.Offers} offers");
+            check(offers.Length >= 4, $"at least 4 offers ({offers.Length})");
+            check(offers.All(offer => offer.Scene == scene), "every offer is for this area");
             check(offers.Any(offer => offer.Grade == DungeonContracts.Grade.Standard) && offers.Any(offer => offer.Grade == DungeonContracts.Grade.Veteran),
                 "offers include Standard and Veteran contracts");
 
@@ -166,6 +167,19 @@ namespace AscendantRealms
             AccessTools.Field(type, "sealShop").SetValue(plugin, true);
             yield return new WaitForSecondsRealtime(1.5f);
             ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-contracts-{wantedClass}-shop.png"));
+            yield return new WaitForSecondsRealtime(1f);
+            // The game's item window where hovering a reward opens it: right of the board.
+            AccessTools.Field(type, "sealShop").SetValue(plugin, false);
+            var board = (Rect)AccessTools.Field(type, "contractWindow").GetValue(plugin);
+            var sample = DungeonContracts.Preview(DungeonContracts.Available.First(), Item.SlotType.Chest, player).Item;
+            // Hovering a reward: the game's item window beside the board.
+            AccessTools.Method(type, "DisplayRewardWindow").Invoke(plugin, new object[] { sample, new Vector2(board.xMax + 8, Screen.height - (board.y + 160)) });
+            yield return new WaitForSecondsRealtime(1.5f);
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-contracts-{wantedClass}-hover.png"));
+            var inspect = (GameObject)AccessTools.Field(typeof(ItemInfoWindow), "ParentWindow").GetValue(GameData.ItemInfoWindow);
+            var corners = new Vector3[4];
+            (inspect.transform as RectTransform)?.GetWorldCorners(corners);
+            log($"Item window: active {inspect.activeInHierarchy}, corners {string.Join(" ", corners.Select(corner => corner.ToString()))}, board {board}, canvas {AccessTools.Field(typeof(ItemInfoWindow), "RootCanvasRect").GetValue(GameData.ItemInfoWindow)}");
             yield return new WaitForSecondsRealtime(1f);
         }
 

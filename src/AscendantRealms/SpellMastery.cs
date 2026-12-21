@@ -525,6 +525,21 @@ namespace AscendantRealms
                 return (new[] { $"+{MasteryBonus(game.currentMastery.RunPower(key), false, false):0.###} direct damage",
                         $"{Math.Min(5, game.MasteryLevel(key) / 10)}/5 mastery tiers unlocked" },
                     new[] { $"+{MasteryBonus(game.currentMastery.BankedPower(key), false, false):0.###} direct damage" });
+            if (TryReaverMasteryKey(key, out var reaverArt))
+            {
+                var info = ReaverArts[(int)reaverArt];
+                IEnumerable<string> Lines(float power)
+                {
+                    if (info.Power > 0)
+                    {
+                        if (reaverArt != ReaverArt.MutualTorment) yield return $"+{MasteryBonus(power, false, false):0.###} direct damage";
+                        yield return $"+{MasteryBonus(power, false, true):0.###} damage/tick";
+                    }
+                    if (info.Role == ReaverRole.Warden || info.Power == 0)
+                        yield return $"+{MasteryBonus(power, true, false):0.###} ward strength";
+                }
+                return (Lines(game.currentMastery.RunPower(key)).ToArray(), Lines(game.currentMastery.BankedPower(key)).ToArray());
+            }
             bool keystone = Decode(spell.Id, KeystonePrefix, out int branch, out int node);
             bool summon = IsMasterySummon(spell, keystone, branch, node);
             bool utility = keystone ? IsUtilityKeystone(branch, node) : IsUtilitySpell(spell);
@@ -586,7 +601,8 @@ namespace AscendantRealms
 
         private static IEnumerable<string> MasteryBreakdownLabels(Spell spell, (string[] Current, string[] Banked) gains)
         {
-            if (gains.Current.Length == 0 && !IsKeystoneSpell(spell) && !DecodePaladin(spell.Id, PaladinSpellPrefix, out _))
+            if (gains.Current.Length == 0 && !IsKeystoneSpell(spell) && !DecodePaladin(spell.Id, PaladinSpellPrefix, out _)
+                && !DecodeReaver(spell.Id, out _))
                 yield break;
             yield return "Current mastery · " + (gains.Current.Length == 0 ? "No bonus yet" : string.Join(" · ", gains.Current));
             yield return "Permanent rebirths · " + (gains.Banked.Length == 0 ? "No bonus banked" : string.Join(" · ", gains.Banked));

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -104,8 +104,12 @@ namespace AscendantRealms
 
         private float ReaverManaScale(ReaverArt art) => FamilyOf(art) == ReaverFamily.Void && StyleMatches(art) ? .8f : 1f;
 
-        internal float ReaverRecharge(ReaverArt art) =>
-            ReaverArts[(int)art].Recharge * (FamilyOf(art) == ReaverFamily.Shadow && StyleMatches(art) ? .85f : 1f);
+        internal float ReaverRecharge(ReaverArt art)
+        {
+            float recharge = ReaverArts[(int)art].Recharge * (FamilyOf(art) == ReaverFamily.Shadow && StyleMatches(art) ? .85f : 1f);
+            var player = GameData.PlayerStats;
+            return player == null ? recharge : WorldrootGameplay.ApplyTimingCurve(recharge, recharge, AtlasStat.Recovery, player);
+        }
 
         private float StyleDamage(ReaverArt art)
         {
@@ -115,7 +119,12 @@ namespace AscendantRealms
 
         private int BloodReach(ReaverArt art) => FamilyOf(art) == ReaverFamily.Blood && StyleMatches(art) ? 2 : 0;
 
-        private int DreadWard(ReaverArt art, int amount) => FamilyOf(art) == ReaverFamily.Dread && StyleMatches(art) ? amount * 5 / 4 : amount;
+        // Wards gain the style bonus and the keystone's spell mastery.
+        private int DreadWard(ReaverArt art, int amount)
+        {
+            amount += Mathf.RoundToInt(MasteryBonus(MasteryPower(ReaverMasteryKey(art)), healing: true, periodic: false));
+            return FamilyOf(art) == ReaverFamily.Dread && StyleMatches(art) ? amount * 5 / 4 : amount;
+        }
 
         private void CutRecharge(ReaverArt art, float seconds) => reaverCooldowns[(int)art] = Math.Max(Time.time, reaverCooldowns[(int)art] - seconds);
 

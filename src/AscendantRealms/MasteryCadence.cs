@@ -64,6 +64,8 @@ namespace AscendantRealms
         private MasteryCadence GetMasteryCadence(string key, Stats player)
         {
             if (PaladinNativeSkillFromKey(key) is Skill stance && IsStanceSkill(stance)) return new MasteryCadence(6f);
+            // Reaver keystones credit once per cast; a longer recharge earns more for that cast.
+            if (TryReaverMasteryKey(key, out var reaverArt)) return new MasteryCadence(Mathf.Max(.5f, ReaverRecharge(reaverArt)));
             if (PaladinNativeSkillFromKey(key) is Skill skill)
                 return new MasteryCadence(Mathf.Clamp(skill.Cooldown * player.seCDR / 60f, 3f, 90f));
             if (DecodePaladin(key, "paladin_", out var art))

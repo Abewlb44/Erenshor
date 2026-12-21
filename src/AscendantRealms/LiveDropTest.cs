@@ -569,6 +569,58 @@ namespace AscendantRealms
             Check(text.Contains("Void Collapse"), "Void Chaos tier text names the Void Collapse");
             log("Void Chaos tiers: " + text);
 
+            // Keystone tSpell tBook: a real tCast earns XP, and tBook raises tDamage and wards.
+            {
+                var tTorment = FusionGameplay.ReaverArt.MutualTorment;
+                string tKey = FusionGameplay.ReaverMasteryKey(tTorment);
+                var tBook = AccessTools.Field(gameType, "currentMastery").GetValue(game);
+                var tProgress = AccessTools.Method(tBook.GetType(), "Progress");
+                var tAward = AccessTools.Method(tBook.GetType(), "AwardPrecise");
+                (int Level, int Progress, int Next) Xp() => ((int, int, int))tProgress.Invoke(tBook, new object[] { tKey });
+                var tRoot = AccessTools.Field(gameType, "worldroot").GetValue(game);
+                var tAtlas = AccessTools.Property(tRoot.GetType(), "CurrentAtlas").GetValue(tRoot);
+                var tOwned = (bool[,])AccessTools.Field(tAtlas.GetType(), "Owned").GetValue(tAtlas);
+                bool tWasOwned = tOwned[10, 18];
+                tOwned[10, 18] = true;
+                var tTarget = new[] { foe, second }.FirstOrDefault(c => c != null && c.Alive);
+                if (tTarget != null)
+                {
+                    Pin(tTarget, 0f);
+                    tTarget.MyStats.CurrentHP = tTarget.MyStats.CurrentMaxHP;
+                    GameData.PlayerControl.CurrentTarget = tTarget;
+                    AccessTools.Field(gameType, "reaverGlobalUntil").SetValue(game, 0f);
+                    ((float[])AccessTools.Field(gameType, "reaverCooldowns").GetValue(game))[(int)tTorment] = 0f;
+                    AccessTools.Field(gameType, "masteryCreditWindows").GetValue(game).GetType().GetMethod("Clear").Invoke(AccessTools.Field(gameType, "masteryCreditWindows").GetValue(game), null);
+                    caster.MyStats.CurrentMana = caster.MyStats.GetCurrentMaxMana();
+                    var tBefore = Xp();
+                    bool tCast = (bool)AccessTools.Method(gameType, "CastReaverArt").Invoke(game, new object[] { tTorment });
+                    var tAfter = Xp();
+                    log($"Mutual Torment cast {tCast} ({AccessTools.Property(gameType, "Status")?.GetValue(game) ?? AccessTools.Field(gameType, "Status")?.GetValue(game)}): XP {tBefore.Level}:{tBefore.Progress} -> {tAfter.Level}:{tAfter.Progress}");
+                    Check(tCast && (tAfter.Level > tBefore.Level || tAfter.Progress > tBefore.Progress), "Casting Mutual Torment earns spell XP");
+                }
+                tOwned[10, 18] = tWasOwned;
+                var tDamage = AccessTools.Method(gameType, "ReaverDamage");
+                var tWard = AccessTools.Method(gameType, "DreadWard");
+                int Damage(bool periodic) => (int)tDamage.Invoke(game, new object[] { player, tTorment, 400f, periodic });
+                int Ward() => (int)tWard.Invoke(game, new object[] { FusionGameplay.ReaverArt.SoulBarrier, 500 });
+                int tickBefore = Damage(true), hitBefore = Damage(false), wardBefore = Ward();
+                for (int i = 0; i < 30 && Xp().Level < 30; i++) tAward.Invoke(tBook, new object[] { tKey, 1_000_000 });
+                string tBarrierKey = FusionGameplay.ReaverMasteryKey(FusionGameplay.ReaverArt.SoulBarrier);
+                for (int i = 0; i < 30; i++) tAward.Invoke(tBook, new object[] { tBarrierKey, 1_000_000 });
+                int tickAfter = Damage(true), hitAfter = Damage(false), wardAfter = Ward();
+                log($"Mastery level {Xp().Level}: tick {tickBefore} -> {tickAfter}, hit {hitBefore} -> {hitAfter}; Soul Barrier ward {wardBefore} -> {wardAfter}");
+                // With no mastery a hit and a tick of the same power are equal; mastery adds three times as much to the hit.
+                Check(tickAfter >= tickBefore && hitAfter >= hitBefore && hitAfter > tickAfter,
+                    "Mastery raises Reaver keystone hits and ticks");
+                Check(wardAfter > 500, "Mastery raises Reaver keystone wards above their base");
+                var tSpell = (Spell)AccessTools.Method(gameType, "ReaverSpell").Invoke(game, new object[] { tTorment });
+                var tLines = ((string[] Current, string[] Banked))AccessTools.Method(gameType, "MasteryBreakdown").Invoke(null, new object[] { tSpell, player });
+                log("Mutual Torment hover: " + string.Join(" · ", tLines.Current));
+                Check(tLines.Current.Any(line => line.Contains("damage/tick")), "The hover lists the mastery bonus");
+                float tRecharge = (float)AccessTools.Method(gameType, "ReaverRecharge").Invoke(game, new object[] { tTorment });
+                log($"Mutual Torment recharge {tRecharge:0.##}s");
+                Check(tRecharge >= 12f, "Mutual Torment recharge is at least its 12s duration");
+            }
             // Stances: train Aggressive to level 50 and read the game's numbers with and without the mastered copy.
             var aggressive = Resources.FindObjectsOfTypeAll<Skill>().FirstOrDefault(skill => skill != null && skill.StanceToUse != null && skill.StanceToUse.DisplayName == "Aggressive");
             Check(aggressive != null, "the Aggressive stance skill");

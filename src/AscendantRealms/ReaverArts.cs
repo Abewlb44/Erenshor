@@ -45,46 +45,46 @@ namespace AscendantRealms
         // Power is the level-35 damage figure; PerStack is extra per Corruption / Soul / tick as each spell describes.
         private static readonly ReaverArtInfo[] ReaverArts =
         {
-            new ReaverArtInfo(0, 18, B, "1992694",  30, 4f,  5f,  1700, 0,   VoidSchool, .5f),     // Void Edge
-            new ReaverArtInfo(0, 19, D, "12886874", 45, 10f, 6f,  1100, 500, VoidSchool, 0f),      // Rift Cleave
-            new ReaverArtInfo(1, 18, B, "38406752", 35, 12f, 20f, 1500, 0,   PhysicalSchool, 1f),  // Veilstep
-            new ReaverArtInfo(1, 19, R, "13424805", 50, 14f, 5f,  3000, 0,   PhysicalSchool, 1f),  // Severing Ambush
-            new ReaverArtInfo(7, 18, B, "11292930", 35, 6f,  5f,  2300, 0,   PhysicalSchool, 1f),  // Gorge
-            new ReaverArtInfo(7, 19, D, "38953983", 55, 16f, 0f,  1200, 260, VoidSchool, 0f),      // Crimson Tide
-            new ReaverArtInfo(19, 18, W, "46767586", 40, 20f, 0f, 600,  0,   VoidSchool, 0f),      // Call of Suffering
-            new ReaverArtInfo(19, 19, D, "6048821", 45, 14f, 18f, 1500, 450, VoidSchool, 0f),      // Shared Doom
-            new ReaverArtInfo(2, 18, B, "21604437", 35, 5f,  5f,  1500, 220, VoidSchool, .5f),     // Hexing Strike
-            new ReaverArtInfo(2, 19, R, "13424805", 50, 14f, 5f,  2600, 0,   VoidSchool, .5f),     // Unmaking
-            new ReaverArtInfo(3, 18, W, "8349960",  40, 20f, -1f, 0,    0,   VoidSchool, 0f),      // Null Mantle
-            new ReaverArtInfo(3, 19, D, "1071840",  45, 12f, 0f,  900,  350, VoidSchool, 0f),      // Backlash
-            new ReaverArtInfo(6, 18, B, "41820233", 35, 8f,  20f, 450,  0,   VoidSchool, 0f),      // Weave of Ruin
-            new ReaverArtInfo(6, 19, D, "12886874", 45, 12f, 20f, 1000, 500, VoidSchool, 0f),      // Collapse
-            new ReaverArtInfo(11, 18, B, "1992694", 35, 5f,  22f, 1900, 0,   VoidSchool, 0f),      // Void Lance
-            new ReaverArtInfo(11, 19, D, "12886874", 55, 18f, 20f, 700, 150, VoidSchool, 0f),      // Event Horizon
-            new ReaverArtInfo(5, 18, B, "37127232", 30, 10f, 20f, 600,  0,   PhysicalSchool, .5f), // Reaper's Mark
-            new ReaverArtInfo(5, 19, R, "13424805", 55, 16f, 5f,  2800, 0,   PhysicalSchool, 1f),  // Final Cut
-            new ReaverArtInfo(12, 18, B, "54184180", 30, 5f, 5f,  900,  0,   PhysicalSchool, .6f), // Twin Fangs
-            new ReaverArtInfo(12, 19, W, "4643750", 35, 20f, -1f, 0,    0,   VoidSchool, 0f),      // Shroud
-            new ReaverArtInfo(16, 18, B, "8658560", 35, 6f,  5f,  1200, 300, PoisonSchool, .6f),   // Atrophy Blade
-            new ReaverArtInfo(16, 19, D, "54184180", 45, 12f, 20f, 800, 400, PoisonSchool, 0f),    // Wither
-            new ReaverArtInfo(17, 18, B, "38406752", 35, 6f, 5f,  1300, 0,   VoidSchool, .6f),     // Shadow Echo
-            new ReaverArtInfo(17, 19, R, "2411208", 50, 14f, 5f,  2400, 0,   VoidSchool, .6f),     // Soul Rend
-            new ReaverArtInfo(9, 18, B, "11292930", 35, 6f,  0f,  1300, 0,   PhysicalSchool, 1f),  // Reaving Arc
-            new ReaverArtInfo(9, 19, D, "2220176",  50, 14f, 0f,  1500, 300, PhysicalSchool, .5f), // Grave Quake
-            new ReaverArtInfo(13, 18, B, "21604437", 35, 8f, 5f,  1600, 0,   VoidSchool, .6f),     // Soul Brand
-            new ReaverArtInfo(13, 19, R, "51193140", 60, 45f, -1f, 0,   0,   VoidSchool, 0f),      // Reaper's Ascension
-            new ReaverArtInfo(14, 18, B, "2220176", 40, 8f,  5f,  2400, 0,   PhysicalSchool, 1f),  // Gravebreaker
-            new ReaverArtInfo(14, 19, R, "13424805", 55, 16f, 5f, 3200, 0,   PhysicalSchool, 1f),  // Marrow Crush
-            new ReaverArtInfo(18, 18, B, "2411208", 35, 6f,  5f,  1500, 0,   VoidSchool, .6f),     // Devour
-            new ReaverArtInfo(18, 19, W, "8349960", 0,  30f, -1f, 0,    0,   VoidSchool, 0f),      // Blood Pact
-            new ReaverArtInfo(4, 18, W, "1071840",  40, 18f, 0f,  500,  0,   VoidSchool, 0f),      // Dread Howl
-            new ReaverArtInfo(4, 19, D, "19328580", 45, 14f, 20f, 1000, 400, VoidSchool, 0f),      // Instill Terror
-            new ReaverArtInfo(8, 18, W, "8349960",  40, 18f, -1f, 0,    0,   VoidSchool, 0f),      // Soul Barrier
-            new ReaverArtInfo(8, 19, W, "38953983", 50, 40f, -1f, 0,    0,   VoidSchool, 0f),      // Undying
-            new ReaverArtInfo(10, 18, B, "19059884", 35, 8f, 20f, 300,  0,   VoidSchool, 0f),      // Mutual Torment
-            new ReaverArtInfo(10, 19, D, "2220176", 50, 14f, 0f,  800,  350, VoidSchool, 0f),      // Atonia
-            new ReaverArtInfo(15, 18, W, "51193140", 0, 25f, -1f, 0,    0,   VoidSchool, 0f),      // Dark Ritual
-            new ReaverArtInfo(15, 19, W, "38953983", 55, 24f, -1f, 0,   0,   VoidSchool, 0f)       // Emit Vitae
+            new ReaverArtInfo(0, 18, B, "1992694", 30, 8f, 5f, 2200, 0,   VoidSchool, .5f),     // Void Edge
+            new ReaverArtInfo(0, 19, D, "12886874", 45, 16f, 6f, 1400, 620, VoidSchool, 0f),      // Rift Cleave
+            new ReaverArtInfo(1, 18, B, "38406752", 35, 16f, 20f, 1950, 0,   PhysicalSchool, 1f),  // Veilstep
+            new ReaverArtInfo(1, 19, R, "13424805", 50, 22f, 5f, 3750, 0,   PhysicalSchool, 1f),  // Severing Ambush
+            new ReaverArtInfo(7, 18, B, "11292930", 35, 12f, 5f, 3000, 0,   PhysicalSchool, 1f),  // Gorge
+            new ReaverArtInfo(7, 19, D, "38953983", 55, 26f, 0f, 1500, 320, VoidSchool, 0f),      // Crimson Tide
+            new ReaverArtInfo(19, 18, W, "46767586", 40, 20f, 0f, 600, 0,   VoidSchool, 0f),      // Call of Suffering
+            new ReaverArtInfo(19, 19, D, "6048821", 45, 22f, 18f, 1900, 560, VoidSchool, 0f),      // Shared Doom
+            new ReaverArtInfo(2, 18, B, "21604437", 35, 10f, 5f, 1950, 290, VoidSchool, .5f),     // Hexing Strike
+            new ReaverArtInfo(2, 19, R, "13424805", 50, 22f, 5f, 3250, 0,   VoidSchool, .5f),     // Unmaking
+            new ReaverArtInfo(3, 18, W, "8349960", 40, 20f, -1f, 0, 0,   VoidSchool, 0f),      // Null Mantle
+            new ReaverArtInfo(3, 19, D, "1071840", 45, 19f, 0f, 1100, 440, VoidSchool, 0f),      // Backlash
+            new ReaverArtInfo(6, 18, B, "41820233", 35, 16f, 20f, 600, 0,   VoidSchool, 0f),      // Weave of Ruin
+            new ReaverArtInfo(6, 19, D, "12886874", 45, 19f, 20f, 1250, 620, VoidSchool, 0f),      // Collapse
+            new ReaverArtInfo(11, 18, B, "1992694", 35, 10f, 22f, 2450, 0,   VoidSchool, 0f),      // Void Lance
+            new ReaverArtInfo(11, 19, D, "12886874", 55, 29f, 20f, 900, 190, VoidSchool, 0f),      // Event Horizon
+            new ReaverArtInfo(5, 18, B, "37127232", 30, 16f, 20f, 800, 0,   PhysicalSchool, .5f), // Reaper's Mark
+            new ReaverArtInfo(5, 19, R, "13424805", 55, 26f, 5f, 3500, 0,   PhysicalSchool, 1f),  // Final Cut
+            new ReaverArtInfo(12, 18, B, "54184180", 30, 10f, 5f, 1150, 0,   PhysicalSchool, .6f), // Twin Fangs
+            new ReaverArtInfo(12, 19, W, "4643750", 35, 20f, -1f, 0, 0,   VoidSchool, 0f),      // Shroud
+            new ReaverArtInfo(16, 18, B, "8658560", 35, 12f, 5f, 1550, 390, PoisonSchool, .6f),   // Atrophy Blade
+            new ReaverArtInfo(16, 19, D, "54184180", 45, 19f, 20f, 1000, 500, PoisonSchool, 0f),    // Wither
+            new ReaverArtInfo(17, 18, B, "38406752", 35, 12f, 5f, 1700, 0,   VoidSchool, .6f),     // Shadow Echo
+            new ReaverArtInfo(17, 19, R, "2411208", 50, 22f, 5f, 3000, 0,   VoidSchool, .6f),     // Soul Rend
+            new ReaverArtInfo(9, 18, B, "11292930", 35, 12f, 0f, 1700, 0,   PhysicalSchool, 1f),  // Reaving Arc
+            new ReaverArtInfo(9, 19, D, "2220176", 50, 22f, 0f, 1900, 380, PhysicalSchool, .5f), // Grave Quake
+            new ReaverArtInfo(13, 18, B, "21604437", 35, 16f, 5f, 2100, 0,   VoidSchool, .6f),     // Soul Brand
+            new ReaverArtInfo(13, 19, R, "51193140", 60, 45f, -1f, 0, 0,   VoidSchool, 0f),      // Reaper's Ascension
+            new ReaverArtInfo(14, 18, B, "2220176", 40, 16f, 5f, 3100, 0,   PhysicalSchool, 1f),  // Gravebreaker
+            new ReaverArtInfo(14, 19, R, "13424805", 55, 26f, 5f, 4000, 0,   PhysicalSchool, 1f),  // Marrow Crush
+            new ReaverArtInfo(18, 18, B, "2411208", 35, 12f, 5f, 1950, 0,   VoidSchool, .6f),     // Devour
+            new ReaverArtInfo(18, 19, W, "8349960", 0, 30f, -1f, 0, 0,   VoidSchool, 0f),      // Blood Pact
+            new ReaverArtInfo(4, 18, W, "1071840", 40, 18f, 0f, 500, 0,   VoidSchool, 0f),      // Dread Howl
+            new ReaverArtInfo(4, 19, D, "19328580", 45, 22f, 20f, 1250, 500, VoidSchool, 0f),      // Instill Terror
+            new ReaverArtInfo(8, 18, W, "8349960", 40, 18f, -1f, 0, 0,   VoidSchool, 0f),      // Soul Barrier
+            new ReaverArtInfo(8, 19, W, "38953983", 50, 40f, -1f, 0, 0,   VoidSchool, 0f),      // Undying
+            new ReaverArtInfo(10, 18, B, "19059884", 35, 16f, 20f, 400, 0,   VoidSchool, 0f),      // Mutual Torment
+            new ReaverArtInfo(10, 19, D, "2220176", 50, 22f, 0f, 1000, 440, VoidSchool, 0f),      // Atonia
+            new ReaverArtInfo(15, 18, W, "51193140", 0, 25f, -1f, 0, 0,   VoidSchool, 0f),      // Dark Ritual
+            new ReaverArtInfo(15, 19, W, "38953983", 55, 24f, -1f, 0, 0,   VoidSchool, 0f)       // Emit Vitae
         };
 
         internal const int MaxSouls = 10;
@@ -121,6 +121,17 @@ namespace AscendantRealms
         internal static string ReaverArtName(ReaverArt art) => ReaverConstellations.KeystoneName(ReaverArts[(int)art].Branch, ReaverArts[(int)art].Node);
         internal static ReaverRole ReaverRoleOf(ReaverArt art) => ReaverArts[(int)art].Role;
         private static string ReaverKey(ReaverArt art) => "reaver_" + (int)art;
+        // Spell XP for a Reaver keystone is kept under its spell, as the spellbook and hotbar show it.
+        internal static string ReaverMasteryKey(ReaverArt art) => "spell_" + ReaverSpellPrefix + (int)art;
+        internal static bool TryReaverMasteryKey(string key, out ReaverArt art)
+        {
+            art = default;
+            const string prefix = "spell_" + ReaverSpellPrefix;
+            if (key == null || !key.StartsWith(prefix, StringComparison.Ordinal)
+                || !int.TryParse(key.Substring(prefix.Length), out int index) || index < 0 || index >= ReaverArts.Length) return false;
+            art = (ReaverArt)index;
+            return true;
+        }
         internal int ReaverRank(ReaverArt art) => Rank(ReaverKey(art));
         private static bool ReaverPayoff(ReaverArt art) => ReaverArts[(int)art].Role is ReaverRole.Detonator or ReaverRole.Reaper;
 
@@ -204,13 +215,14 @@ namespace AscendantRealms
             : Mathf.Max(1, Mathf.RoundToInt(ReaverArts[(int)art].Mana * PaladinManaLevelShare(player?.Level ?? 1) * ReaverManaScale(art)));
 
         // Base power is the level-35 figure, scaled linearly down to level 1, like the Paladin keystones; fusion rank scales it.
-        private int ReaverDamage(Stats player, ReaverArt art, float power)
+        private int ReaverDamage(Stats player, ReaverArt art, float power, bool periodic = false)
         {
             var info = ReaverArts[(int)art];
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, ReaverSpell(art), false);
             float flat = info.WeaponShare > 0f ? PhysicalSpellFlat(player, false) * info.WeaponShare : 0f;
             float school = info.School == PhysicalSchool ? WorldrootGameplay.PhysicalDamagePercent(player) : 0f;
-            float amount = power * Mathf.Clamp(player.Level, 1, 35) / 35f + flat;
+            float amount = power * Mathf.Clamp(player.Level, 1, 35) / 35f + flat
+                + MasteryBonus(MasteryPower(ReaverMasteryKey(art)), healing: false, periodic: periodic);
             amount = RankedDamage(amount, ReaverRank(art));
             return Mathf.Max(1, Mathf.RoundToInt(amount * (1f + general / 100f) * (1f + specific / 100f)
                 * (1f + school / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
@@ -375,6 +387,7 @@ namespace AscendantRealms
                     if (target && target.Alive && player && player.Myself && player.Myself.Alive) ReleaseReaverArt(player, art, target);
                 });
             else ReleaseReaverArt(player, art, target);
+            AddMasteryExperience(caster, ReaverMasteryKey(art));
             // Builder → payoff combo: the next Detonator or Reaper within 6s deals 15% more; a different family adds a Soul.
             if (info.Role == ReaverRole.Builder) reaverCombo = (art, Time.time + ReaverComboWindow);
             else if (ReaverPayoff(art) && reaverCombo.Until > Time.time)
@@ -390,7 +403,7 @@ namespace AscendantRealms
         {
             if (foe == null || !foe.Alive || power <= 0f) return 0;
             var spell = ReaverSpell(art);
-            int amount = Mathf.Max(1, Mathf.RoundToInt(ReaverDamage(player, art, power) * ReaverMultiplier(art, foe)));
+            int amount = Mathf.Max(1, Mathf.RoundToInt(ReaverDamage(player, art, power, periodic) * ReaverMultiplier(art, foe)));
             int dealt = Hit(player.Myself, foe, amount, canOpen: true, type: school ?? ReaverArts[(int)art].School,
                 spellName: spell.SpellName, periodic: periodic, spellSource: spell);
             if (dealt > 0 && ascensionUntil > Time.time)

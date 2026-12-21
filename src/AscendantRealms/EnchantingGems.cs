@@ -22,6 +22,11 @@ namespace AscendantRealms
         internal static string UpgradeGem(int tier) => tier == 3 ? RunedGemId : tier == 5 ? PrismaticGemId
             : tier >= 6 && tier <= MaxTier ? AdvancedEssences[tier - 6].Id : null;
 
+        // The enchanting material contracts pay: the advanced essence of the Heroic Tier's band (Tempered at Tiers 1-2,
+        // Imbued at 3-4, Exalted at 5-6, Sovereign at 7-8, Ascendant at 9-10); a Runed Gem in normal mode.
+        internal static string ContractMaterial(int tier) => tier <= 0 ? RunedGemId
+            : AdvancedEssences[Math.Min(AdvancedEssences.Length - 1, (tier - 1) / 2)].Id;
+
         private static int AdvancedIndex(string id) => Array.FindIndex(AdvancedEssences, essence => essence.Id == id);
 
         internal static bool IsMaterial(string id) => id == EssenceId || id == RunedGemId || id == PrismaticGemId

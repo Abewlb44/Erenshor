@@ -518,6 +518,40 @@ namespace AscendantRealms
 
         internal static Item Drop(int family, int tier, int entry) => Drop(Krakengard, family, tier, entry);
 
+        internal static bool HasTable(string scene) => Array.Exists(Tables, table => table.Scene == scene);
+
+        private static readonly Dictionary<string, Item[]> ContractPieces = new Dictionary<string, Item[]>(StringComparer.Ordinal);
+
+        // A dungeon's own tiered trash piece for one equipment slot that the class can use (contract rewards). The trash
+        // families' first pieces are searched in order; the seed picks among the matches. Null if the dungeon has none.
+        internal static Item ContractPiece(string scene, Item.SlotType slot, int tier, Class playerClass, long seed)
+        {
+            var table = Array.Find(Tables, entry => entry.Scene == scene);
+            if (table == null || tier < 1 || tier > table.Tiers.Length || GameData.ItemDB == null) return null;
+            string key = FormattableString.Invariant($"{scene}|{slot}|{tier}|{playerClass?.name}");
+            if (!ContractPieces.TryGetValue(key, out var pieces) || pieces.Any(piece => piece == null))
+            {
+                var found = new List<Item>();
+                var trash = Enumerable.Range(0, table.Families.Length).Where(index => !table.Families[index].Boss).ToArray();
+                if (trash.Length > 0 && Drop(table, trash[0], tier, 0) != null)
+                    foreach (int family in trash)
+                        for (int entry = 0; entry < Bases.Length; entry++)
+                        {
+                            var template = TemplateFor(BaseIndex(table, family, tier, entry));
+                            if (template == null || !SlotFits(template.RequiredSlot, slot)) continue;
+                            var piece = Drop(table, family, tier, entry);
+                            if (piece != null && SlotFits(piece.RequiredSlot, slot)
+                                && (piece.Classes == null || piece.Classes.Count == 0 || playerClass == null || piece.Classes.Contains(playerClass))
+                                && !found.Any(other => other.Id == piece.Id)) found.Add(piece);
+                        }
+                ContractPieces[key] = pieces = found.ToArray();
+            }
+            return pieces.Length == 0 ? null : pieces[(int)(Math.Abs(seed) % pieces.Length)];
+        }
+
+        internal static bool SlotFits(Item.SlotType itemSlot, Item.SlotType slot) => itemSlot == slot
+            || itemSlot == Item.SlotType.PrimaryOrSecondary && (slot == Item.SlotType.Primary || slot == Item.SlotType.Secondary);
+
         private static Item Drop(DungeonTable table, int family, int tier, int entry, bool previous = false, Item native = null)
         {
             if (GameData.ItemDB == null) return null;

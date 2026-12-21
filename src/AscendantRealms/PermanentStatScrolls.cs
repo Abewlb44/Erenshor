@@ -50,6 +50,11 @@ namespace AscendantRealms
 
         private static AtlasStat ScrollStat(int index) => AtlasStat.Strength + index;
 
+        // For contract rewards and the seal shop.
+        internal const int StatScrollStats = CoreStatCount;
+        internal static string StatScrollStatName(int index) => ScrollStat(index).ToString();
+        internal static Item ContractStatScroll(int index, int tier) => active?.StatScroll(index, tier);
+
         private Item StatScroll(int index, int tier = 0)
         {
             tier = Mathf.Clamp(tier, 0, MaxStatScrollTier);

@@ -127,6 +127,14 @@ namespace AscendantRealms
             return $"{Name(kind)} {Roman(tier)} · +{Percent(kind, tier):0.##}{(flat ? "" : "%")} {effect}";
         }
 
+        // One stat line for a dungeon affix of this kind: the amount with its unit and what it does.
+        internal static string AffixSummary(Kind kind, float amount)
+        {
+            bool flat = (kind >= Kind.Spellward && kind <= Kind.Voidward)
+                || kind == Kind.Siphoning || kind == Kind.Restoring || (kind >= Kind.Vitality && kind <= Kind.Assault);
+            return $"+{amount:0.##}{(flat ? "" : "%")} {Effects[(int)kind]}";
+        }
+
         internal static string ItemStatClarification(Kind kind)
         {
             switch (kind)
@@ -542,6 +550,7 @@ namespace AscendantRealms
                             SpellPower[spellId] = total + TertiaryAmount(tier);
                         }
                     }
+                DungeonLoot.AddAffixEnchantTotals(Totals);
             }
             return true;
         }

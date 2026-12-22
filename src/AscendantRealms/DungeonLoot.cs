@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -211,6 +211,7 @@ namespace AscendantRealms
                 prefix: new HarmonyMethod(typeof(DungeonLoot), nameof(ResolveSavedItem)));
             DungeonWornEffects.Install(harmony);
             DungeonWeaponProcs.Install(harmony);
+            InstallAffixes(harmony);
             DungeonItemSpells.Install(harmony);
             DungeonGearBonuses.Install(harmony);
         }
@@ -333,6 +334,7 @@ namespace AscendantRealms
         private static int BaseIndex(DungeonTable table, int family, int tier, int entry, Func<int, int, int, int> preferred)
         {
             if (IsAttuned(entry)) return AttunedGear(table, family, tier, entry);
+            if (IsSignature(entry)) return SignatureGear(table, tier, entry);
             var used = new bool[Bases.Length];
             int choice = 0;
             for (int i = 0; i <= entry; i++)
@@ -514,6 +516,11 @@ namespace AscendantRealms
                     loot.ActualDropsQual.Add(1);
                 }
             }
+            if (boss && !catalog && RollSignature(table, tier, GameData.PlayerStats) is Item signature)
+            {
+                loot.ActualDrops.Add(signature);
+                loot.ActualDropsQual.Add(1);
+            }
         }
 
         internal static Item Drop(int family, int tier, int entry) => Drop(Krakengard, family, tier, entry);
@@ -616,10 +623,12 @@ namespace AscendantRealms
                 : Array.FindIndex(table.Families, candidate => candidate.Boss && candidate.Name == boss);
             if (family < 0) yield break;
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (int entry in BossEntries(table, family, tier, 1).Distinct().Concat(AttunedEntries(table, family, tier)))
+            int own = Array.IndexOf(SignatureClasses, GameData.PlayerStats?.CharacterClass?.DisplayName);
+            var signatures = own >= 0 ? new[] { SignatureEntry + own } : Array.Empty<int>();
+            foreach (int entry in BossEntries(table, family, tier, 1).Distinct().Concat(AttunedEntries(table, family, tier)).Concat(signatures))
             {
                 Item item;
-                try { item = Drop(table, family, tier, entry); }
+                try { item = Drop(table, IsSignature(entry) ? SignatureFamily(table) : family, tier, entry); }
                 catch (Exception) { continue; }
                 if (item != null && seen.Add(item.ItemName)) yield return item;
             }
@@ -771,6 +780,8 @@ namespace AscendantRealms
                 ApplyAttunement(item, entry, tier);
                 if (templates.TryGetValue("Vithean Sea Salt Ring", out Item everyone)) item.Classes = AttunedClasses(entry, everyone.Classes);
             }
+            if (IsSignature(entry)) ApplySignature(item, table, tier, visualTier, entry, gear, template);
+            ApplyAffixes(item, table, familyIndex, tier, entry);
             return Resolved[id] = item;
         }
 

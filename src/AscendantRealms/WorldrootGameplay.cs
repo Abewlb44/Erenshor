@@ -375,7 +375,8 @@ namespace AscendantRealms
             var school = AtlasSpellSchools.Native(spell, damageType ?? spell.MyDamageType, effect, bleeding);
             float general = StackedSpellDamage(caster, spell.Id, periodic, school)
                 + (periodic ? 0 : FusionGameplay.RankCountercastBonus(caster));
-            return (general, atlas?.WorldrootSpellModifier(spell.Id, manaCost: false) ?? 0);
+            return (general, (atlas?.WorldrootSpellModifier(spell.Id, manaCost: false) ?? 0)
+                + DungeonLoot.SignatureSpellBonus(caster, spell.Id, periodic, school, damageType ?? spell.MyDamageType));
         }
 
         private static float RawSpellPower(Stats caster, GrandAtlas atlas) =>

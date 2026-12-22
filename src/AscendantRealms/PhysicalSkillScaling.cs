@@ -59,6 +59,8 @@ namespace AscendantRealms
                 || __instance == __3 || !FusionTestSession.IsActive(__3.MyStats)) return;
             LastSkillStrengthBonus = Mathf.RoundToInt(SkillStrengthBonus(__3.MyStats, skill));
             __0 += LastSkillStrengthBonus;
+            int signature = DungeonLoot.SignatureSkillBonus(__3.MyStats, skill);
+            if (signature > 0) __0 = Mathf.RoundToInt(__0 * (1f + signature / 100f));
         }
     }
 }

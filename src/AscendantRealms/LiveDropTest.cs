@@ -737,6 +737,167 @@ namespace AscendantRealms
                 }
                 else Check(false, "Shape test setup");
             }
+            // Tiered gear: every piece has its own affix mix, the stats reach combat, blocks halve hits, and class
+            // signature pieces strengthen their part of the kit.
+            {
+                var inv = GameData.PlayerInv;
+                Item.SlotType SlotOf(ItemIcon icon) => AccessTools.FieldRefAccess<ItemIcon, Item.SlotType>("ThisSlotType")(icon);
+                ItemIcon Slot(Item.SlotType type) => inv.EquipmentSlots.FirstOrDefault(icon => icon != null && SlotOf(icon) == type);
+                var pieces = new List<Item>();
+                for (int fam = 0; fam < 6; fam++)
+                    for (int ent = 0; ent < 3; ent++)
+                    {
+                        Item piece = null;
+                        try { piece = DungeonLoot.Drop(fam, 5, ent); } catch (Exception) { }
+                        if (piece != null) pieces.Add(piece);
+                    }
+                var mixes = pieces.Select(piece => string.Join(",", DungeonLoot.ItemAffixes(piece).Select(a => DungeonLoot.AffixText(a.Affix, a.Amount)))).ToList();
+                foreach (var piece in pieces.Take(6)) log($"  {piece.ItemName}: {piece.Lore.Split('\n').LastOrDefault()}");
+                Check(pieces.Count >= 10 && pieces.All(piece => piece.Lore.Contains("Affixes · ")), $"tiered pieces list their affixes ({pieces.Count} pieces)");
+                Check(mixes.Distinct().Count() == mixes.Count, $"every Tier 5 piece has its own affix mix ({mixes.Distinct().Count()}/{mixes.Count})");
+                var counts = new HashSet<int>();
+                for (int fam = 0; fam < 14; fam++)
+                {
+                    Item piece = null;
+                    try { piece = DungeonLoot.Drop(fam, 7, 0); } catch (Exception) { }
+                    if (piece != null) counts.Add(DungeonLoot.ItemAffixes(piece).Count);
+                }
+                Check(counts.Contains(2) && counts.Contains(4), $"trash pieces carry 2 affixes and Tier 7 boss pieces 4 ({string.Join(",", counts)})");
+
+                // Equip a piece with a constellation affix and one with an enchantment affix and see the totals move.
+                (Item Piece, ItemIcon Slot, Item Was) Wear(Item piece)
+                {
+                    var slot = Slot(piece.RequiredSlot);
+                    if (slot == null) return default;
+                    var was = slot.MyItem;
+                    slot.MyItem = piece;
+                    inv.UpdatePlayerInventory();
+                    EquipmentEnchantments.Invalidate();
+                    return (piece, slot, was);
+                }
+                void TakeOff((Item Piece, ItemIcon Slot, Item Was) worn)
+                {
+                    if (worn.Slot == null) return;
+                    worn.Slot.MyItem = worn.Was ?? inv.Empty;
+                    inv.UpdatePlayerInventory();
+                    EquipmentEnchantments.Invalidate();
+                }
+                var atlasPiece = pieces.FirstOrDefault(piece => Slot(piece.RequiredSlot) != null && DungeonLoot.ItemAffixes(piece).Any(a => a.Affix.Hook == DungeonLoot.AffixHook.Atlas));
+                if (atlasPiece != null)
+                {
+                    var stat = DungeonLoot.ItemAffixes(atlasPiece).First(a => a.Affix.Hook == DungeonLoot.AffixHook.Atlas);
+                    int before = DungeonLoot.AttunedBonus(stat.Affix.Atlas);
+                    var worn = Wear(atlasPiece);
+                    yield return null;
+                    int afterAffix = DungeonLoot.AttunedBonus(stat.Affix.Atlas);
+                    TakeOff(worn);
+                    Check(afterAffix - before == stat.Amount, $"a worn constellation affix adds to {stat.Affix.Atlas} ({before} -> {afterAffix}, +{stat.Amount})");
+                }
+                else Check(false, "a piece with a constellation affix");
+                var enchantPiece = pieces.FirstOrDefault(piece => Slot(piece.RequiredSlot) != null && DungeonLoot.ItemAffixes(piece).Any(a => a.Affix.Hook == DungeonLoot.AffixHook.Enchant));
+                if (enchantPiece != null)
+                {
+                    var stat = DungeonLoot.ItemAffixes(enchantPiece).First(a => a.Affix.Hook == DungeonLoot.AffixHook.Enchant);
+                    float before = EquipmentEnchantments.RawBonus(player, stat.Affix.Enchant);
+                    var worn = Wear(enchantPiece);
+                    yield return null;
+                    float afterEnchant = EquipmentEnchantments.RawBonus(player, stat.Affix.Enchant);
+                    TakeOff(worn);
+                    Check(Mathf.Abs(afterEnchant - before - stat.Amount) < .01f, $"a worn enchantment affix adds to {stat.Affix.Enchant} ({before} -> {afterEnchant}, +{stat.Amount})");
+                }
+                else Check(false, "a piece with an enchantment affix");
+                var nativePiece = pieces.FirstOrDefault(piece => DungeonLoot.ItemAffixes(piece).Any(a => a.Affix.Hook == DungeonLoot.AffixHook.Native && a.Affix.Enchant == EquipmentEnchantments.Kind.Resonant))
+                    ?? pieces.FirstOrDefault(piece => DungeonLoot.ItemAffixes(piece).Any(a => a.Affix.Hook == DungeonLoot.AffixHook.Native));
+                log("  Resonance on Tier 5 pieces: " + string.Join(", ", pieces.Where(piece => piece.Res > 0).Select(piece => $"{piece.ItemName} {piece.Res}")));
+                Check(nativePiece != null, "item-stat affixes (Resonance, resists, HP, mana, AC) appear on pieces");
+
+                // Block: find any Krakengard piece with block chance and take hits from the dummy.
+                Item blockPiece = null;
+                for (int fam = 0; fam < 12 && blockPiece == null; fam++)
+                    for (int tr = 1; tr <= 10 && blockPiece == null; tr++)
+                        for (int ent = 0; ent < 3 && blockPiece == null; ent++)
+                        {
+                            Item piece = null;
+                            try { piece = DungeonLoot.Drop(fam, tr, ent); } catch (Exception) { }
+                            if (piece != null && Slot(piece.RequiredSlot) != null && DungeonLoot.ItemAffixes(piece).Any(a => a.Affix.Hook == DungeonLoot.AffixHook.Block)) blockPiece = piece;
+                        }
+                var hitter = new[] { foe, second }.FirstOrDefault(c => c != null && c.Alive)
+                    ?? UnityEngine.Object.FindObjectsOfType<NPC>().Select(npc => npc.GetComponent<Character>())
+                        .FirstOrDefault(c => c != null && c.Alive && c.MyNPC != null && !c.MyNPC.SimPlayer && c.MyFaction != Character.Faction.Player);
+                if (blockPiece != null && hitter != null)
+                {
+                    var worn = Wear(blockPiece);
+                    yield return null;
+                    float chance = DungeonLoot.BlockChance();
+                    DungeonLoot.LastBlocked = 0;
+                    int blocks = 0;
+                    var damageMe = AccessTools.Method(typeof(Character), nameof(Character.DamageMe));
+                    var args = damageMe.GetParameters();
+                    for (int hit = 0; hit < 200; hit++)
+                    {
+                        player.CurrentHP = player.CurrentMaxHP;
+                        DungeonLoot.LastBlocked = 0;
+                        var values = args.Select(param => param.ParameterType == typeof(int) ? (object)40
+                            : param.ParameterType == typeof(GameData.DamageType) ? GameData.DamageType.Physical
+                            : param.ParameterType == typeof(Character) ? hitter
+                            : param.ParameterType == typeof(bool) ? false
+                            : param.ParameterType == typeof(float) ? 0f
+                            : param.ParameterType.IsValueType ? Activator.CreateInstance(param.ParameterType) : null).ToArray();
+                        damageMe.Invoke(caster, values);
+                        if (DungeonLoot.LastBlocked > 0) blocks++;
+                    }
+                    player.CurrentHP = player.CurrentMaxHP;
+                    TakeOff(worn);
+                    log($"  Block: {blockPiece.ItemName} gives {chance:0.#}% block; {blocks}/200 hits blocked");
+                    Check(chance > 0f && blocks > 0 && blocks < 200, "block chance blocks some physical hits");
+                }
+                else Check(false, $"block test setup (piece {blockPiece != null}, enemy {hitter != null})");
+
+                // Signatures: one per class per dungeon tier; the Reaver's role signatures raise their arts' damage.
+                var tables = new[] { "Krakengard" };
+                var names = new List<string>();
+                for (int tr = 1; tr <= 10; tr++)
+                    for (int cls = 0; cls < DungeonLoot.SignatureClasses.Length; cls++)
+                    {
+                        var piece = DungeonLoot.SignaturePiece("Krakengard", tr, cls);
+                        if (piece != null) names.Add(piece.ItemName);
+                        if (tr == 4 && piece != null) log($"  T4 {DungeonLoot.SignatureClasses[cls]}: {piece.ItemName} [{string.Join("/", piece.Classes.Select(c => c.DisplayName))}] {piece.Lore.Split('\n').FirstOrDefault(line => line.Contains("signature"))}");
+                    }
+                Check(names.Count == 70 && names.Distinct().Count() == 70, $"Krakengard has a distinct signature piece per class per tier ({names.Distinct().Count()}/70)");
+                // A Reaver signature on armor or jewelry (so the weapon stays the same): its role's arts hit harder, others don't.
+                int reaverIndex = Array.IndexOf(DungeonLoot.SignatureClasses, "Reaver");
+                var roleTitles = new (string Title, FusionGameplay.ReaverRole Role)[]
+                {
+                    ("Soulsower", FusionGameplay.ReaverRole.Builder), ("Detonator", FusionGameplay.ReaverRole.Detonator),
+                    ("Reaper's", FusionGameplay.ReaverRole.Reaper), ("Dreadwarden", FusionGameplay.ReaverRole.Warden)
+                };
+                Item roleSignature = null; FusionGameplay.ReaverRole sigRole = default;
+                foreach (var scene in new[] { "Krakengard", "IslandTomb", "Bonepits", "Underspine", "Elderstone" })
+                    for (int tr = 1; tr <= 10 && roleSignature == null; tr++)
+                    {
+                        if ((tr - 1) % 3 == 0) continue;
+                        var piece = DungeonLoot.SignaturePiece(scene, tr, reaverIndex);
+                        var match = roleTitles.FirstOrDefault(r => piece != null && piece.ItemName.Contains(r.Title));
+                        if (match.Title != null && Slot(piece.RequiredSlot) != null) { roleSignature = piece; sigRole = match.Role; }
+                    }
+                if (roleSignature != null)
+                {
+                    var damageOf = AccessTools.Method(typeof(FusionGameplay), "ReaverDamage");
+                    var gameplay = AccessTools.Field(typeof(FusionGameplay), "active").GetValue(null);
+                    var arts = Enum.GetValues(typeof(FusionGameplay.ReaverArt)).Cast<FusionGameplay.ReaverArt>().ToArray();
+                    var inRole = arts.First(a => FusionGameplay.ReaverRoleOf(a) == sigRole);
+                    var outRole = arts.First(a => FusionGameplay.ReaverRoleOf(a) != sigRole);
+                    int Hit(FusionGameplay.ReaverArt art) => (int)damageOf.Invoke(gameplay, new object[] { player, art, 1000f, false });
+                    int bareIn = Hit(inRole), bareOut = Hit(outRole);
+                    var worn = Wear(roleSignature);
+                    yield return null;
+                    int signedIn = Hit(inRole), signedOut = Hit(outRole);
+                    TakeOff(worn);
+                    log($"  {roleSignature.ItemName} ({sigRole}): {inRole} {bareIn} -> {signedIn}; {outRole} {bareOut} -> {signedOut}");
+                    Check(signedIn > bareIn && signedIn - bareIn > signedOut - bareOut, $"a Reaver signature raises its role's arts ({bareIn} -> {signedIn}) more than others ({bareOut} -> {signedOut})");
+                }
+                else Check(false, "Reaver signature test setup");
+            }
             // Vanilla physical skills gain Strength and weapon damage on their hit.
             {
                 var kick = GameData.SkillDatabase.SkillDatabase.FirstOrDefault(skill => skill != null && skill.SkillName == "Kick");

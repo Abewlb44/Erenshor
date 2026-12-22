@@ -218,7 +218,15 @@ namespace AscendantRealms
         private int ReaverDamage(Stats player, ReaverArt art, float power, bool periodic = false)
         {
             var info = ReaverArts[(int)art];
-            var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, ReaverSpell(art), false);
+            var spell = ReaverSpell(art);
+            var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, spell, false);
+            // Reaver ticks keep the direct-hit spell power above; only the signature bonus follows the tick.
+            if (periodic)
+            {
+                var sigSchool = AtlasSpellSchools.Native(spell, spell.MyDamageType);
+                specific += DungeonLoot.SignatureSpellBonus(player, spell.Id, true, sigSchool, spell.MyDamageType)
+                    - DungeonLoot.SignatureSpellBonus(player, spell.Id, false, sigSchool, spell.MyDamageType);
+            }
             float flat = info.WeaponShare > 0f ? PhysicalSpellFlat(player, false) * info.WeaponShare : 0f;
             float school = info.School == PhysicalSchool ? WorldrootGameplay.PhysicalDamagePercent(player) : 0f;
             float amount = power * Mathf.Clamp(player.Level, 1, 35) / 35f + flat

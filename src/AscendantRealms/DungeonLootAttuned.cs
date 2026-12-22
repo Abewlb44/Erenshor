@@ -245,7 +245,7 @@ namespace AscendantRealms
                         AttunedTotals[(int)attunement.Secondary] += SecondaryAmount(entry, tier);
                     }
             }
-            return AttunedTotals[(int)stat];
+            return AttunedTotals[(int)stat] + AffixAtlasBonus(stat);
         }
     }
 }

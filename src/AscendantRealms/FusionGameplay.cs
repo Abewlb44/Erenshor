@@ -1491,6 +1491,9 @@ namespace AscendantRealms
             int scaled = ScaleKeystonePayload(amount, flat, branch, node, rank, player, periodic, companionBonus, damageType);
             if (physical) scaled = Scale(scaled, WorldrootGameplay.PhysicalDamagePercent(player));
             if (!periodic && !fromCompanion) scaled = Scale(scaled, RankCountercastBonus(player));
+            var element = damageType ?? KeystoneElement(branch, node);
+            scaled = Scale(scaled, DungeonLoot.SignatureSpellBonus(player, KeystoneSpellId(branch, node), periodic,
+                AtlasSpellSchools.Keystone(branch, node, element), element));
             return Scale(scaled, RebirthBonuses.DamagePercent(player));
         }
 

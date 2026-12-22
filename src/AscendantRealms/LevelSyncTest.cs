@@ -85,8 +85,16 @@ namespace AscendantRealms
                 caster.Invulnerable = safe;
                 return (float)lost / hits;
             }
+            // The first blows can set off effects that raise the later ones: warm up, then take turns.
             Set(false);
-            var (plainShown, plainLost) = Strike(1500);
+            var warm = Strike(1500);
+            yield return new WaitForSecondsRealtime(1f);
+            var rounds = new List<(float Shown, float Lost)>();
+            for (int round = 0; round < 6; round++) { Set(round % 2 == 1); rounds.Add(Strike(1500)); yield return null; }
+            log($"  first {warm.Shown:0}, then off/on in turn: " + string.Join(", ", rounds.Select(entry => entry.Shown.ToString("0"))));
+            Set(false);
+            float plainShown = (rounds[0].Shown + rounds[2].Shown + rounds[4].Shown) / 3f, plainLost = (rounds[0].Lost + rounds[2].Lost + rounds[4].Lost) / 3f;
+            float syncShown = (rounds[1].Shown + rounds[3].Shown + rounds[5].Shown) / 3f, syncLost = (rounds[1].Lost + rounds[3].Lost + rounds[5].Lost) / 3f;
             float plainHurt = Suffer(3000);
             // The same enemy, really of the player's level.
             int raised = Mathf.RoundToInt(100 * LevelSync.Harder(level));
@@ -95,7 +103,6 @@ namespace AscendantRealms
             foe.MyStats.Level = level;
             yield return null;
             Set(true);
-            var (syncShown, syncLost) = Strike(1500);
             float syncHurt = Suffer(3000), syncMagic = Suffer(3000, 100, true);
             log($"  hits {plainShown:0} -> {syncShown:0}, health lost {plainLost:0} -> {syncLost:0}; hurt {plainHurt:0.0} -> {syncHurt:0.0}, by a real one {genuine:0.0}; by spells {syncMagic:0.0}, by a real one {genuineMagic:0.0}");
             Check(Mathf.Abs(plainLost / plainShown - 1f) < .05f, "off: an enemy loses what the hit says");

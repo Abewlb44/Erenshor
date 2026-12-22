@@ -452,6 +452,9 @@ namespace AscendantRealms
         internal static void Abandon(Contract contract)
         {
             active.Remove(contract);
+            // It goes back on its board, and starts from nothing when it is accepted again. A claimed one stays taken.
+            taken.Remove(contract.Id);
+            onslaughtStart.Remove(contract.Id);
             Save();
         }
 

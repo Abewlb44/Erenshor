@@ -134,6 +134,13 @@ namespace AscendantRealms
                 check(tier5.Gold > tier0.Gold && tier5.Essence > tier0.Essence && tier5.Materials > tier0.Materials && tier5.Seals > tier0.Seals,
                     "every reward grows with the Heroic Tier");
                 log($"  Tiers: effective {HeroicRewards.ActiveTier}, chosen {HeroicRewards.SelectedTier}, contracts {DungeonContracts.ContractTier}");
+                check(!DungeonContracts.CanAccept(probe, out string twice), "a held contract cannot be taken twice: " + twice);
+                held.Progress = 1;
+                DungeonContracts.Abandon(held);
+                AccessTools.Method(typeof(DungeonContracts), "Load").Invoke(null, null);
+                check(DungeonContracts.Accept(probe, out string back), "an abandoned contract can be accepted again: " + back);
+                held = DungeonContracts.Active.Last();
+                check(held.Id == probe.Id && held.Progress == 0 && held.BossKills == 0, "and starts over: " + held.State);
                 DungeonContracts.Abandon(held);
             }
             var rolled = Enumerable.Range(0, 60).Select(_ => DungeonContracts.RandomScrollStat()).Distinct().Count();
@@ -204,6 +211,7 @@ namespace AscendantRealms
             int items = Count(reward.Item);
             GameData.InCombat = false;
             check(DungeonContracts.Claim(contract, 0, out message), "claimed: " + message);
+            check(!DungeonContracts.CanAccept(offer1, out string spent), "a claimed contract cannot be taken again: " + spent);
             log("  " + message);
             check(inventory.Gold == gold + reward.Gold, $"gold +{reward.Gold}");
             check(DungeonContracts.Seals == sealsBefore + reward.Seals, $"seals +{reward.Seals}");

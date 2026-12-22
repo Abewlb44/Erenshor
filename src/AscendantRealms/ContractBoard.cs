@@ -239,7 +239,7 @@ public partial class AscendantRealmsPlugin
                     done ? "Claim" : "Abandon", true, done ? theme.Action : theme.Tab, player))
                 {
                     if (done) DungeonContracts.Claim(contract, contractStat, out contractMessage);
-                    else { DungeonContracts.Abandon(contract); contractMessage = "Contract abandoned."; }
+                    else { DungeonContracts.Abandon(contract); contractMessage = "Contract abandoned. You can accept it again on its board."; }
                 }
             }
             if (activeList.Length == 0) { Text(new Rect(3, y, inner, 22), "None. Accept one below.", detail, AtlasBoardSkin.Muted); y += 26; }

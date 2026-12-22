@@ -100,6 +100,58 @@ namespace AscendantRealms
                 log($"  {piece.ItemName}, {label} by rank: {string.Join(" ", gained.Select(value => value.ToString("0.#")))}");
                 Check(gained[0] > 0f && gained[10] >= gained[0] * 1.7f && gained[10] <= gained[0] * 2.2f && Enumerable.Range(1, 10).All(r => gained[r] >= gained[r - 1]), $"{label} from affixes grow with rank");
             }
+            // Charms: every one can be fused, worn ranks count, and never past the game's limit.
+            var charms = GameData.ItemDB.ItemDB.Where(item => CharmRanks.IsCharm(item)).ToArray();
+            string[] names = { "Str", "End", "Dex", "Agi", "Int", "Wis", "Cha" };
+            float Raw(Item charm, string name) => (float)AccessTools.Field(typeof(Item), name + "Scaling").GetValue(charm);
+            foreach (var charm in charms) log($"  charm {charm.ItemName} L{charm.ItemLevel}: {string.Join(" ", names.Concat(new[] { "Mitigation", "Resist" }).Where(name => Raw(charm, name) > 0).Select(name => $"{name} {Raw(charm, name)} -> {CharmRanks.CharmValue(Raw(charm, name), 10)}"))}{(charm.NoTradeNoDestroy ? " no trade" : "")}{(EquipmentFusion.CanFuse(charm) ? "" : " CANNOT FUSE")}");
+            Check(charms.Length > 0 && charms.All(charm => EquipmentFusion.CanFuse(charm) || charm.NoTradeNoDestroy), $"charms can be fused ({charms.Count(EquipmentFusion.CanFuse)} of {charms.Length})");
+            var worn = inventory.CharmSlot;
+            var testCharm = charms.Where(EquipmentFusion.CanFuse).OrderByDescending(charm => names.Sum(name => Raw(charm, name))).First();
+            var oldCharm = worn.MyItem; int oldQuality = worn.Quantity;
+            var spare = inventory.StoredSlots.First(slot => slot != null && !slot.TrashSlot && slot.MyItem == inventory.Empty);
+            int[] Applied() => names.Select(name => (int)AccessTools.Field(typeof(Inventory), name + "ScaleMod").GetValue(inventory)).ToArray();
+            int[] Spent() => names.Select(name => (int)AccessTools.Field(typeof(Stats), name + "ScaleSpent").GetValue(player)).ToArray();
+            var before = names.Select(name => Raw(testCharm, name)).ToArray();
+            var spentBefore = Spent();
+            var lines = new List<int[]>();
+            foreach (int rank in ranks)
+            {
+                worn.MyItem = testCharm; worn.Quantity = EquipmentFusion.StandardQuality(rank);
+                inventory.UpdatePlayerInventory();
+                player.CalcStats();
+                yield return null;
+                lines.Add(Applied());
+            }
+            log($"  {testCharm.ItemName} worn, by rank: {string.Join(" | ", lines.Select(line => string.Join("/", line)))}");
+            Check(lines[0].Zip(before, (now, value) => now == (int)value).All(same => same) && lines[10].Sum() > lines[5].Sum() && lines[5].Sum() > lines[0].Sum(), "a fused charm gives more when worn");
+            Check(names.Select((name, i) => Convert.ToInt32(AccessTools.Field(typeof(Class), name + "Benefit").GetValue(player.CharacterClass)) + lines[10][i] + spentBefore[i] <= 40 || lines[10][i] == (int)before[i]).All(fine => fine)
+                && Spent().SequenceEqual(spentBefore), "it stays within the game's limit and keeps the spent points");
+            Check(names.Select(name => Raw(testCharm, name)).SequenceEqual(before), "the charm itself is unchanged");
+            // Fused in the slot from a copy in the bags.
+            worn.Quantity = EquipmentFusion.StandardQuality(0);
+            // Copies left from earlier runs would be used first.
+            var others = inventory.StoredSlots.Where(slot => slot != null && slot != spare && slot.MyItem == testCharm).Select(slot => (Slot: slot, slot.Quantity)).ToArray();
+            foreach (var other in others) other.Slot.MyItem = inventory.Empty;
+            spare.MyItem = testCharm; spare.Quantity = 1;
+            var merge = EquipmentFusion.Review(inventory, worn);
+            Check(merge != null && merge.Commit(inventory) && EquipmentFusion.RankOf(worn.Quantity) == 1 && worn.MyItem == testCharm && spare.MyItem == inventory.Empty, "a worn charm fuses with a copy from the bags");
+            if (spare.MyItem == testCharm) spare.MyItem = inventory.Empty;
+            foreach (var other in others) { other.Slot.MyItem = testCharm; other.Slot.Quantity = other.Quantity; }
+            var window = GameData.ItemInfoWindow;
+            if (window != null)
+            {
+                window.DisplayItem(testCharm, Vector2.zero, EquipmentFusion.StandardQuality(10), inventory);
+                string shown = ((TMPro.TMP_Text)AccessTools.Field(typeof(ItemInfoWindow), "Lore").GetValue(window)).text;
+                AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CloseItemWindow")?.Invoke(window, null);
+                float most = before.Max();
+                log("  tooltip at +10: " + shown.Replace("\n", " | "));
+                Check(shown.Contains("+" + CharmRanks.CharmValue(most, 10)), "the tooltip shows the charm's values at its rank");
+            }
+            worn.MyItem = oldCharm; worn.Quantity = oldQuality;
+            inventory.UpdatePlayerInventory();
+            Check(DungeonContracts.ShopRank(testCharm, 10) == 10, "the seal shop sells charms up to +10");
+
             log("  +0:  " + signature.Lore.Replace("\n", " | "));
             log("  +10: " + DungeonLoot.RankedLore(signature.Lore, 10).Replace("\n", " | "));
             log("  pet +10: " + DungeonLoot.RankedLore(DungeonLoot.PetPiece("Krakengard", 0, 5).Lore, 10).Replace("\n", " | "));

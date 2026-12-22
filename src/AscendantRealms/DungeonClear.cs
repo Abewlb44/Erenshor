@@ -154,6 +154,34 @@ namespace AscendantRealms
         private static bool ShownComplete => Following ? shared.Complete : run?.Complete == true;
         internal static bool CompletedHere(string scene) => run != null && SceneManager.GetActiveScene().name == scene && ShownComplete;
 
+        internal static bool BossesDone(string scene) => run != null && SceneManager.GetActiveScene().name == scene && ShownBosses > 0 && ShownBossKills >= ShownBosses;
+
+        // For the zone journal: how many enemies the zone has, how many of them are of a common kind, and its bosses and named
+        // enemies. Night, quest and rare spawns are left out, so every goal can always be done.
+        internal static (int Enemies, int Common, List<string> Named) Survey(Scene scene)
+        {
+            int enemies = 0, common = 0;
+            var named = new SortedSet<string>(StringComparer.Ordinal);
+            void Count(NPC npc)
+            {
+                enemies++;
+                string name = BossName(npc);
+                bool boss = Boss(npc, scene.name);
+                if (boss || Placements(npc, scene.name) == 1 && !name.StartsWith("A ", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("An ", StringComparison.OrdinalIgnoreCase)) named.Add(name);
+                else if (Placements(npc, scene.name) > 1) common++;
+            }
+            if (SpawnPointManager.SpawnPointsInScene != null)
+                foreach (var spawn in SpawnPointManager.SpawnPointsInScene)
+                {
+                    if (!AvailableSpawn(spawn, scene) || spawn.NightSpawn) continue;
+                    var choices = CombatSpawnChoices(spawn, scene.name);
+                    if (choices.Count > 0) Count(choices[0]);
+                }
+            foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
+                if (npc.gameObject.scene == scene && Combatant(npc) && Living(npc) && !(SpawnOf(npc) is SpawnPoint owner && owner)) Count(npc);
+            return (enemies, common, named.ToList());
+        }
+
         internal static void Tick()
         {
             var scene = SceneManager.GetActiveScene();

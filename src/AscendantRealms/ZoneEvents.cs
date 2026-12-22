@@ -52,6 +52,7 @@ namespace AscendantRealms
         private static readonly AccessTools.FieldRef<NPC, bool> LoopPatrol = AccessTools.FieldRefAccess<NPC, bool>("loopPatrol");
         private static readonly AccessTools.FieldRef<NPC, float> Wander = AccessTools.FieldRefAccess<NPC, float>("wander");
         private static readonly AccessTools.FieldRef<NPC, Vector3> HomePos = AccessTools.FieldRefAccess<NPC, Vector3>("HomePos");
+        private static readonly AccessTools.FieldRef<NPC, bool> Leashing = AccessTools.FieldRefAccess<NPC, bool>("Leashing");
         private static readonly int BeamTint = Shader.PropertyToID("_TintColor");
 
         private static Event current;
@@ -155,7 +156,7 @@ namespace AscendantRealms
         internal const float ExitDistance = 35f;
 
         // Ordinary enemies at rest that the player cannot see leave: the ones that could also become champions.
-        private static List<NPC> Recruits(string zone, Stats player)
+        internal static List<NPC> Recruits(string zone, Stats player)
         {
             var here = player.Myself.transform.position;
             var active = SceneManager.GetActiveScene();
@@ -197,7 +198,7 @@ namespace AscendantRealms
             return false;
         }
 
-        private static bool Reachable(Vector3 from, Vector3 to, float longest)
+        internal static bool Reachable(Vector3 from, Vector3 to, float longest)
         {
             var path = new NavMeshPath();
             if (!NavMesh.CalculatePath(from, to, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete) return false;
@@ -230,7 +231,7 @@ namespace AscendantRealms
         private static void Call(NPC npc)
         {
             var character = npc.GetComponent<Character>();
-            var member = new Member { Character = character, Path = PatrolPath(npc), Loop = LoopPatrol(npc), Home = npc.transform.position };
+            var member = new Member { Character = character, Path = PatrolPath(npc), Loop = LoopPatrol(npc), Home = HomePos(npc) != Vector3.zero ? HomePos(npc) : npc.transform.position };
             int index = current.Members.Count;
             current.Members.Add(member);
             float angle = index * 360f / WaveSize + UnityEngine.Random.Range(-15f, 15f);
@@ -249,6 +250,7 @@ namespace AscendantRealms
             if (agent == null || !agent.enabled || !agent.Warp(arrival)) npc.transform.position = arrival;
             var path = waypoints.Select(Marker).ToList();
             current.Markers.AddRange(path.Select(point => point.gameObject));
+            Settle(npc, current.At);
             Walk(npc, path, true);
             KeystoneVisuals.GroundPulse(arrival, ColorOf(current.Kind), 2f, KeystoneParticles.Motion.Impact);
             if (current.Kind == Kind.Warlord)
@@ -267,6 +269,20 @@ namespace AscendantRealms
             PatrolPath(npc) = path;
         }
 
+        // Keeps an enemy at a place until something fights it.
+        internal static void StayAt(NPC npc, Vector3 at)
+        {
+            Settle(npc, at);
+            Walk(npc, new List<Transform> { Marker(at) }, true);
+        }
+
+        // Some enemies give up a fight, heal and walk home when they are far from it: a moved one needs a new home.
+        private static void Settle(NPC npc, Vector3 home)
+        {
+            HomePos(npc) = home;
+            Leashing(npc) = false;
+        }
+
         // Survivors go back to what they were doing.
         private static void Release(Event ended)
         {
@@ -275,8 +291,9 @@ namespace AscendantRealms
                 var npc = member.Character != null && member.Character.Alive ? member.Character.MyNPC : null;
                 if (npc == null) continue;
                 bool wanders = Wander(npc) > 0f;
+                Settle(npc, member.Home);
                 if (member.Path != null && member.Path.Count > 0) Walk(npc, member.Path, member.Loop);
-                else if (wanders) { HomePos(npc) = member.Home; Walk(npc, new List<Transform>(), member.Loop); }
+                else if (wanders) Walk(npc, new List<Transform>(), member.Loop);
                 else
                 {
                     // One that only stood there needs a way back.
@@ -389,9 +406,10 @@ namespace AscendantRealms
             inventory.Gold += gold;
             inventory.UpdatePlayerInventory();
             player.EarnedXP(experience);
-            DungeonContracts.AddSeals(seals);
+            int tier = HeroicRewards.ActiveTier;
+            DungeonContracts.AddSeals(seals, tier);
             UpdateSocialLog.LogAdd($"{(ended.Kind == Kind.Invasion ? "Invasion repelled" : ended.Kind == Kind.Warlord ? "Warlord defeated" : "Ritual stopped")}! {found}{gold:N0} gold, "
-                + $"{experience:N0} experience and {seals} Contract Seal{(seals == 1 ? "" : "s")}.", "yellow");
+                + $"{experience:N0} experience and {DungeonContracts.SealName(seals, tier)}.", "yellow");
             return true;
         }
 

@@ -111,6 +111,7 @@ namespace AscendantRealms
                     new[] { typeof(int), typeof(float), typeof(Stats) }), transpiler: PatchMethod(nameof(PatchPhysicalArmor)));
                 gameplay.InstallGearCombatHooks();
                 gameplay.InstallEquipmentRankStats();
+                CharmRanks.Install(gameplay.harmony);
                 gameplay.InstallDamageCaps();
                 gameplay.InstallCombatSoftCaps();
                 gameplay.InstallEnchantingTooltipHooks();

@@ -15,7 +15,7 @@ public partial class AscendantRealmsPlugin
     private const float Cell = 44f, RowHeight = 100f;
     private Rect contractButton, contractWindow;
     private bool contractsOpen, sealShop;
-    private int contractSlot, contractStat;
+    private int contractStat;
     private string contractMessage;
     // The fusion rank the seal shop's equipment is shown and sold at.
     private int shopRank;
@@ -186,23 +186,16 @@ public partial class AscendantRealmsPlugin
             var left = DungeonContracts.UntilRotation;
             var weekLeft = DungeonContracts.UntilWeek;
             Text(new Rect(15, 41, width - 30, 22), $"New contracts in {(int)left.TotalHours}h {left.Minutes}m · New Grand Contract in {weekLeft.Days}d {weekLeft.Hours}h"
-                + $" · Heroic Tier {HeroicRewards.ActiveTier} · Contract Seals: {DungeonContracts.Seals}", detail, AtlasBoardSkin.Gold);
+                + $" · {TierLadder.TierName(DungeonContracts.ContractTier)} seals: {DungeonContracts.Seals}", detail, AtlasBoardSkin.Gold);
 
             if (GUI.Button(new Rect(15, 68, 130, 27), "Contracts", sealShop ? theme.Tab : theme.ActiveTab)) { sealShop = false; contractScroll = Vector2.zero; }
             if (GUI.Button(new Rect(151, 68, 130, 27), "Seal shop", sealShop ? theme.ActiveTab : theme.Tab)) { sealShop = true; contractScroll = Vector2.zero; }
 
-            var slots = DungeonContracts.RewardSlots;
-            contractSlot = Mathf.Clamp(contractSlot, 0, slots.Length - 1);
-            var slot = slots[contractSlot];
-            // The shop shows every slot and stat at once; only contracts need one picked.
+            // The shop shows every stat at once; only the Grand Contract's scroll needs one picked.
             if (!sealShop)
             {
-                Text(new Rect(300, 69, 100, 26), "Reward slot:", detail, AtlasBoardSkin.Light);
-                if (GUI.Button(new Rect(392, 69, 26, 26), "‹", theme.Tab)) contractSlot = (contractSlot + slots.Length - 1) % slots.Length;
-                Text(new Rect(422, 69, 92, 26), DungeonContracts.SlotName(slot), detail, AtlasBoardSkin.Gold);
-                if (GUI.Button(new Rect(514, 69, 26, 26), "›", theme.Tab)) contractSlot = (contractSlot + 1) % slots.Length;
                 int stats = FusionGameplay.StatScrollStats;
-                Text(new Rect(556, 69, 40, 26), "Stat:", detail, AtlasBoardSkin.Light);
+                Text(new Rect(424, 69, 170, 26), "Grand Contract scroll:", detail, AtlasBoardSkin.Light);
                 if (GUI.Button(new Rect(596, 69, 26, 26), "‹", theme.Tab)) contractStat = (contractStat + stats - 1) % stats;
                 Text(new Rect(626, 69, 96, 26), FusionGameplay.StatScrollStatName(contractStat), detail, AtlasBoardSkin.Gold);
                 if (GUI.Button(new Rect(722, 69, 26, 26), "›", theme.Tab)) contractStat = (contractStat + 1) % stats;
@@ -211,17 +204,18 @@ public partial class AscendantRealmsPlugin
             var view = new Rect(13, 104, width - 26, height - 150);
             viewHovered = view.Contains(Event.current.mousePosition);
             if (sealShop) DrawSealShop(view);
-            else DrawContracts(view, slot);
+            else DrawContracts(view);
             Text(new Rect(15, height - 42, width - 30, 36), contractMessage ?? (sealShop
-                ? "Contracts pay Contract Seals: 1 Easy, 2 Medium, 3 Veteran, 5 Elite, 10 Impossible, 12 Grand, and more on Heroic Tiers. Hover an icon for its details."
-                : "Pick the reward slot before accepting: each contract pays an item for that slot, better on harder contracts. Hover an icon for its details."),
+                ? $"This shop takes only {TierLadder.TierName(DungeonContracts.ContractTier)} seals, earned on that difficulty. Every Heroic Tier has its own."
+                    + (DungeonContracts.AllSeals() is string held && held.Length > 0 ? $" You have: {held}." : "")
+                : "Each contract pays the random piece of equipment shown, better on harder contracts and higher Heroic Tiers. Hover an icon for its details."),
                 detail, AtlasBoardSkin.Muted);
         }
         finally { GUI.EndGroup(); }
         if (repaint) ShowRewardTooltip(hoveredReward);
     }
 
-    private void DrawContracts(Rect view, Item.SlotType slot)
+    private void DrawContracts(Rect view)
     {
         var player = GameData.PlayerStats;
         var activeList = DungeonContracts.Active.OrderBy(contract => contract.Kind != DungeonContracts.Kind.Grand).ToArray();
@@ -242,7 +236,7 @@ public partial class AscendantRealmsPlugin
                 bool done = contract.Done;
                 string where = contract.Scene != null && contract.Scene != DungeonContracts.OfferScene ? $" · {DungeonContracts.ZoneName(contract.Scene)}" : "";
                 if (ContractRow(contract, ref y, inner, $" — {contract.State} · {DungeonContracts.SlotName(contract.Slot)}{where}",
-                    done ? "Claim" : "Abandon", true, done ? theme.Action : theme.Tab, player, slot))
+                    done ? "Claim" : "Abandon", true, done ? theme.Action : theme.Tab, player))
                 {
                     if (done) DungeonContracts.Claim(contract, contractStat, out contractMessage);
                     else { DungeonContracts.Abandon(contract); contractMessage = "Contract abandoned."; }
@@ -254,8 +248,8 @@ public partial class AscendantRealmsPlugin
                 Text(new Rect(3, y + 4, inner, 22), "This week", detail, AtlasBoardSkin.Light);
                 y += 30;
                 bool can = DungeonContracts.CanAccept(grand, out string reason);
-                if (ContractRow(grand, ref y, inner, can ? "" : " — " + reason, "Accept", can, theme.Action, player, slot))
-                    DungeonContracts.Accept(grand, slot, out contractMessage);
+                if (ContractRow(grand, ref y, inner, can ? "" : " — " + reason, "Accept", can, theme.Action, player))
+                    DungeonContracts.Accept(grand, out contractMessage);
             }
             Text(new Rect(3, y + 4, inner, 22), "Available here", detail, AtlasBoardSkin.Light);
             y += 30;
@@ -265,8 +259,8 @@ public partial class AscendantRealmsPlugin
             foreach (var offer in offers)
             {
                 bool can = DungeonContracts.CanAccept(offer, out string reason);
-                if (ContractRow(offer, ref y, inner, can ? "" : " — " + reason, "Accept", can, theme.Action, player, slot))
-                    DungeonContracts.Accept(offer, slot, out contractMessage);
+                if (ContractRow(offer, ref y, inner, can ? "" : " — " + reason, "Accept", can, theme.Action, player))
+                    DungeonContracts.Accept(offer, out contractMessage);
             }
         }
         finally { GUI.EndScrollView(); }
@@ -274,10 +268,10 @@ public partial class AscendantRealmsPlugin
 
     // One contract: grade and title, description, reward icons and its button. True when the button was pressed.
     private bool ContractRow(DungeonContracts.Contract contract, ref float y, float inner, string suffix, string button, bool enabled,
-        GUIStyle style, Stats player, Item.SlotType slot)
+        GUIStyle style, Stats player)
     {
         var grade = contract.Grade;
-        var reward = DungeonContracts.Preview(contract, slot, player);
+        var reward = DungeonContracts.Preview(contract, player);
         string tierTag = reward.Tier > 0 ? $" · Tier {reward.Tier}" : "";
         Text(new Rect(3, y, inner - 130, 22), $"[{DungeonContracts.GradeName(grade)}{tierTag}] {DungeonContracts.Title(contract)}{suffix}", detail,
             enabled ? GradeColor(grade) : AtlasBoardSkin.Muted);

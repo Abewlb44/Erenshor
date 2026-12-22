@@ -67,8 +67,7 @@ namespace AscendantRealms
         {
             // Older clearance chests could save a raw loot roll in place of the equipment quality.
             if (quality < 0 || quality > 99 || RankOf(quality) >= 0 || item == null || item.Stackable
-                || item.RequiredSlot == Item.SlotType.General || item.RequiredSlot == Item.SlotType.Aura
-                || item.RequiredSlot == Item.SlotType.Charm) return quality;
+                || item.RequiredSlot == Item.SlotType.General || item.RequiredSlot == Item.SlotType.Aura) return quality;
             return StandardQuality(0);
         }
 
@@ -89,16 +88,24 @@ namespace AscendantRealms
             return NextQuality(quality) >= 0 ? Math.Min(5, Math.Max(1, rank)) : 0;
         }
 
+        // The game keeps the charm slot apart from the other equipment.
+        private static HashSet<ItemIcon> Worn(Inventory inventory)
+        {
+            var worn = new HashSet<ItemIcon>(inventory.EquipmentSlots);
+            if (inventory.CharmSlot != null) worn.Add(inventory.CharmSlot);
+            return worn;
+        }
+
         internal static IEnumerable<ItemIcon> Candidates(Inventory inventory, bool includeEquipped = false)
         {
-            var slots = includeEquipped ? inventory.StoredSlots.Concat(inventory.EquipmentSlots) : inventory.StoredSlots.AsEnumerable();
+            var slots = includeEquipped ? inventory.StoredSlots.Concat(Worn(inventory)) : inventory.StoredSlots.AsEnumerable();
             return slots.Where(slot => slot != null && !slot.TrashSlot && slot != GameData.ItemOnCursor && slot.MyItem != null && slot.MyItem != inventory.Empty
                 && CanFuse(slot.MyItem) && NextQuality(slot.Quantity) >= 0);
         }
 
         internal static (ItemIcon Slot, int Count, int Required, int EquippedCopies, bool Worn)[] Options(Inventory inventory)
         {
-            var worn = new HashSet<ItemIcon>(inventory.EquipmentSlots);
+            var worn = Worn(inventory);
             return Candidates(inventory, includeEquipped: true).Distinct()
                 .GroupBy(slot => (EquipmentEnchantments.OriginalId(slot.MyItem), slot.Quantity)).SelectMany(group =>
                 {
@@ -123,7 +130,8 @@ namespace AscendantRealms
             return slot > 0 && slot != 16 && !item.Stackable && !item.NoTradeNoDestroy && !string.IsNullOrEmpty(item.Id)
                 && (item.WeaponDmg > 0 || item.AC > 0 || item.HP > 0 || item.Mana > 0 || item.Str > 0
                     || item.Agi > 0 || item.Dex > 0 || item.End > 0 || item.Wis > 0 || item.Int > 0 || item.Cha > 0
-                    || item.MR > 0 || item.PR > 0 || item.ER > 0 || item.VR > 0 || item.Res > 0);
+                    || item.MR > 0 || item.PR > 0 || item.ER > 0 || item.VR > 0 || item.Res > 0
+                    || CharmRanks.IsCharm(item) && CharmRanks.HasScaling(item));
         }
 
         internal static EquipmentFusion Review(Inventory inventory, ItemIcon target)
@@ -134,7 +142,7 @@ namespace AscendantRealms
                 .Where(slot => EquipmentEnchantments.OriginalId(slot.MyItem) == identity).Distinct().ToArray();
             int preferred = Array.IndexOf(matches, target);
             if (preferred < 0) return null;
-            var worn = new HashSet<ItemIcon>(inventory.EquipmentSlots);
+            var worn = Worn(inventory);
             var equipped = matches.Select(worn.Contains).ToArray();
             int[] result = PlanWithEnchants(matches.Select(slot => slot.Quantity).ToArray(), preferred, all: false, equipped,
                 matches.Select(slot => EquipmentEnchantments.IsEnchanted(slot.MyItem)).ToArray());
@@ -145,7 +153,7 @@ namespace AscendantRealms
         {
             if (inventory == null) return null;
             var slots = Candidates(inventory, includeEquipped: true).Distinct().ToArray();
-            var worn = new HashSet<ItemIcon>(inventory.EquipmentSlots);
+            var worn = Worn(inventory);
             var equipped = slots.Select(worn.Contains).ToArray();
             var result = PlanEquipment(slots.Select(slot => EquipmentEnchantments.OriginalId(slot.MyItem)).ToArray(),
                 slots.Select(slot => slot.Quantity).ToArray(), equipped,
@@ -211,7 +219,7 @@ namespace AscendantRealms
             if (!FusionTestSession.IsActive(GameData.PlayerStats) || (IncludesEquipped && GameData.InCombat) || inventory != currentInventory
                 || GameData.CurrentCharacterSlot != characterSlot) return false;
             var current = new HashSet<ItemIcon>(Candidates(inventory, includeEquipped: IncludesEquipped));
-            var worn = new HashSet<ItemIcon>(inventory.EquipmentSlots);
+            var worn = Worn(inventory);
             if (changes.Any(change => !current.Contains(change.Slot) || change.Slot.MyItem != change.Item
                 || (change.After == 0 && EquipmentEnchantments.IsEnchanted(change.Item))
                 || change.Slot.Quantity != change.Before || worn.Contains(change.Slot) != change.Equipped)) return false;

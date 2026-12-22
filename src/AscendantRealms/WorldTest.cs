@@ -180,6 +180,7 @@ namespace AscendantRealms
                 yield return new WaitForSecondsRealtime(3f);
                 results.Clear();
                 int seals = DungeonContracts.Seals;
+                log($"  {kind} to be ignored, {Vector3.Distance(ZoneEvents.State.Value.At, caster.transform.position):0} m away: " + string.Join(", ", foes.Select(foe => $"{foe.MyStats.MyName} after {(foe.MyNPC.CurrentAggroTarget == null ? "nobody" : foe.MyNPC.CurrentAggroTarget.name)}")));
                 ZoneEvents.Expire();
                 yield return new WaitForSecondsRealtime(.5f);
                 Check(results.Count == 1 && results[0].Outcome == ZoneEvents.Outcome.Lost && !results[0].Paid && DungeonContracts.Seals == seals, $"{kind}: ignored, it ends without a reward");
@@ -232,7 +233,7 @@ namespace AscendantRealms
                 bool shielded = target.Invulnerable;
                 target.Invulnerable = false;
                 long total = 0;
-                for (int i = 0; i < 400; i++)
+                for (int i = 0; i < 2000; i++)
                 {
                     target.MyStats.CurrentHP = target.MyStats.CurrentMaxHP;
                     target.MagicDamageMe(amount, target != caster, GameData.DamageType.Magic, from, 0f, amount);

@@ -98,8 +98,11 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      Champions.Tick();
      ZoneEvents.Tick();
      BossBook.Tick();
+     ZoneJournal.Tick();
+     SecretBosses.Tick();
      IconExport.Tick();
      DungeonContracts.Tick();
+     TierLadder.Tick();
      DungeonLoot.TickPreview();
      DungeonLoot.TickDropTest();
      WeaponGlow.Tick();

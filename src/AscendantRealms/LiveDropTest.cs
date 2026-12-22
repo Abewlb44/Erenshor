@@ -80,10 +80,39 @@ namespace AscendantRealms
                     $"{slot}: the Heroic reward is the dungeon's tiered piece");
             }
 
+            // On Heroic Tiers every grade pays a tiered piece in every zone, weapons included.
+            if (DungeonContracts.ContractTier > 0)
+            {
+                int now = DungeonContracts.ContractTier;
+                var plainOnes = new List<string>();
+                foreach (var area in TravelZones.All.Where(area => area.MinLevel > 0))
+                    foreach (DungeonContracts.Grade grade in Enum.GetValues(typeof(DungeonContracts.Grade)))
+                        foreach (var slot in new[] { Item.SlotType.Primary, Item.SlotType.Secondary, Item.SlotType.Head })
+                        {
+                            var paid = DungeonContracts.RewardOf(new DungeonContracts.Contract { Id = 77, Kind = DungeonContracts.Kind.Cull, Grade = grade, Scene = area.Scene, Needed = 1, Slot = slot }, player).Item;
+                            if (!DungeonLoot.IsDungeonGear(paid) || DungeonLoot.ItemTier(paid) != now || slot == Item.SlotType.Primary && paid.WeaponDmg <= 0) plainOnes.Add($"{area.Scene} {grade} {slot}: {paid?.ItemName}");
+                        }
+                check(plainOnes.Count == 0, $"every zone and grade pays tiered pieces, with weapons for the main hand ({plainOnes.Count} not: {string.Join("; ", plainOnes.Take(8))})");
+                yield return null;
+                var classes = GameData.ItemDB.ItemDB.Where(item => item?.Classes != null).SelectMany(item => item.Classes).Where(cls => cls != null).Distinct().ToArray();
+                var unarmed = new List<string>();
+                foreach (var cls in classes)
+                    foreach (var area in TravelZones.All.Where(area => DungeonLoot.HasTable(area.Scene)))
+                        foreach (int t in new[] { 1, 5, 10 })
+                            foreach (var kind in new[] { DungeonLoot.PieceKind.Trash, DungeonLoot.PieceKind.Boss })
+                                if (!(DungeonLoot.ContractPiece(area.Scene, Item.SlotType.Primary, t, cls, 5, kind) is Item weapon) || weapon.WeaponDmg <= 0) unarmed.Add($"{cls.name} {area.Scene} T{t} {kind}");
+                log($"  weapon rewards for {string.Join(", ", classes.Select(cls => cls.name))}");
+                check(unarmed.Count == 0, $"every class gets a tiered weapon from every dungeon at Tiers 1, 5 and 10 ({unarmed.Count} not: {string.Join("; ", unarmed.Take(8))})");
+            }
+
             var offers = DungeonContracts.Available.ToArray();
             log("Offers: " + string.Join("; ", offers.Select(offer => $"[{offer.Grade}] {DungeonContracts.Title(offer)}")));
             check(offers.Length >= 4, $"at least 4 offers ({offers.Length})");
             check(offers.All(offer => offer.Scene == scene), "every offer is for this area");
+            log("  offered pieces: " + string.Join("; ", offers.Select(offer => { var paid = DungeonContracts.Preview(offer, player); return $"[{offer.Grade}] {DungeonContracts.SlotName(offer.Slot)} {DungeonContracts.RankedName(paid.Item, paid.Quality)}"; })));
+            check(offers.Select(offer => offer.Slot).Distinct().Count() == offers.Length && offers.Any(offer => offer.Slot == Item.SlotType.Primary), "the offers pay for different slots, one of them a weapon");
+            check(DungeonContracts.ContractTier == 0 || offers.All(offer => DungeonLoot.IsDungeonGear(DungeonContracts.Preview(offer, player).Item)
+                && DungeonLoot.ItemTier(DungeonContracts.Preview(offer, player).Item) == DungeonContracts.ContractTier), "every offer shows a piece of this Heroic Tier");
             string lineup = string.Join(", ", offers.Select(offer => offer.Grade));
             check(lineup == string.Join(", ", DungeonContracts.OfferGrades), $"offers run Easy x3, Medium x2, Veteran, Elite, Impossible ({lineup})");
             foreach (var offer in offers) log($"  [{offer.Grade}] {DungeonContracts.Title(offer)}: {DungeonContracts.Describe(offer)}");
@@ -97,7 +126,7 @@ namespace AscendantRealms
                 var probe = offers.Last();
                 foreach (var leftover in DungeonContracts.Active.ToArray()) DungeonContracts.Abandon(leftover);
                 ((HashSet<long>)AccessTools.Field(typeof(DungeonContracts), "taken").GetValue(null)).Clear();
-                check(DungeonContracts.Accept(probe, Item.SlotType.Head, out string probeMessage), "accepted the Impossible offer: " + probeMessage);
+                check(DungeonContracts.Accept(probe, out string probeMessage), "accepted the Impossible offer: " + probeMessage);
                 var held = DungeonContracts.Active.Last();
                 held.Tier = 0; var tier0 = DungeonContracts.RewardOf(held, player);
                 held.Tier = 5; var tier5 = DungeonContracts.RewardOf(held, player);
@@ -166,7 +195,7 @@ namespace AscendantRealms
             ((HashSet<long>)AccessTools.Field(typeof(DungeonContracts), "taken").GetValue(null)).Clear();
 
             var offer1 = offers.OrderByDescending(offer => offer.Grade).First();
-            check(DungeonContracts.Accept(offer1, Item.SlotType.Head, out string message), "accepted " + message);
+            check(DungeonContracts.Accept(offer1, out string message), "accepted " + message);
             var contract = DungeonContracts.Active.Last();
             contract.Progress = contract.Needed;
             contract.BossKills = contract.Bosses;
@@ -180,11 +209,11 @@ namespace AscendantRealms
             check(DungeonContracts.Seals == sealsBefore + reward.Seals, $"seals +{reward.Seals}");
             check(EquipmentEnchantments.CountEssence(inventory) == essence + reward.Essence, $"essence +{reward.Essence}");
             check(Count(reward.Item) == items + 1, $"received {reward.Item?.ItemName}");
-            check(reward.Item?.RequiredSlot == Item.SlotType.Head, "the item is for the chosen slot");
+            check(reward.Item?.RequiredSlot == offer1.Slot, "the item is for the slot shown");
 
             var grand = DungeonContracts.GrandOffer;
             check(grand != null == player.Level >= 10, "a Grand Contract is offered from level 10");
-            if (grand != null && DungeonContracts.Accept(grand, Item.SlotType.Ring, out message))
+            if (grand != null && DungeonContracts.Accept(grand, out message))
             {
                 var held = DungeonContracts.Active.First(entry => entry.Kind == DungeonContracts.Kind.Grand);
                 foreach (var cleared in new[] { "Krakengard", "Glowmere", "Undercity", "Bonepits" }) held.Cleared.Add(cleared);
@@ -195,7 +224,7 @@ namespace AscendantRealms
                 check(DungeonContracts.Claim(held, 3, out message), "claimed the Grand Contract: " + message);
                 log("  " + message);
                 check(Count(scroll) == scrolls + 1, $"received the chosen {scroll?.ItemName}");
-                check(reward.Item?.RequiredSlot == Item.SlotType.Ring && DungeonLoot.IsDungeonGear(reward.Item), "Grand ring is a tiered piece");
+                check(reward.Item != null && DungeonLoot.SlotFits(reward.Item.RequiredSlot, held.Slot) && DungeonLoot.IsDungeonGear(reward.Item) == held.Tier >= 1, $"the Grand Contract pays its {held.Slot}, tiered on Heroic Tiers");
             }
 
             // Fused pieces, up to +10, each rank dearer than the last.
@@ -248,7 +277,7 @@ namespace AscendantRealms
             yield return new WaitForSecondsRealtime(1.5f);
             var plugin = UnityEngine.Object.FindObjectOfType<AscendantRealmsPlugin>();
             var type = typeof(AscendantRealmsPlugin);
-            foreach (var offer in DungeonContracts.Available.Take(2)) DungeonContracts.Accept(offer, Item.SlotType.Chest, out _);
+            foreach (var offer in DungeonContracts.Available.Take(2)) DungeonContracts.Accept(offer, out _);
             AccessTools.Field(type, "contractsOpen").SetValue(plugin, true);
             yield return new WaitForSecondsRealtime(1.5f);
             ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-contracts-{wantedClass}.png"));
@@ -272,7 +301,7 @@ namespace AscendantRealms
             // The game's item window where hovering a reward opens it: right of the board.
             AccessTools.Field(type, "sealShop").SetValue(plugin, false);
             var board = (Rect)AccessTools.Field(type, "contractWindow").GetValue(plugin);
-            var sample = DungeonContracts.Preview(DungeonContracts.Available.First(), Item.SlotType.Chest, player).Item;
+            var sample = DungeonContracts.Preview(DungeonContracts.Available.First(), player).Item;
             // Hovering a reward: the game's item window beside the board.
             AccessTools.Method(type, "DisplayRewardWindow").Invoke(plugin, new object[] { sample, new Vector2(board.xMax + 8, Screen.height - (board.y + 160)) });
             yield return new WaitForSecondsRealtime(1.5f);
@@ -1239,6 +1268,7 @@ namespace AscendantRealms
             }
 
             // Heroic Tier.
+            TierLadder.TestOpen = true;
             var progression = HeroicProgression.Connect(out string status);
             if (progression == null || !progression.EnsureProfile(player)) throw new InvalidOperationException("Heroic progression unavailable: " + status);
             if (progression.Difficulty != tier && !progression.ChangeTier(player, tier) || HeroicRewards.ActiveTier != tier)
@@ -1259,6 +1289,21 @@ namespace AscendantRealms
             if (settings.TryGetValue("levelling", out var levellingSetting) && levellingSetting == "1")
             {
                 foreach (var step in LevellingTest.Steps(scene, tier, player, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            // journal=1: the zone journal, this zone's secret boss and every relic, then stop.
+            if (settings.TryGetValue("ladder", out var ladderSetting) && ladderSetting == "1")
+            {
+                foreach (var step in TierLadderTest.Steps(tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            if (settings.TryGetValue("journal", out var journalSetting) && journalSetting == "1")
+            {
+                foreach (var step in JournalTest.Steps(scene, tier, player, home, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

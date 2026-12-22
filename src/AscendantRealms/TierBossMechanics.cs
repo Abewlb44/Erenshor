@@ -268,7 +268,7 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             var scene = SceneManager.GetActiveScene();
-            if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name))
+            if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name) && !Champions.SecretHere)
             {
                 if (Fights.Count > 0 || Telegraphs.Count > 0 || Pools.Count > 0 || channel != null) Reset();
                 return;
@@ -290,7 +290,8 @@ namespace AscendantRealms
             {
                 scanAt = Time.unscaledTime + 2f;
                 bosses = UnityEngine.Object.FindObjectsOfType<NPC>()
-                    .Where(npc => npc != null && npc.gameObject.scene == scene && DungeonClear.Combatant(npc) && DungeonClear.Boss(npc, scene.name))
+                    .Where(npc => npc != null && npc.gameObject.scene == scene && DungeonClear.Combatant(npc)
+                        && (DungeonClear.Boss(npc, scene.name) || Champions.IsSecret(npc.GetComponent<Character>())))
                     .Select(npc => npc.GetComponent<Character>()).Where(character => character != null).ToList();
             }
             foreach (var boss in bosses)
@@ -307,11 +308,15 @@ namespace AscendantRealms
             UpdateChannel(player);
         }
 
+        // A secret boss fights under its own name.
+        private static string NameOf(NPC npc) => Champions.IsSecret(npc.GetComponent<Character>()) && SecretBosses.In(npc.gameObject.scene.name) is SecretBosses.Secret secret
+            ? secret.Name : DungeonClear.BossName(npc);
+
         private static void RunFight(Character boss, Fight fight, int tier)
         {
             var stats = boss.MyStats;
             if (stats == null) return;
-            string name = DungeonClear.BossName(boss.MyNPC);
+            string name = NameOf(boss.MyNPC);
             var kit = KitOf(name);
             if (tier >= FinalTier && !fight.LastStand && stats.CurrentHP <= stats.CurrentMaxHP * .4f)
             {
@@ -412,7 +417,7 @@ namespace AscendantRealms
         }
 
         private static Character FindBoss(string name) => UnityEngine.Object.FindObjectsOfType<NPC>()
-            .Where(npc => npc != null && npc.gameObject.scene.name == zone && DungeonClear.BossName(npc) == name)
+            .Where(npc => npc != null && npc.gameObject.scene.name == zone && NameOf(npc) == name)
             .Select(npc => npc.GetComponent<Character>()).FirstOrDefault(character => character != null && character.Alive);
 
         private static void Hazard(Shape shape, string boss, string name, Vector3 center, float radius, float inner, float delay,
@@ -700,7 +705,7 @@ namespace AscendantRealms
             ShowBanner($"{boss} begins {name} — {how} to break it!", seconds, Arcane);
         }
 
-        private static void Announce(string message, Color color)
+        internal static void Announce(string message, Color color)
         {
             ShowBanner(message, 3f, color);
             Send("SAY", message);

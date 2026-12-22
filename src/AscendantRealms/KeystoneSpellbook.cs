@@ -580,6 +580,8 @@ namespace AscendantRealms
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Dungeon clear reward: " + exception); }
             try { ZoneEvents.ObserveKill(defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Zone event progress: " + exception); }
+            try { SecretBosses.ObserveKill(defeated); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Secret boss progress: " + exception); }
             try { DungeonContracts.ObserveKill(defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Contract progress: " + exception); }
             return loot;

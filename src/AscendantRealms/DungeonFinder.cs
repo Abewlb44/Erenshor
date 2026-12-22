@@ -120,9 +120,9 @@ namespace AscendantRealms
 
 public partial class AscendantRealmsPlugin
 {
-    private static readonly string[] FinderTabs = { "Dungeons", "Raids" };
+    private static readonly string[] FinderTabs = { "Dungeons", "Raids", "Zone journal" };
     private readonly DungeonFinder dungeonFinder = new DungeonFinder();
-    private bool showDungeonFinder, finderRaids;
+    private bool showDungeonFinder, finderRaids, finderZones;
     private string finderSearch = "", finderMessage;
     private Vector2 finderScroll;
     private TravelZones.Area finderSelected;
@@ -136,8 +136,15 @@ public partial class AscendantRealmsPlugin
     internal void ShowFinderForTest(TravelZones.Area area)
     {
         open = showDungeonFinder = area != null;
-        finderRaids = finderJournal = false;
+        finderRaids = finderJournal = finderZones = false;
         finderSelected = area;
+    }
+
+    internal void ShowZoneJournalForTest(TravelZones.Area area)
+    {
+        ShowFinderForTest(area);
+        finderZones = true;
+        zoneSelected = area;
     }
 
     private void DrawDungeonFinder()
@@ -152,9 +159,11 @@ public partial class AscendantRealmsPlugin
         Text(new Rect(862, 75, 292, 32), difficulty == 0 ? "Normal difficulty" : $"Heroic Tier {difficulty}",
             detail, AtlasBoardSkin.Gold);
 
-        bool raids = theme.Tabs(new Rect(41, 126, 238, 30), finderRaids ? 1 : 0, FinderTabs) == 1;
-        string query = GUI.TextField(new Rect(394, 127, 307, 27), finderSearch, 72);
-        Text(new Rect(296, 126, 98, 30), "Find an area", detail, AtlasBoardSkin.Muted);
+        int tab = theme.Tabs(new Rect(41, 126, 330, 30), finderZones ? 2 : finderRaids ? 1 : 0, FinderTabs);
+        bool raids = tab == 1;
+        finderZones = tab == 2;
+        string query = GUI.TextField(new Rect(484, 127, 217, 27), finderSearch, 72);
+        Text(new Rect(386, 126, 98, 30), "Find an area", detail, AtlasBoardSkin.Muted);
         if (finderRaids != raids || query != finderSearch)
         {
             finderRaids = raids;
@@ -163,6 +172,11 @@ public partial class AscendantRealmsPlugin
             finderMessage = null;
         }
 
+        if (finderZones)
+        {
+            DrawZoneJournal(finderSearch);
+            return;
+        }
         var areas = DungeonFinder.Find(finderRaids, finderSearch);
         if (!areas.Contains(finderSelected)) finderSelected = areas.FirstOrDefault();
         bool journal = finderJournal && finderSelected != null && !finderRaids && TierBossMechanics.Tiered(finderSelected.Scene);

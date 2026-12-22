@@ -64,7 +64,7 @@ public partial class AscendantRealmsPlugin
         bool ready = heroic.ProfileReady(player);
         string xp = ready ? $"{heroic.Points:N0} AA points · {heroic.Experience:N0}/{HeroicProgression.ExperiencePerPoint:N0} Heroic XP" : "";
         Text(new Rect(22, 80, 650, 28), xp, detail, AtlasBoardSkin.Light);
-        Text(new Rect(22, 112, 700, 27), $"Choose Normal through Tier {heroic.MaximumDifficulty} in any area or dungeon.", detail, AtlasBoardSkin.Muted);
+        Text(new Rect(22, 112, 725, 27), TierLadder.Summary(), detail, AtlasBoardSkin.Gold);
         if (ready && !FusionGameplay.HasReachedSpellResetLevel(player))
             Text(new Rect(22, 137, 730, 25), "Reach character level 35 once to unlock Heroic XP.", detail, AtlasBoardSkin.Muted);
         else if (ready)
@@ -73,11 +73,13 @@ public partial class AscendantRealmsPlugin
         int requested = tier;
         if (HeroicButton(new Rect(753, 52, 175, 29), "Lower difficulty", heroic.CanChangeTier(player, tier - 1)))
             requested--;
-        if (HeroicButton(new Rect(943, 52, 190, 29), "Raise difficulty", heroic.CanChangeTier(player, tier + 1)))
+        if (HeroicButton(new Rect(943, 52, 190, 29), "Raise difficulty", heroic.CanChangeTier(player, tier + 1) && TierLadder.Allowed(tier + 1)))
             requested++;
         if (requested != tier) heroicDifficultyFeedback = heroic.ChangeTier(player, requested)
             ? $"Difficulty set to {(requested == 0 ? "Normal" : $"Tier {requested}")}." : "Difficulty could not be changed.";
-        string feedback = heroic.InTrial ? "This trial uses its own difficulty." : heroicDifficultyFeedback;
+        string feedback = heroic.InTrial ? "This trial uses its own difficulty."
+            : heroicDifficultyFeedback.Length == 0 && tier < heroic.MaximumDifficulty && !TierLadder.Allowed(tier + 1)
+                ? $"Tier {tier + 1} is locked. Finish the goals on Tier {tier} to open it." : heroicDifficultyFeedback;
         Text(new Rect(753, 94, 380, 46), feedback, detail, AtlasBoardSkin.Muted);
         AtlasBoardSkin.Rule(22, 171, 1111);
     }
@@ -129,7 +131,7 @@ public partial class AscendantRealmsPlugin
     private void DrawAtlasTrial(Stats player)
     {
         Text(new Rect(22, 239, 860, 35), "Heroic trial", heading, AtlasBoardSkin.Gold);
-        Text(new Rect(22, 287, 750, 65), "Trials advance AA tier requirements. Area and dungeon difficulty can be set independently.",
+        Text(new Rect(22, 287, 750, 65), "Trials advance AA tier requirements. Area and dungeon difficulty opens tier by tier through the goals above.",
             detail, AtlasBoardSkin.Light);
         bool ready = heroic.CanPrepareTrial(player, out string message);
         if (HeroicButton(new Rect(22, 352, 185, 32), "Prepare next trial", ready))

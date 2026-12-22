@@ -153,6 +153,7 @@ namespace AscendantRealms
         {
             if (AffixCache.TryGetValue(id, out var cached)) return cached;
             if (IsLevelId(id)) return AffixCache[id] = LevelAffixes(id);
+            if (IsSecretId(id)) return AffixCache[id] = SecretAffixes(id);
             if (!Decode(id, out var table, out int family, out int tier, out int entry, out _))
                 return AffixCache[id] = Array.Empty<(Affix, int)>();
             var parts = id.Substring(table.Prefix.Length).Split('_');

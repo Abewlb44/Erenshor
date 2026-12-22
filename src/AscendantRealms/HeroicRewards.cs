@@ -237,6 +237,7 @@ namespace AscendantRealms
             if (roll.Credited) return;
             roll.Credited = true;
             Champions.EnrichGold(defeated, loot);
+            DungeonTwists.EnrichGold(defeated, loot);
             RankEquipmentDrops(loot, ActiveTier, () => UnityEngine.Random.value);
             FusionGameplay.DropSkillRebirthScroll(defeated, loot, UnityEngine.Random.value);
             if (roll.BaseGold <= 0) return;

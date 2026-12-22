@@ -578,6 +578,8 @@ namespace AscendantRealms
             }
             try { DungeonClear.ObserveKill(loot, defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Dungeon clear reward: " + exception); }
+            try { ZoneEvents.ObserveKill(defeated); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Zone event progress: " + exception); }
             try { DungeonContracts.ObserveKill(defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Contract progress: " + exception); }
             return loot;

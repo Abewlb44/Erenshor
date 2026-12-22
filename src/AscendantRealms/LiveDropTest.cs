@@ -1238,6 +1238,14 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // world=1: zone events outdoors, the day's twists in a dungeon, then stop.
+            if (settings.TryGetValue("world", out var worldSetting) && worldSetting == "1")
+            {
+                foreach (var step in WorldTest.Steps(scene, tier, player, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             // Watch every death roll after the mod has prepared it.
             harmony.Patch(AccessTools.DeclaredMethod(typeof(FusionGameplay), "PrepareKeystoneDrop"),
                 postfix: new HarmonyMethod(typeof(LiveDropTest), nameof(AfterDrop)));

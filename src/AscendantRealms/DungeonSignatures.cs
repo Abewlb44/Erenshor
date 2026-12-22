@@ -168,7 +168,7 @@ namespace AscendantRealms
         // The signature piece this boss kill drops, if any: usually for the player's own class.
         private static Item RollSignature(DungeonTable table, int tier, Stats player)
         {
-            if (UnityEngine.Random.value >= SignatureDropChance) return null;
+            if (UnityEngine.Random.value >= DungeonTwists.SignatureChance(SignatureDropChance)) return null;
             int own = Array.IndexOf(SignatureClasses, player?.CharacterClass?.DisplayName);
             int classIndex = own >= 0 && UnityEngine.Random.value < OwnClassSignatureShare ? own
                 : UnityEngine.Random.Range(0, SignatureClasses.Length);

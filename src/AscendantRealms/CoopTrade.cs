@@ -144,6 +144,8 @@ namespace AscendantRealms
                     TierBossMechanics.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("CHAMP|", StringComparison.Ordinal))
                     Champions.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
+                else if (zone && text.Substring(ZoneMarker.Length).StartsWith("EVENT|", StringComparison.Ordinal))
+                    ZoneEvents.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("CONTRACT|", StringComparison.Ordinal))
                     DungeonContracts.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone) DungeonClear.ReceiveShared(from, text.Substring(ZoneMarker.Length).Split('|'));

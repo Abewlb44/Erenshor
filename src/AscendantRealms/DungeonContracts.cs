@@ -465,6 +465,13 @@ namespace AscendantRealms
             return true;
         }
 
+        internal static void AddSeals(int amount)
+        {
+            if (amount <= 0) return;
+            Seals += amount;
+            Save();
+        }
+
         // Count is the stack for stackable items and the quality for equipment, as in the game's own inventory.
         private static string Label((Item Item, int Count) entry) => !entry.Item.Stackable ? RankedName(entry.Item, entry.Count)
             : entry.Count > 1 ? $"{entry.Count} {entry.Item.ItemName}" : entry.Item.ItemName;
@@ -663,7 +670,7 @@ namespace AscendantRealms
             }
             return result.OrderBy(contract => contract.Grade).ToList();
         }
-        private static int StableHash(string text)
+        internal static int StableHash(string text)
         {
             unchecked
             {

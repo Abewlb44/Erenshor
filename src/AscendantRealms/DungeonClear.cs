@@ -124,6 +124,8 @@ namespace AscendantRealms
         private static bool zoneTransition;
         private static bool outdoor;
         private static bool confirmReset;
+        // The extra chest piece of the day's twist was already placed for this run.
+        private static bool twistPaid;
         private static Vector2 lootScroll;
         private static readonly List<(Item Item, int Quality)> Rewards = new List<(Item, int)>();
         internal static bool Rerolling { get; private set; }
@@ -438,6 +440,11 @@ namespace AscendantRealms
             var root = new GameObject(title);
             var player = GameData.PlayerStats.Myself.transform;
             root.transform.position = ChestPosition(position, player.position);
+            if (!twistPaid && DungeonTwists.ChestPiece(SceneManager.GetActiveScene().name, tier) is Item extra)
+            {
+                twistPaid = true;
+                Rewards.Add((extra, 1));
+            }
             Vector3 towardPlayer = Vector3.ProjectOnPlane(player.position - root.transform.position, Vector3.up);
             if (towardPlayer.sqrMagnitude > .01f) root.transform.rotation = Quaternion.LookRotation(towardPlayer);
             ClearanceCoffer.Attach(root, root.scene.name);
@@ -460,6 +467,9 @@ namespace AscendantRealms
                 return new Rect((Screen.width - width) / 2f, 54, width, height);
             }
         }
+
+        // Where the zone event panel starts.
+        internal static float PanelBottom => Visible ? Panel.yMax : 48f;
 
         internal static bool Covers(Vector2 mouse) => Visible
             && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
@@ -497,7 +507,7 @@ namespace AscendantRealms
             chest = null;
             Rewards.Clear();
             lootScroll = Vector2.zero;
-            open = revealed = exhausted = confirmReset = false;
+            open = revealed = exhausted = confirmReset = twistPaid = false;
             tier = HeroicRewards.ActiveTier;
             run = fresh;
             resetRosterAt = Time.unscaledTime + .5f;
@@ -533,6 +543,12 @@ namespace AscendantRealms
                 AtlasBoardSkin.Rule(0, 25, width);
                 string objective = outdoor && ShownBosses == 0 ? "Defeat enemies in this zone" : $"Bosses {ShownBossKills}/{ShownBosses}";
                 GUI.Label(new Rect(0, 28, width, 18), objective, theme.Column);
+                if (DungeonTwists.Active != DungeonTwists.Twist.None)
+                {
+                    var twist = new GUIContent("Twist: " + DungeonTwists.Active);
+                    float twistWidth = theme.Column.CalcSize(twist).x + 4f;
+                    GUI.Label(new Rect(width - twistWidth, 28, twistWidth, 18), twist, theme.Column);
+                }
                 AtlasBoardSkin.Fill(new Rect(0, 49, width, 7), AtlasBoardSkin.Bronze);
                 AtlasBoardSkin.Fill(new Rect(1, 50, width - 2, 5), AtlasBoardSkin.Ink);
                 if (ShownPercent > 0)
@@ -673,7 +689,7 @@ namespace AscendantRealms
                 CoopTrade.SendZone(name, "STATE", scene.name, tier, run.Percent, run.BossKills, run.Bosses, run.Complete ? 1 : 0, resetSerial,
                     spot.HasValue ? spot.Value.x.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "",
                     spot.HasValue ? spot.Value.y.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "",
-                    spot.HasValue ? spot.Value.z.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "");
+                    spot.HasValue ? spot.Value.z.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "", DungeonTwists.Day);
         }
 
         private static void BroadcastReset(string scene, bool raid)
@@ -704,6 +720,7 @@ namespace AscendantRealms
                 return;
             }
             if (parts[0] != "STATE" || parts.Length < 8) return;
+            if (!outdoor) DungeonTwists.Follow(scene.name, Number(parts, 11));
             int hostSerial = Number(parts, 7);
             bool sameHost = followedHost == from;
             if (sameHost && followedSerial != -1 && hostSerial != followedSerial) ApplyHostReset(scene, false);
@@ -736,7 +753,7 @@ namespace AscendantRealms
             chest = null;
             Rewards.Clear();
             lootScroll = Vector2.zero;
-            open = revealed = exhausted = confirmReset = false;
+            open = revealed = exhausted = confirmReset = twistPaid = false;
             run = BuildRoster(scene) ?? run;
             resetRosterAt = Time.unscaledTime + .5f;
             if (shared != null) { shared.Percent = shared.BossKills = 0; shared.Complete = false; shared.Chest = null; }
@@ -768,7 +785,7 @@ namespace AscendantRealms
             owner = null;
             sceneHandle = 0;
             resetRosterAt = 0f;
-            open = revealed = exhausted = zoneTransition = outdoor = confirmReset = false;
+            open = revealed = exhausted = zoneTransition = outdoor = confirmReset = twistPaid = false;
             Rewards.Clear();
             run = null;
         }

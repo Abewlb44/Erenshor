@@ -132,6 +132,14 @@ public partial class AscendantRealmsPlugin
     private Vector2 journalScroll;
     private readonly System.Collections.Generic.Dictionary<string, string> journalLoot = new System.Collections.Generic.Dictionary<string, string>();
 
+    // The live test opens the finder on an area, or closes it.
+    internal void ShowFinderForTest(TravelZones.Area area)
+    {
+        open = showDungeonFinder = area != null;
+        finderRaids = finderJournal = false;
+        finderSelected = area;
+    }
+
     private void DrawDungeonFinder()
     {
         var player = GameData.PlayerStats;
@@ -192,6 +200,12 @@ public partial class AscendantRealmsPlugin
             Text(new Rect(741, 245, 396, 26), finderRaids ? "Raid entrance" : "Dungeon entrance", detail, AtlasBoardSkin.Muted);
             Text(new Rect(741, 282, 388, 78), finderRaids ? "You can enter alone. Raid encounters keep their raid difficulty."
                 : "You can enter alone or with your current party.", detail, AtlasBoardSkin.Light);
+            var twist = finderRaids ? DungeonTwists.Twist.None : DungeonTwists.For(finderSelected.Scene, DungeonTwists.Today);
+            if (twist != DungeonTwists.Twist.None)
+            {
+                journalText ??= new GUIStyle(detail) { wordWrap = true, alignment = TextAnchor.UpperLeft };
+                Text(new Rect(741, 536, 392, 70), $"Today's twist: {twist}. {DungeonTwists.Describe(twist)}", journalText, AtlasBoardSkin.Gold);
+            }
             string blocked = dungeonFinder.EntryBlock(player, finderSelected);
             bool gui = GUI.enabled;
             GUI.enabled = gui && blocked == null;
@@ -211,7 +225,8 @@ public partial class AscendantRealmsPlugin
                 journalScroll = Vector2.zero;
             }
             GUI.enabled = gui;
-            if (!hasJournal) Text(new Rect(741, 534, 392, 40), "No boss journal for this area yet.", detail, AtlasBoardSkin.Muted);
+            if (!hasJournal && twist == DungeonTwists.Twist.None)
+                Text(new Rect(741, 534, 392, 40), "No boss journal for this area yet.", detail, AtlasBoardSkin.Muted);
         }
         string returnName = dungeonFinder.ReturnName(player);
         if (returnName != null)

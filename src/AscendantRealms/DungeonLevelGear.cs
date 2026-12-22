@@ -225,6 +225,17 @@ namespace AscendantRealms
         internal static Item LevelTemplateOf(Item item) => DecodeLevel(item?.Id, out _, out _, out string id)
             ? currentDatabase.ItemDB.FirstOrDefault(entry => entry != null && entry.Id == id) : null;
 
+        // One of the dungeon's ordinary pieces, usually something the player's class can use.
+        internal static Item RandomLevelPiece(string scene, Stats player)
+        {
+            var table = Array.Find(Tables, candidate => candidate.Scene == scene);
+            if (table == null) return null;
+            var pieces = Enumerable.Range(0, LevelTitles.Length).Select(piece => LevelPiece(table, piece)).Where(item => item != null).ToArray();
+            var usable = pieces.Where(item => item.Classes == null || item.Classes.Count == 0 || item.Classes.Contains(player?.CharacterClass)).ToArray();
+            if (usable.Length > 0 && UnityEngine.Random.value < OwnClassSignatureShare) pieces = usable;
+            return pieces.Length > 0 ? pieces[UnityEngine.Random.Range(0, pieces.Length)] : null;
+        }
+
         // Normal mode: a boss, a champion and now and then an ordinary enemy add one of the dungeon's pieces to their usual loot.
         private static void AddLevelGear(LootTable loot, DungeonTable table, bool boss)
         {
@@ -237,15 +248,8 @@ namespace AscendantRealms
                 loot.ActualDropsQual.Add(1);
             }
             float chance = boss ? LevelBossChance : Champions.IsChampion(loot) ? LevelChampionChance : LevelTrashChance;
-            if (UnityEngine.Random.value < chance)
-            {
-                var pieces = Enumerable.Range(0, LevelTitles.Length).Select(piece => LevelPiece(table, piece)).Where(item => item != null).ToArray();
-                // Usually something the player's class can use.
-                var usable = pieces.Where(item => item.Classes == null || item.Classes.Count == 0 || item.Classes.Contains(player?.CharacterClass)).ToArray();
-                if (usable.Length > 0 && UnityEngine.Random.value < OwnClassSignatureShare) pieces = usable;
-                if (pieces.Length > 0) Add(pieces[UnityEngine.Random.Range(0, pieces.Length)]);
-            }
-            if (boss && UnityEngine.Random.value < LevelSignatureChance)
+            if (UnityEngine.Random.value < DungeonTwists.GearChance(chance)) Add(RandomLevelPiece(table.Scene, player));
+            if (boss && UnityEngine.Random.value < DungeonTwists.SignatureChance(LevelSignatureChance))
             {
                 int own = Array.IndexOf(SignatureClasses, player?.CharacterClass?.DisplayName);
                 Add(LevelPiece(table, LevelSignatures + (own >= 0 && UnityEngine.Random.value < OwnClassSignatureShare ? own

@@ -458,7 +458,7 @@ namespace AscendantRealms
             {
                 int keptSlot = -1;
                 if (candidates.Count > 0 && !loot.ActualDrops.Any(IsDungeonGear)
-                    && UnityEngine.Random.value < Champions.DropChance(loot, TrashTieredChance(tier)))
+                    && UnityEngine.Random.value < DungeonTwists.GearChance(Champions.DropChance(loot, TrashTieredChance(tier))))
                 {
                     var (slot, entry) = candidates[UnityEngine.Random.Range(0, candidates.Count)];
                     Replace(slot, entry, UnityEngine.Random.value < PreviousTrashTableChance);
@@ -466,7 +466,7 @@ namespace AscendantRealms
                 }
                 // Trash that rolled no vanilla gear this kill (most never do, or only from rare pools) has its own, smaller chance.
                 else if (candidates.Count == 0 && !loot.ActualDrops.Any(IsDungeonGear)
-                    && UnityEngine.Random.value < Champions.DropChance(loot, GearlessTrashChance(tier)))
+                    && UnityEngine.Random.value < DungeonTwists.GearChance(Champions.DropChance(loot, GearlessTrashChance(tier))))
                 {
                     // Tier 1 has no earlier designs, and its tier-0 fallback needs a vanilla item to copy.
                     var piece = Drop(table, family, tier, UnityEngine.Random.Range(0, GearlessTrashKinds),

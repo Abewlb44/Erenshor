@@ -69,7 +69,7 @@ namespace AscendantRealms
             float physicalBonus = physical ? WorldrootGameplay.PhysicalDamagePercent(player) : 0f;
             float baseDamage = PaladinRolePower(art) * (physical ? 1.08f : 1f) * Mathf.Clamp(player.Level, 1, 35) / 35f;
             baseDamage += flat;
-            return Mathf.Max(1, Mathf.RoundToInt(RankedDamage(baseDamage, rank) * share * (1f + general / 100f)
+            return Mathf.Max(1, Mathf.RoundToInt(RankedDamage(baseDamage, rank) * PaladinPace(art) * share * (1f + general / 100f)
                 * (1f + specific / 100f) * (1f + physicalBonus / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
         }
 

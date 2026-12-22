@@ -35,7 +35,7 @@ namespace AscendantRealms
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, PaladinSpell(art), periodic: false);
             float level = Mathf.Clamp(player.Level, 1, 35) / 35f;
             float half = .5f * (PaladinRolePower(art) * level + MasteryBonus(MasteryPower(PaladinKey(art)), healing: false, periodic: false));
-            float common = share * (1f + general / 100f) * (1f + specific / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f);
+            float common = share * PaladinPace(art) * (1f + general / 100f) * (1f + specific / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f);
             float physical = RankedDamage(half * 1.08f + HybridScalingShare * PhysicalSpellFlat(player, false), rank)
                 * common * (1f + WorldrootGameplay.PhysicalDamagePercent(player) / 100f);
             float holy = RankedDamage(half + HybridScalingShare * PaladinIntelligenceDamage(player, GameData.DamageType.Magic), rank) * common;

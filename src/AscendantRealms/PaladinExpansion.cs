@@ -100,7 +100,7 @@ namespace AscendantRealms
             float baseDamage = budget * (physical ? 1.08f : 1f) * Mathf.Clamp(player.Level, 1, 35) / 35f + flat;
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, spell, periodic);
             float physicalMultiplier = physical ? 1f + WorldrootGameplay.PhysicalDamagePercent(player) / 100f : 1f;
-            return Mathf.Max(1, Mathf.RoundToInt(RankedDamage(baseDamage, rank) * share * physicalMultiplier
+            return Mathf.Max(1, Mathf.RoundToInt(RankedDamage(baseDamage, rank) * PaladinPace(art) * share * physicalMultiplier
                 * (1f + general / 100f) * (1f + specific / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
         }
 

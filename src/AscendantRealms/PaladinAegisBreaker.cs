@@ -24,7 +24,7 @@ namespace AscendantRealms
             float budget = PaladinRolePower(art) * level;
             float mastery = MasteryBonus(MasteryPower(PaladinKey(art)), healing: false, periodic: false);
             float common = (1f + general / 100f) * (1f + specific / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f)
-                * (1f + bonusPercent / 100f);
+                * (1f + bonusPercent / 100f) * PaladinPace(art);
             float shield = 2f * PaladinShieldArmor() + .6f * player.GetCurrentEnd();
             float smash = RankedDamage(budget * AegisSmashShare * 1.08f + .6f * mastery + shield + PhysicalSpellFlat(player, false), rank)
                 * common * (1f + WorldrootGameplay.PhysicalDamagePercent(player) / 100f);

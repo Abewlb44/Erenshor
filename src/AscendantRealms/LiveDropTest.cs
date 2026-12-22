@@ -344,7 +344,8 @@ namespace AscendantRealms
             float until = Time.realtimeSinceStartup + 5f;
             while (foe.Alive && Time.realtimeSinceStartup < until) { Pin(foe, 0f, false); Pin(second, 1.5f, false); yield return null; }
             for (int frame = 0; frame < 4; frame++) { Pin(second, 1.5f, false); yield return null; }
-            Check(!foe.Alive && Lost(second) > 0 && rots.Contains(second), $"A rotting enemy's death spreads the rot (dead {!foe.Alive}, next lost {Lost(second)})");
+            // The spread's first tick can be fully resisted by vanilla's poison roll, so the rot moving is what counts.
+            Check(!foe.Alive && rots.Contains(second), $"A rotting enemy's death spreads the rot (dead {!foe.Alive}, rot moved {rots.Contains(second)}, next lost {Lost(second)})");
             foe = foes.Skip(2).FirstOrDefault(Combatant) ?? second;
             if (foe == second) second = foes.Skip(3).FirstOrDefault(Combatant) ?? second;
 
@@ -663,6 +664,27 @@ namespace AscendantRealms
                 log("Reaver looks: " + (missing.Count == 0 ? "all 40 complete" : string.Join("; ", missing)));
                 Check(missing.Count == 0, "Every Reaver art has its own complete vanilla look and sound");
             }
+            // Vanilla physical skills gain Strength and weapon damage on their hit.
+            {
+                var kick = GameData.SkillDatabase.SkillDatabase.FirstOrDefault(skill => skill != null && skill.SkillName == "Kick");
+                var skillTarget = new[] { foe, second }.FirstOrDefault(c => c != null && c.Alive);
+                var user = caster.GetComponent<UseSkill>();
+                if (kick != null && skillTarget != null && user != null)
+                {
+                    skillTarget.MyStats.CurrentHP = skillTarget.MyStats.CurrentMaxHP;
+                    FusionGameplay.LastSkillStrengthBonus = 0;
+                    float expected = FusionGameplay.SkillStrengthBonus(player, kick);
+                    int before = skillTarget.MyStats.CurrentHP;
+                    AccessTools.Method(typeof(UseSkill), "DoSkillNoChecks").Invoke(user, new object[] { kick, skillTarget });
+                    log($"Kick (power {kick.SkillPower}, weapon-scaled {kick.ScaleOffWeapon}, percent {kick.PercentDmg}): Strength/weapon bonus {FusionGameplay.LastSkillStrengthBonus} of {expected:0}, target lost {before - skillTarget.MyStats.CurrentHP} HP; STR {player.GetCurrentStr()}");
+                    Check(expected > 0f && FusionGameplay.LastSkillStrengthBonus == Mathf.RoundToInt(expected), "Kick adds Strength and weapon damage to its hit");
+                }
+                else Check(false, $"Kick test setup (skill {kick != null}, target {skillTarget != null}, user {user != null})");
+                foreach (var skill in GameData.SkillDatabase.SkillDatabase.Where(skill => skill != null && skill.DmgType == GameData.DamageType.Physical
+                    && (skill.SkillPower > 0 || skill.PercentDmg != 0f || skill.ScaleOffWeapon)))
+                    log($"SKILL {skill.SkillName}: power {skill.SkillPower} percent {skill.PercentDmg} weapon {skill.ScaleOffWeapon} area {skill.AESkill} → +{FusionGameplay.SkillStrengthBonus(player, skill):0}");
+            }
+
             // Stances: train Aggressive to level 50 and read the game's numbers with and without the mastered copy.
             var aggressive = Resources.FindObjectsOfTypeAll<Skill>().FirstOrDefault(skill => skill != null && skill.StanceToUse != null && skill.StanceToUse.DisplayName == "Aggressive");
             Check(aggressive != null, "the Aggressive stance skill");
@@ -761,6 +783,30 @@ namespace AscendantRealms
             caster.Invulnerable = true;
             yield return new WaitForSecondsRealtime(4f);
 
+            // balance=1: every Druid keystone's and Paladin art's recharge and level-35 headline, then stop.
+            if (settings.TryGetValue("balance", out var balanceSetting) && balanceSetting == "1")
+            {
+                var g = AccessTools.Field(typeof(FusionGameplay), "active").GetValue(null);
+                var gt = typeof(FusionGameplay);
+                var recharge = AccessTools.Method(gt, "AbilityRecharge");
+                var ends = (System.Array)AccessTools.Field(gt, "EndStars").GetValue(null);
+                for (int branch = 0; branch < 20; branch++)
+                    for (int node = 18; node <= 19; node++)
+                        log($"DRUID {branch},{node} {ReaverConstellations.KeystoneName(branch, node)} | {ends.GetValue(branch, node - 18)} | {recharge.Invoke(null, new object[] { branch, node })}s | {FusionGameplay.KeystoneHeadline(branch, node, 0, 35)}");
+                var arts = (System.Array)AccessTools.Field(gt, "PaladinArts").GetValue(null);
+                var describe = AccessTools.Method(gt, "PaladinDescription");
+                for (int i = 0; i < arts.Length; i++)
+                {
+                    var info = arts.GetValue(i);
+                    string text;
+                    try { text = (string)describe.Invoke(g, new object[] { System.Enum.ToObject(AccessTools.Inner(gt, "PaladinArt"), i), 0, GameData.PlayerStats, null }); }
+                    catch (System.Exception e) { text = "ERR " + (e.InnerException?.Message ?? e.Message); }
+                    log($"PALADIN {i} {AccessTools.Field(info.GetType(), "Name").GetValue(info)} | {AccessTools.Field(info.GetType(), "Recharge").GetValue(info)}s cast {AccessTools.Field(info.GetType(), "Cast").GetValue(info)} | {text?.Replace("\n", " ¶ ")}");
+                }
+                log($"PLAYER level {GameData.PlayerStats.Level}");
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // fx=1: every vanilla effect prefab, spell look and sound, and skill animation, then stop.
             if (settings.TryGetValue("fx", out var fxSetting) && fxSetting == "1")
             {

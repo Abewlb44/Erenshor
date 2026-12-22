@@ -60,7 +60,7 @@ namespace AscendantRealms
             var (general, specific) = WorldrootGameplay.SpellDamageModifiers(player, PaladinSpell(art), periodic, school);
             float martial = physical ? WorldrootGameplay.PhysicalDamagePercent(player) : 0f;
             return Mathf.Max(1, Mathf.RoundToInt(RankedDamage(budget * (physical ? 1.08f : 1f) * Mathf.Clamp(player.Level, 1, 35) / 35f
-                + equipment + flat, rank) * (1f + general / 100f) * (1f + specific / 100f)
+                + equipment + flat, rank) * PaladinPace(art) * (1f + general / 100f) * (1f + specific / 100f)
                 * (1f + martial / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
         }
 

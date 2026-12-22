@@ -291,7 +291,7 @@ namespace AscendantRealms
 
         private static float PaladinRecharge(PaladinArt art, Stats player)
         {
-            float recharge = PaladinArts[(int)art].Recharge;
+            float recharge = PaladinPacedRecharge(art);
             return WorldrootGameplay.ApplyTimingCurve(recharge, recharge, AtlasStat.Recovery, player);
         }
 
@@ -427,7 +427,7 @@ namespace AscendantRealms
             float payoff = !marked ? 1f : rank >= 10 ? 1.12f : 1.06f;
             return Mathf.Max(1, Mathf.RoundToInt(RankedDamage(amount * (1f + school / 100f)
                 * (1f + spellBonus / 100f) * (1f + specific / 100f), rank)
-                * payoff * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
+                * payoff * PaladinPace(art) * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
         }
 
         private bool HasPaladinMark(Character target) => target != null && paladinMarks.TryGetValue(target, out var mark) && mark.Until > Time.time;

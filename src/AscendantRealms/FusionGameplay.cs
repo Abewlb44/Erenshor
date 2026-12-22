@@ -84,6 +84,7 @@ namespace AscendantRealms
                     postfix: PatchMethod(nameof(RememberPeriodicCast)));
                 gameplay.InstallWardBubbles();
                 gameplay.InstallReaverStatus();
+                gameplay.InstallPhysicalSkillScaling();
                 var hotbar = AccessTools.DeclaredMethod(typeof(Hotkeys), nameof(Hotkeys.OnPointerEnter));
                 if (hotbar == null) throw new MissingMethodException(nameof(Hotkeys.OnPointerEnter));
                 gameplay.harmony.Patch(hotbar, prefix: PatchMethod(nameof(ResetSpellHover)), postfix: PatchMethod(nameof(TrackHotbarHover)));
@@ -1836,8 +1837,8 @@ namespace AscendantRealms
             Status = GrandAtlas.Name(branch, node) + " activated.";
         }
 
-        private static float AbilityRecharge(int branch, int node) => (branch, node) is (9, 18) or (13, 18)
-            ? 40f : KeystonePotencyRechargeProfile(branch, node) - 15f;
+        private static float AbilityRecharge(int branch, int node) => KeystonePacedRecharge(branch, node,
+            (branch, node) is (9, 18) or (13, 18) ? 40f : KeystonePotencyRechargeProfile(branch, node) - 15f);
 
         // The original recharge bands define damage tuning independently of the current cooldown.
         private static float KeystonePotencyRechargeProfile(int branch, int node)

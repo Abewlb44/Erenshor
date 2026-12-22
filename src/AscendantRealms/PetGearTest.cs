@@ -75,6 +75,7 @@ namespace AscendantRealms
     {
         internal static IEnumerable<object> Steps(Stats player, Action<string> log, Action<bool, string> Check)
         {
+            Champions.Paused = true;
             var mixes = DungeonLoot.CountSharedMixes();
             log($"Mixes: {mixes.Pieces} pieces, {mixes.Clashes} shared; promoted vanilla {mixes.Promoted}, {mixes.PromotedClashes} shared; largest enemy gear pool {mixes.LargestPool}");
             Check(mixes.Clashes == 0, $"no two generated pieces of a dungeon tier share a mix ({mixes.Clashes} of {mixes.Pieces})");
@@ -103,6 +104,9 @@ namespace AscendantRealms
                 .OrderBy(c => Vector3.Distance(c.transform.position, caster.transform.position)).Take(2).ToArray();
             Check(pet != null && foes.Length == 2, $"a summoned pet and two enemies (pet {pet != null}, enemies {foes.Length})");
             if (pet == null || foes.Length < 2) yield break;
+            void Bond(string when) => log($"  {when}: pet alive {pet != null && pet.Alive}, health {(pet != null ? pet.MyStats.CurrentHP : 0)}, mastered {pet != null && pet.Master == caster}, "
+                + $"current {FusionGameplay.ActiveCompanion(caster) == pet}; enemies " + string.Join(", ", foes.Select(foe => $"{foe.MyStats.MyName} {Champions.TraitsOf(foe)}")));
+            Bond("Start");
 
             void Place()
             {
@@ -139,6 +143,7 @@ namespace AscendantRealms
             float baseHit = Average(150), baseSwing = Swing();
 
             // One pet piece per slot, at Tier 10, so that all five procs are worn.
+            Bond("Before the gear");
             var inv = GameData.PlayerInv;
             var worn = new List<(ItemIcon Slot, Item Was)>();
             var need = new HashSet<string> { "Savage Bite", "Frenzy", "Pack Howl", "Raking Claws", "Ironhide" };
@@ -154,12 +159,14 @@ namespace AscendantRealms
             }
             inv.UpdatePlayerInventory();
             EquipmentEnchantments.Invalidate();
-            for (int i = 0; i < 5; i++) yield return null;
+            // The enemies beside the pet are real: keep it standing while the test waits.
+            for (int i = 0; i < 5; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; yield return null; }
             log($"Worn: {DungeonLoot.PetPieces} pet pieces, missing procs: {string.Join(", ", need)}");
             Check(DungeonLoot.PetPieces >= 9, $"nine or more pet pieces can be worn at once ({DungeonLoot.PetPieces})");
             float health = DungeonLoot.PetBonus(DungeonLoot.PetStat.Health), haste = DungeonLoot.PetBonus(DungeonLoot.PetStat.Haste);
             log($"Bonuses: damage +{DungeonLoot.AttunedBonus(AtlasStat.CompanionDamage)}%, health +{health}%, speed +{haste:0.#}%, crit {DungeonLoot.PetBonus(DungeonLoot.PetStat.Critical):0.#}%, crit damage +{DungeonLoot.PetBonus(DungeonLoot.PetStat.CriticalDamage)}%, leech {DungeonLoot.PetBonus(DungeonLoot.PetStat.Leech):0.#}%");
             log("Proc chances: " + string.Join(", ", Enum.GetValues(typeof(DungeonLoot.PetProc)).Cast<DungeonLoot.PetProc>().Select(proc => $"{proc} {DungeonLoot.PetProcChance(proc):0.#}%")));
+            Bond("In the gear");
             int gearHealth = pet.MyStats.CurrentMaxHP;
             float gearSwing = Swing();
             Check(gearHealth > baseHealth, $"pet health rises ({baseHealth} -> {gearHealth})");
@@ -171,12 +178,21 @@ namespace AscendantRealms
             float gearHit = Average(400);
             Check(gearHit > baseHit * 1.3f, $"pet hits rise ({baseHit:0} -> {gearHit:0})");
             Check(DungeonLoot.PetBonus(DungeonLoot.PetStat.Critical) <= 0f || FusionGameplay.PetCriticals > 0, $"pets land critical hits ({FusionGameplay.PetCriticals}/400)");
+            Bond("After its hits");
             Place();
             int petBefore = pet.MyStats.CurrentHP; bool leeched = false;
             for (int i = 0; i < 20 && !leeched; i++) { Strike(pet, foes[0]); leeched = pet.MyStats.CurrentHP > petBefore; }
             Check(DungeonLoot.PetBonus(DungeonLoot.PetStat.Leech) <= 0f || leeched, "pets heal from their damage");
             // Enemy hits on the pet, for Ironhide.
-            for (int i = 0; i < 100; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; Strike(foes[0], pet); }
+            // Its own ward soaks up hits for six seconds, and a soaked hit cannot trigger it, so keep hitting past that.
+            until = Time.time + 15f;
+            while (Time.time < until && FusionGameplay.PetProcCounts[(int)DungeonLoot.PetProc.Ironhide] == 0)
+            {
+                for (int i = 0; i < 20; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; Strike(foes[0], pet); }
+                yield return null;
+            }
+            // Frenzy may have run out meanwhile.
+            for (int i = 0; i < 100; i++) { Place(); Strike(pet, foes[0]); }
             log("Procs: " + string.Join(", ", Enum.GetValues(typeof(DungeonLoot.PetProc)).Cast<DungeonLoot.PetProc>().Select(proc => $"{proc} {FusionGameplay.PetProcCounts[(int)proc]}")));
             foreach (DungeonLoot.PetProc proc in Enum.GetValues(typeof(DungeonLoot.PetProc)))
                 Check(DungeonLoot.PetProcChance(proc) > 0f && FusionGameplay.PetProcCounts[(int)proc] > 0, $"{proc} triggers ({FusionGameplay.PetProcCounts[(int)proc]} times)");
@@ -189,10 +205,10 @@ namespace AscendantRealms
                 Place();
                 for (int i = 0; i < 30; i++) Strike(pet, foes[0]);
                 pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP;
-                for (int i = 0; i < 15; i++) Strike(foes[0], pet);
+                for (int i = 0; i < 100; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; Strike(foes[0], pet); }
                 Place();
                 until = Time.time + .4f;
-                while (Time.time < until) yield return null;
+                while (Time.time < until) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; yield return null; }
             }
             log("Extra strikes: " + string.Join(", ", FusionGameplay.PetStrikeDamage.Select(pair => $"{pair.Key} {pair.Value}")));
             foreach (string name in new[] { "Savage Bite", "Raking Claws", "Ironhide" })

@@ -207,7 +207,7 @@ public partial class AscendantRealmsPlugin
             if (GUI.Button(new Rect(743, 495, 388, 34), journal ? "Back to the list" : "Boss journal", theme.Tab))
             {
                 finderJournal = !journal;
-                finderJournalTier = Math.Max(1, difficulty);
+                finderJournalTier = Math.Max(0, difficulty);
                 journalScroll = Vector2.zero;
             }
             GUI.enabled = gui;
@@ -235,8 +235,8 @@ public partial class AscendantRealmsPlugin
     {
         journalText ??= new GUIStyle(detail) { wordWrap = true, alignment = TextAnchor.UpperLeft };
         Text(new Rect(40, 174, 300, 28), "Boss journal", detail, AtlasBoardSkin.Gold);
-        if (GUI.Button(new Rect(430, 174, 30, 26), "‹", theme.Tab)) finderJournalTier = Math.Max(1, finderJournalTier - 1);
-        Text(new Rect(466, 174, 196, 28), $"Heroic Tier {finderJournalTier}", detail, AtlasBoardSkin.Light);
+        if (GUI.Button(new Rect(430, 174, 30, 26), "‹", theme.Tab)) finderJournalTier = Math.Max(0, finderJournalTier - 1);
+        Text(new Rect(466, 174, 196, 28), finderJournalTier == 0 ? "Normal mode" : $"Heroic Tier {finderJournalTier}", detail, AtlasBoardSkin.Light);
         if (GUI.Button(new Rect(668, 174, 30, 26), "›", theme.Tab)) finderJournalTier = Math.Min(10, finderJournalTier + 1);
         const float width = 640;
         var entries = TierBossMechanics.Bosses(area.Scene).Select(boss =>

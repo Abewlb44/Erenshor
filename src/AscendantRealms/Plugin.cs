@@ -44,6 +44,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op difficulty. " + exception); }
      try { TierBossMechanics.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install boss mechanics. " + exception); }
+     try { Champions.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install champion enemies. " + exception); }
      try { SavedSpellsKeeper.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install the saved spell fix. " + exception); }
      try { StormSpells.Install(atlasInput); }
@@ -90,6 +92,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      dungeonFinder.Update(GameData.PlayerStats);
      DungeonClear.Tick();
      TierBossMechanics.Tick();
+     Champions.Tick();
      BossBook.Tick();
      IconExport.Tick();
      DungeonContracts.Tick();

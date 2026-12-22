@@ -194,7 +194,14 @@ namespace AscendantRealms
             foreach (var slot in slots)
             {
                 var item = slot?.MyItem;
-                if (item?.Id == null || !Decode(EquipmentEnchantments.OriginalId(item), out var table, out _, out int tier, out int entry, out _)) continue;
+                if (item?.Id == null) continue;
+                if (LevelSignature(item, out int levelClass, out var early))
+                {
+                    activeSignatures.Add((early, SignaturePercent(early, 0)));
+                    foreach (var stat in SignatureStats[levelClass]) SignatureAtlasTotals[(int)stat] += SignatureStatAmount(0);
+                    continue;
+                }
+                if (!Decode(EquipmentEnchantments.OriginalId(item), out var table, out _, out int tier, out int entry, out _)) continue;
                 if (IsPetGear(entry)) AddPetPiece(tier, entry);
                 if (!IsSignature(entry)) continue;
                 int classIndex = SignatureClass(entry);

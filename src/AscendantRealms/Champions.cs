@@ -1,0 +1,456 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace AscendantRealms
+{
+    // Champions: about one ordinary enemy in twenty, in every dungeon and outdoor zone, is a champion. It is a little larger,
+    // tinted, has 80% more health and hits 20% harder, and has a trait of its own (sometimes two from level 20). It gives two
+    // and a half times the experience, three times the gold and a much better chance of gear.
+    // In co-op the zone owner chooses them and runs their traits; the others are told which enemies they are.
+    internal static class Champions
+    {
+        [Flags]
+        internal enum Trait { None = 0, Vampiric = 1, Frenzied = 2, Warded = 4, Splitting = 8 }
+
+        internal const float Chance = .05f, Health = 1.8f, Damage = 1.2f, FrenzyDamage = 1.25f, FrenzyDelay = .6f, FrenzyBelow = .4f,
+            ExperienceFactor = 2.5f, WardShare = .25f, WardAbsorb = .8f, VampireHeal = .02f, SplitHealth = .35f, GearChance = .6f, OutdoorGearChance = .3f;
+        private const int MinimumLevel = 3, TwoTraitLevel = 20, GoldFactor = 3;
+        private const float TwoTraitChance = .35f, Size = 1.2f;
+
+        private sealed class State
+        {
+            internal Trait Traits;
+            internal float Ward, NextRing;
+            internal bool Announced, WardBroken;
+            internal GameObject Prefab;
+        }
+
+        private static readonly Dictionary<Character, State> Living = new Dictionary<Character, State>();
+        private static readonly HashSet<int> Seen = new HashSet<int>();
+        private static readonly HashSet<NPC> Splits = new HashSet<NPC>();
+        private static readonly List<(GameObject Prefab, Vector3 At, Quaternion Facing, Character Killer, int Level, int Health)> SplitQueue =
+            new List<(GameObject, Vector3, Quaternion, Character, int, int)>();
+        private static readonly List<(NPC Npc, Character Killer, int Level, int Health, float Until)> NewSplits = new List<(NPC, Character, int, int, float)>();
+        private static readonly AccessTools.FieldRef<Character, int> Experience = AccessTools.FieldRefAccess<Character, int>("xp");
+        private static readonly AccessTools.FieldRef<Stats, float> AttackDelay = AccessTools.FieldRefAccess<Stats, float>("ActualMHAtkDelay");
+        private static readonly int Tint = Shader.PropertyToID("_Color");
+        // People are drawn with a colour for each part of their clothes instead of one for the whole model.
+        private static readonly int[] ClothesTints = new[] { "_Color_Primary", "_Color_Secondary", "_Color_Leather_Primary", "_Color_Leather_Secondary",
+            "_Color_Metal_Primary", "_Color_Metal_Secondary", "_Color_Metal_Dark" }.Select(Shader.PropertyToID).ToArray();
+        private static int scene;
+        private static float scanAt, showAt, sendAt;
+        private static bool owner = true;
+        private static Type entityType;
+        private static System.Reflection.FieldInfo entityId;
+        // The live test makes champions itself.
+        internal static bool Paused;
+
+        internal static void Install(Harmony harmony)
+        {
+            HarmonyMethod Hook(string name) => new HarmonyMethod(typeof(Champions), name);
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe)),
+                prefix: Hook(nameof(BeforePhysical)), postfix: Hook(nameof(AfterHit)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.MagicDamageMe)),
+                prefix: Hook(nameof(BeforeMagic)), postfix: Hook(nameof(AfterHit)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Stats), "ResetMHAtkDelay", new[] { typeof(bool), typeof(float) }),
+                postfix: Hook(nameof(QuickenFrenzied)));
+        }
+
+        internal static bool IsSplit(NPC npc) => Splits.Count > 0 && npc != null && Splits.Contains(npc);
+        internal static bool IsChampion(Character character) => character != null && Living.ContainsKey(character);
+        internal static bool IsChampion(LootTable loot) => loot != null && Living.Count > 0 && IsChampion(loot.GetComponent<Character>());
+        internal static Trait TraitsOf(Character character) => character != null && Living.TryGetValue(character, out var state) ? state.Traits : Trait.None;
+        internal static float WardOf(Character character) => character != null && Living.TryGetValue(character, out var state) ? state.Ward : 0f;
+        internal static float DropChance(LootTable loot, float usual) => IsChampion(loot) ? Math.Max(usual, GearChance) : usual;
+
+        internal static string Title(Trait traits) => string.Join(" ", new[] { Trait.Splitting, Trait.Warded, Trait.Frenzied, Trait.Vampiric }
+            .Where(trait => (traits & trait) != 0).Select(trait => trait.ToString()));
+
+        private static string Explain(Trait traits) => string.Join(" ", new (Trait Trait, string Text)[]
+        {
+            (Trait.Vampiric, "Its hits heal it."),
+            (Trait.Frenzied, "It attacks faster and harder below 40% health."),
+            (Trait.Warded, "Its ward absorbs most damage until you break it."),
+            (Trait.Splitting, "It splits in two when it dies.")
+        }.Where(entry => (traits & entry.Trait) != 0).Select(entry => entry.Text));
+
+        private static Color ColorOf(Trait traits) => (traits & Trait.Vampiric) != 0 ? new Color(1f, .25f, .3f)
+            : (traits & Trait.Frenzied) != 0 ? new Color(1f, .58f, .16f) : (traits & Trait.Warded) != 0 ? new Color(.36f, .66f, 1f) : new Color(.5f, .95f, .4f);
+
+        private static bool Zone(string name) => DungeonClear.IsDungeon(name) || DungeonClear.IsOutdoor(name);
+
+        // An ordinary enemy at full health and out of combat: no bosses, named or rare enemies, quest targets or scripted ones.
+        private static bool Eligible(NPC npc, Character character, string zone) => Refusal(npc, character, zone) == null;
+
+        // Why an enemy cannot be a champion, or null when it can.
+        internal static string Refusal(NPC npc, Character character, string zone)
+        {
+            if (!DungeonClear.Combatant(npc)) return "not an enemy";
+            if (DungeonClear.Boss(npc, zone) || character.BossXp > 1f) return "boss";
+            if (npc.GroupEncounter) return "group encounter";
+            if (character.Invulnerable || npc.GetComponent<NPCInvuln>() != null) return "protected";
+            if (character.Master != null) return "summoned";
+            if (character.QuestCompleteOnDeath != null || character.SpawnOnDeath != null || !string.IsNullOrEmpty(npc.SetAchievementOnDefeat)) return "quest target";
+            var stats = character.MyStats;
+            if (stats.Level < MinimumLevel) return "low level";
+            if (stats.CurrentHP < stats.CurrentMaxHP || npc.CurrentAggroTarget != null) return "in combat";
+            var prefab = PrefabOf(npc, out bool rare);
+            if (prefab == null) return "no spawn point";
+            if (rare) return "rare";
+            // A name with a single placement in the zone is a named enemy.
+            return DungeonClear.Placements(npc, zone) > 1 ? null : "single placement";
+        }
+
+        // What the enemy was made from. A spawn point does not always remember, so look for the name among its choices.
+        private static GameObject PrefabOf(NPC npc, out bool rare)
+        {
+            rare = false;
+            var spawn = npc.GetSpawnPoint();
+            if (spawn == null) return null;
+            GameObject Find(List<GameObject> choices) => choices?.FirstOrDefault(choice => choice != null
+                && choice.GetComponent<NPC>() is NPC made && made.NPCName == npc.NPCName);
+            var common = Find(spawn.CommonSpawns);
+            if (common != null) return common;
+            var uncommon = Find(spawn.RareSpawns);
+            rare = uncommon != null;
+            return uncommon;
+        }
+
+        internal static void Tick()
+        {
+            var active = SceneManager.GetActiveScene();
+            if (GameData.PlayerStats == null || GameData.Zoning || GameData.InCharSelect || !Zone(active.name))
+            {
+                if (scene != 0) Reset();
+                return;
+            }
+            if (scene != active.handle) { Reset(); scene = active.handle; scanAt = Time.unscaledTime + 2f; }
+            if (SplitQueue.Count > 0) SpawnSplits();
+            if (NewSplits.Count > 0) PrepareSplits();
+            if (Time.unscaledTime >= scanAt)
+            {
+                scanAt = Time.unscaledTime + 2f;
+                owner = !CoopInvites.Running || CoopDifficulty.CheckZoneOwner();
+                Scan(active);
+            }
+            if (owner && CoopInvites.Running && Living.Count > 0 && Time.unscaledTime >= sendAt)
+            {
+                sendAt = Time.unscaledTime + 4f;
+                Broadcast(active.name);
+            }
+            if (Living.Count > 0 && Time.unscaledTime >= showAt)
+            {
+                showAt = Time.unscaledTime + .5f;
+                Show();
+            }
+        }
+
+        internal static void Reset()
+        {
+            Living.Clear();
+            Seen.Clear();
+            Splits.Clear();
+            SplitQueue.Clear();
+            NewSplits.Clear();
+            scene = 0;
+        }
+
+        private static void Scan(Scene active)
+        {
+            foreach (var gone in Living.Keys.Where(character => character == null).ToArray()) Living.Remove(gone);
+            Splits.RemoveWhere(npc => npc == null);
+            if (Paused) return;
+            foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
+            {
+                if (npc == null || npc.gameObject.scene != active || Seen.Contains(npc.GetInstanceID())) continue;
+                var character = npc.GetComponent<Character>();
+                // Wait until the game has set the enemy up.
+                if (character?.MyStats == null || character.MyNPC == null || character.MyStats.CurrentMaxHP <= 0 || !character.Alive || npc.NamePlate == null) continue;
+                Seen.Add(npc.GetInstanceID());
+                if (!owner || UnityEngine.Random.value >= Chance || !Eligible(npc, character, active.name)) continue;
+                Promote(character, Roll(character));
+            }
+        }
+
+        private static Trait Roll(Character character)
+        {
+            var choices = new List<Trait> { Trait.Vampiric, Trait.Frenzied, Trait.Warded };
+            if (CanSplit(character)) choices.Add(Trait.Splitting);
+            var first = choices[UnityEngine.Random.Range(0, choices.Count)];
+            if (character.MyStats.Level < TwoTraitLevel || UnityEngine.Random.value >= TwoTraitChance) return first;
+            choices.Remove(first);
+            return first | choices[UnityEngine.Random.Range(0, choices.Count)];
+        }
+
+        // New enemies cannot be shared with a co-op party, so champions only split when you play alone.
+        private static bool CanSplit(Character character) => !CoopInvites.Running
+            && PrefabOf(character.MyNPC, out _) != null;
+
+        internal static void Promote(Character character, Trait traits)
+        {
+            if (character == null || traits == Trait.None || Living.ContainsKey(character)) return;
+            var stats = character.MyStats;
+            ScaleHealth(stats, Health);
+            var state = Mark(character, traits);
+            if ((traits & Trait.Warded) != 0) state.Ward = stats.CurrentMaxHP * WardShare;
+            if ((traits & Trait.Splitting) != 0) state.Prefab = PrefabOf(character.MyNPC, out _);
+        }
+
+        // What every player in the zone needs: the experience (each game awards its own player) and the looks.
+        private static State Mark(Character character, Trait traits)
+        {
+            var state = Living[character] = new State { Traits = traits };
+            Seen.Add(character.MyNPC != null ? character.MyNPC.GetInstanceID() : 0);
+            Experience(character) += Mathf.RoundToInt((ExperienceFactor - 1f) * NormalExperience(character));
+            character.transform.localScale *= Size;
+            var color = Color.Lerp(Color.white, ColorOf(traits), .55f);
+            var block = new MaterialPropertyBlock();
+            foreach (var renderer in character.GetComponentsInChildren<Renderer>())
+            {
+                if (!(renderer is SkinnedMeshRenderer || renderer is MeshRenderer) || renderer.GetComponent<TMPro.TMP_Text>() != null) continue;
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var material = materials[i];
+                    if (material == null) continue;
+                    renderer.GetPropertyBlock(block, i);
+                    if (material.HasProperty(Tint)) block.SetColor(Tint, material.GetColor(Tint) * color);
+                    foreach (int part in ClothesTints)
+                        if (material.HasProperty(part)) block.SetColor(part, Color.Lerp(material.GetColor(part), ColorOf(traits), .5f));
+                    renderer.SetPropertyBlock(block, i);
+                }
+            }
+            return state;
+        }
+
+        // What the game awards for an ordinary enemy: its own experience and, from the player's level up, a bonus that grows
+        // with the difference in level.
+        internal static int NormalExperience(Character enemy)
+        {
+            int level = enemy.MyStats.Level, player = GameData.PlayerStats != null ? GameData.PlayerStats.Level : level;
+            int steps = level < player ? 0 : Math.Min(5, level - player + (player > 10 ? 1 : 0));
+            return Math.Max(1, Math.Max(0, Experience(enemy)) + steps * level);
+        }
+
+        // Changes the enemy's own base health, so every later recalculation keeps it.
+        private static void ScaleHealth(Stats stats, float factor)
+        {
+            int before = stats.CurrentMaxHP, goal = Math.Max(1, Mathf.RoundToInt(before * factor)), added = goal - before;
+            if (before <= 0 || added == 0) return;
+            stats.BaseHP += added;
+            stats.CalcStats();
+            int after = stats.CurrentMaxHP;
+            // Tier and co-op scaling multiply what was added: correct for it once.
+            if (after != before && Math.Abs(after - goal) > goal / 50)
+            {
+                stats.BaseHP += Mathf.RoundToInt((goal - after) * (float)added / (after - before));
+                stats.CalcStats();
+            }
+            stats.CurrentHP = stats.CurrentMaxHP;
+        }
+
+        private static void Show()
+        {
+            var me = GameData.PlayerStats.Myself;
+            if (me == null) return;
+            foreach (var pair in Living)
+            {
+                var character = pair.Key;
+                var state = pair.Value;
+                if (character == null || !character.Alive) continue;
+                var npc = character.MyNPC;
+                float distance = Vector3.Distance(character.transform.position, me.transform.position);
+                if (distance > 60f) continue;
+                var plate = npc != null ? npc.NamePlateTxt : null;
+                // The game rewrites the name now and then.
+                if (plate != null && plate.text.IndexOf('\n') < 0)
+                    plate.text += $"\n<size=75%><color=#{ColorUtility.ToHtmlStringRGB(Color.Lerp(ColorOf(state.Traits), Color.white, .25f))}>{Title(state.Traits)} Champion</color></size>";
+                if (Time.time >= state.NextRing && distance < 40f)
+                {
+                    state.NextRing = Time.time + 1.5f;
+                    KeystoneVisuals.Ring(character.transform.position + Vector3.up * .1f, 1.4f, ColorOf(state.Traits));
+                }
+                if (state.Announced || distance > 30f || npc?.CurrentAggroTarget == null && GameData.PlayerControl?.CurrentTarget != character) continue;
+                state.Announced = true;
+                UpdateSocialLog.LogAdd($"{Title(state.Traits)} champion: {DungeonClear.BossName(npc)}. {Explain(state.Traits)}", "yellow");
+            }
+        }
+
+        // --- Traits (on the game that runs the enemy) -----------------------------------------------------------------
+
+        private static bool Frenzied(Character character, State state) => (state.Traits & Trait.Frenzied) != 0
+            && character.MyStats.CurrentHP < character.MyStats.CurrentMaxHP * FrenzyBelow;
+
+        private static void BeforePhysical(Character __instance, ref int __0, Character __3, ref int __6) => Change(__instance, __3, ref __0, ref __6);
+        private static void BeforeMagic(Character __instance, ref int __0, Character __3, ref int __5) => Change(__instance, __3, ref __0, ref __5);
+
+        private static void Change(Character target, Character attacker, ref int damage, ref int baseDamage)
+        {
+            if (Living.Count == 0 || !owner || damage <= 0 || TierBossMechanics.Resolving) return;
+            if (attacker != null && attacker != target && Living.TryGetValue(attacker, out var champion))
+            {
+                float factor = Damage * (Frenzied(attacker, champion) ? FrenzyDamage : 1f);
+                damage = Mathf.RoundToInt(damage * factor);
+                baseDamage = Mathf.RoundToInt(baseDamage * factor);
+            }
+            if (target == null || !Living.TryGetValue(target, out var warded) || warded.Ward <= 0f) return;
+            float absorbed = Math.Min(warded.Ward, damage * WardAbsorb), left = 1f - absorbed / damage;
+            warded.Ward -= absorbed;
+            damage = Math.Max(1, Mathf.RoundToInt(damage * left));
+            baseDamage = Mathf.RoundToInt(baseDamage * left);
+            if (warded.Ward > 0f || warded.WardBroken) return;
+            warded.WardBroken = true;
+            KeystoneVisuals.GroundPulse(target.transform.position, ColorOf(Trait.Warded), 2.5f, KeystoneParticles.Motion.Impact);
+            UpdateSocialLog.LogAdd($"The champion's ward shatters!", "lightblue");
+        }
+
+        private static void AfterHit(Character __instance, int __0, Character __3)
+        {
+            if (Living.Count == 0 || !owner || __0 <= 0 || __3 == null || __3 == __instance || !__3.Alive || __instance == null || __instance.Invulnerable
+                || TierBossMechanics.Resolving || !Living.TryGetValue(__3, out var state) || (state.Traits & Trait.Vampiric) == 0) return;
+            __3.MyStats.HealMe(Math.Max(1, Mathf.RoundToInt(__3.MyStats.CurrentMaxHP * VampireHeal)));
+        }
+
+        private static void QuickenFrenzied(Stats __instance)
+        {
+            if (Living.Count > 0 && owner && __instance.Myself != null && Living.TryGetValue(__instance.Myself, out var state) && Frenzied(__instance.Myself, state))
+                AttackDelay(__instance) *= FrenzyDelay;
+        }
+
+        // --- Rewards ----------------------------------------------------------------------------------------------------
+
+        internal static void EnrichGold(Character defeated, LootTable loot)
+        {
+            if (IsChampion(defeated)) loot.MyGold = Math.Max(1, loot.MyGold) * GoldFactor;
+        }
+
+        // Called as the corpse is made. Dungeons with gear of their own raise their drop chances instead (DropChance).
+        internal static void AddReward(LootTable loot, Character defeated)
+        {
+            if (!Living.TryGetValue(defeated, out var state)) return;
+            if (state.Prefab != null && owner && !CoopInvites.Running)
+            {
+                SplitQueue.Add((state.Prefab, defeated.transform.position, defeated.transform.rotation, defeated.LastHitBy, defeated.MyStats.Level,
+                    Mathf.RoundToInt(defeated.MyStats.CurrentMaxHP / Health * SplitHealth)));
+                state.Prefab = null;
+            }
+            if (DungeonLoot.HasTable(defeated.gameObject.scene.name) || loot.ActualDrops == null || loot.ActualDropsQual == null
+                || loot.ActualDrops.Count != loot.ActualDropsQual.Count || UnityEngine.Random.value >= OutdoorGearChance) return;
+            var slots = DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).ToArray();
+            if (slots.Length == 0) return;
+            var item = DungeonContracts.RewardItem(GameData.PlayerStats, slots[UnityEngine.Random.Range(0, slots.Length)], UnityEngine.Random.Range(1, 100000),
+                defeated.MyStats.Level);
+            if (item == null) return;
+            loot.ActualDrops.Add(item);
+            loot.ActualDropsQual.Add(EquipmentFusion.CanFuse(item) ? EquipmentFusion.StandardQuality(1) : 1);
+        }
+
+        // The halves of a split champion hold nothing.
+        internal static bool EmptySplit(LootTable loot, Character defeated)
+        {
+            if (!IsSplit(defeated.MyNPC)) return false;
+            loot.ActualDrops?.Clear();
+            loot.ActualDropsQual?.Clear();
+            loot.MyGold = 0;
+            return true;
+        }
+
+        private static void SpawnSplits()
+        {
+            foreach (var (prefab, at, facing, killer, level, health) in SplitQueue)
+            {
+                if (prefab == null) continue;
+                KeystoneVisuals.GroundPulse(at, ColorOf(Trait.Splitting), 2.5f, KeystoneParticles.Motion.Impact);
+                foreach (float side in new[] { -1.2f, 1.2f })
+                {
+                    var spot = at + facing * Vector3.right * side;
+                    if (UnityEngine.AI.NavMesh.SamplePosition(spot, out var ground, 3f, UnityEngine.AI.NavMesh.AllAreas)) spot = ground.position;
+                    var npc = UnityEngine.Object.Instantiate(prefab, spot, facing).GetComponent<NPC>();
+                    if (npc == null) continue;
+                    npc.GetComponent<Stats>().Level = level;
+                    npc.InitNewNPC(new List<Transform>());
+                    npc.DoNotLeaveCorpse = true;
+                    Splits.Add(npc);
+                    Seen.Add(npc.GetInstanceID());
+                    NPCTable.LiveNPCs?.Add(npc);
+                    NewSplits.Add((npc, killer, level, health, Time.time + 5f));
+                }
+            }
+            SplitQueue.Clear();
+        }
+
+        // A frame or so later the game has set the halves up: weaken them and send them at the killer.
+        private static void PrepareSplits()
+        {
+            for (int i = NewSplits.Count - 1; i >= 0; i--)
+            {
+                var (npc, killer, level, health, until) = NewSplits[i];
+                var character = npc != null ? npc.GetComponent<Character>() : null;
+                if (character == null || Time.time > until) { NewSplits.RemoveAt(i); continue; }
+                if (character.MyNPC == null || character.MyStats == null || character.MyStats.CurrentMaxHP <= 0 || npc.NamePlate == null) continue;
+                NewSplits.RemoveAt(i);
+                character.MyStats.Level = level;
+                ScaleHealth(character.MyStats, (float)health / character.MyStats.CurrentMaxHP);
+                character.transform.localScale *= .75f;
+                Experience(character) = -5 * level;
+                if (killer != null && killer.Alive) npc.ForceAggroOn(killer);
+            }
+        }
+
+        // --- Co-op ------------------------------------------------------------------------------------------------------
+
+        // ErenshorCoop gives every enemy a number that is the same for everyone in the zone.
+        private static int EntityOf(Component enemy)
+        {
+            if (entityType == null)
+            {
+                entityType = AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetType("ErenshorCoop.Shared.Entity")).FirstOrDefault(type => type != null);
+                entityId = entityType == null ? null : AccessTools.Field(entityType, "entityID");
+            }
+            var entity = entityType == null ? null : enemy.GetComponent(entityType);
+            return entity == null || entityId == null ? -1 : Convert.ToInt32(entityId.GetValue(entity), CultureInfo.InvariantCulture);
+        }
+
+        // CHAMP|scene|number:traits,number:traits...
+        private static void Broadcast(string zone)
+        {
+            var list = Living.Where(pair => pair.Key != null && pair.Key.Alive).Select(pair => (Id: EntityOf(pair.Key), pair.Value.Traits)).Where(entry => entry.Id >= 0)
+                .Select(entry => FormattableString.Invariant($"{entry.Id}:{(int)entry.Traits}")).ToArray();
+            if (list.Length == 0) return;
+            foreach (string friend in DungeonClear.PlayersHere(zone)) CoopTrade.SendZone(friend, "CHAMP", zone, string.Join(",", list));
+        }
+
+        internal static Dictionary<int, Trait> ReadList(string text)
+        {
+            var result = new Dictionary<int, Trait>();
+            foreach (var entry in (text ?? "").Split(','))
+            {
+                var parts = entry.Split(':');
+                if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)
+                    && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int traits) && traits > 0 && traits < 16) result[id] = (Trait)traits;
+            }
+            return result;
+        }
+
+        internal static void Receive(string from, string[] parts)
+        {
+            var active = SceneManager.GetActiveScene();
+            if (parts.Length < 3 || parts[1] != active.name || scene != active.handle || CoopDifficulty.CheckZoneOwner()) return;
+            owner = false;
+            var named = ReadList(parts[2]);
+            if (named.Count == 0) return;
+            foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
+            {
+                if (npc == null || npc.gameObject.scene != active || npc.SimPlayer) continue;
+                var character = npc.GetComponent<Character>();
+                if (character?.MyStats == null || character.MyNPC == null || !character.Alive || Living.ContainsKey(character)) continue;
+                if (named.TryGetValue(EntityOf(npc), out var traits)) Mark(character, traits);
+            }
+        }
+    }
+}

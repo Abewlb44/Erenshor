@@ -135,6 +135,7 @@ namespace AscendantRealms
                         Name(PieceName(table, family, tier, visual, entry, gear, TemplateFor(gear)), $"T{tier} {family}/{entry}{(previous ? "p" : "")}");
                     }
                 foreach (var item in gearItems) Name(PromotedName(table, item), "promoted " + item.Id);
+                foreach (var item in AllLevelPieces(table.Scene)) Name(item.ItemName, "levelling " + item.Id);
             }
             report.Insert(0, $"NAMES: {names} checked, {numbered} with a number, {repeated} repeated within a dungeon\n");
 

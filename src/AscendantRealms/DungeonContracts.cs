@@ -160,7 +160,7 @@ namespace AscendantRealms
                 TierBossMechanics.BlowStarted += boss => blowsSeen.Add(boss);
                 TierBossMechanics.BlowLanded += boss => blowsTaken.Add(boss);
                 TierBossMechanics.RitualBroken += boss => Advance(contract => contract.Kind == Kind.Ritual
-                    && SceneManager.GetActiveScene().name == contract.Scene, "You broke the ritual");
+                    && HeroicRewards.ActiveTier >= TierBossMechanics.RitualTier && SceneManager.GetActiveScene().name == contract.Scene, "You broke the ritual");
             }
             string file = profile + ".contracts-v1";
             if (path != file)
@@ -301,7 +301,7 @@ namespace AscendantRealms
             }
             if (boss && TierBossMechanics.Tiered(scene))
             {
-                if (blowsSeen.Contains(name) && !blowsTaken.Contains(name))
+                if (HeroicRewards.ActiveTier >= TierBossMechanics.BlowTier && blowsSeen.Contains(name) && !blowsTaken.Contains(name))
                     Advance(contract => contract.Kind == Kind.Untouched && contract.Scene == scene, "Defeated without being hit");
                 blowsSeen.Remove(name);
                 blowsTaken.Remove(name);

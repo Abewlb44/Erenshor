@@ -1230,6 +1230,14 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // levelling=1: levelling gear, champions and the boss moves of this tier, then stop.
+            if (settings.TryGetValue("levelling", out var levellingSetting) && levellingSetting == "1")
+            {
+                foreach (var step in LevellingTest.Steps(scene, tier, player, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             // Watch every death roll after the mod has prepared it.
             harmony.Patch(AccessTools.DeclaredMethod(typeof(FusionGameplay), "PrepareKeystoneDrop"),
                 postfix: new HarmonyMethod(typeof(LiveDropTest), nameof(AfterDrop)));

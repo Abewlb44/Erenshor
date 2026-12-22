@@ -204,7 +204,7 @@ namespace AscendantRealms
         internal static bool Combatant(NPC npc) => CombatantInZone(npc, npc != null ? npc.gameObject.scene.name : null);
 
         private static bool CombatantInZone(NPC npc, string zone) => npc != null && !npc.SimPlayer && !npc.NeverAggro
-            && !npc.TreasureChest && !npc.MiningNode && !npc.SummonedByPlayer
+            && !npc.TreasureChest && !npc.MiningNode && !npc.SummonedByPlayer && !Champions.IsSplit(npc)
             && !(zone == DungeonLoot.IslandTombScene && npc.NPCName == "Occuphage, Eater of Eyes")
             && npc.GetComponent<LootTable>() != null && npc.GetComponent<Character>() is Character character
             && character.MyFaction != Character.Faction.Player && character.MyFaction != Character.Faction.PC

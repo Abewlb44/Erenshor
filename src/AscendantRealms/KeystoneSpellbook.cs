@@ -562,7 +562,9 @@ namespace AscendantRealms
             if (game == null || loot == null || defeated == null) return loot;
             try
             {
+                if (Champions.EmptySplit(loot, defeated)) return loot;
                 DungeonLoot.ReplaceRolledGear(loot, HeroicRewards.ActiveTier);
+                Champions.AddReward(loot, defeated);
                 game.TryDropKeystoneScroll(loot, defeated, defeated.LastHitBy);
                 ShowRareLootBeam(loot, defeated);
             }

@@ -8,7 +8,9 @@ using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
-    // Bosses of the tiered dungeons learn moves as the Heroic Tier rises. Each boss has its own kit of three:
+    // Bosses of every dungeon have moves, and learn more as the Heroic Tier rises. Each boss has its own kit of three:
+    //  Normal   its signature move in a gentle form (longer warning, half the damage), repeating every 22 seconds, and
+    //           from level 20 a gentle second move. Tiers 1 and 2 keep these;
     //  Tier 3+  its signature move, repeating every 16 seconds;
     //  Tier 6+  a second move every 30 seconds, often a channel that players must break;
     //  Tier 10  below 40% health, a third move joins in and the others come faster.
@@ -17,6 +19,9 @@ namespace AscendantRealms
     internal static class TierBossMechanics
     {
         internal const int BlowTier = 3, RitualTier = 6, FinalTier = 10;
+        // Below these tiers the moves are gentle; the gentle second move needs a boss of this level.
+        internal const int SecondMoveLevel = 20;
+        private const float GentleWarning = 1.5f;
         private const float EmpowerSeconds = 25f, AddDamage = .35f, BossDamage = .20f;
 
         internal enum Move
@@ -119,20 +124,29 @@ namespace AscendantRealms
         }
 
         // What each move asks of the player, for the journal.
-        internal static string Explain(Move move) => move switch
+        internal static string Explain(Move move, bool gentle = false)
         {
-            Move.Slam => "A red circle marks the ground under the boss's target. Step out within 3 seconds or take 40% of your health.",
-            Move.Scatter => "Three small circles land around the party. Step out within 3 seconds or take 30% of your health.",
-            Move.Pool => "A pool spreads under the boss's target and burns for 10 seconds: 6% of your health each second you stand in it.",
-            Move.Nova => "The boss gathers power for 3.5 seconds, then blasts everything within 8 yards for 45% of their health. Run out.",
-            Move.Donut => "A wide ring around the boss: only the space right beside it (4 yards) is safe. Everyone further out takes 40%.",
-            Move.Mark => "One player is marked. After 5 seconds the mark bursts: 20% to them and 35% to anyone within 5 yards. Spread out.",
-            Move.Soak => "A golden circle appears. Someone must stand in it when it lands (15% each) or the whole party takes 40%.",
-            Move.Rally => "A 5-second channel. Deal 5% of the boss's health or stun it to break it; otherwise nearby enemies heal, join in and hit 35% harder.",
-            Move.Mend => "A 5-second channel. Deal 5% of the boss's health or stun it to break it; otherwise the boss heals 15%.",
-            Move.Drain => "A 5-second channel. Deal 5% of the boss's health or stun it to break it; otherwise everyone nearby loses 40% of their mana.",
-            _ => "An 8-second ward. Deal 8% of the boss's health through it or stun the boss; otherwise it heals 12% and hits 20% harder."
-        };
+            string P(int percent) => Gentle(percent, gentle) + "%";
+            string S(float seconds) => F(gentle ? seconds * GentleWarning : seconds) + " seconds";
+            string channel = $"A channel of {S(5f)}. Deal {(gentle ? 3 : 5)}% of the boss's health or stun it to break it; otherwise";
+            return move switch
+            {
+                Move.Slam => $"A red circle marks the ground under the boss's target. Step out within {S(3f)} or take {P(40)} of your health.",
+                Move.Scatter => $"Three small circles land around the party. Step out within {S(3f)} or take {P(30)} of your health.",
+                Move.Pool => $"A pool spreads under the boss's target and burns for 10 seconds: {P(6)} of your health each second you stand in it.",
+                Move.Nova => $"The boss gathers power for {S(3.5f)}, then blasts everything within 8 yards for {P(45)} of their health. Run out.",
+                Move.Donut => $"A wide ring around the boss: only the space right beside it (4 yards) is safe. Everyone further out takes {P(40)}.",
+                Move.Mark => $"One player is marked. After {S(5f)} the mark bursts: {P(20)} to them and {P(35)} to anyone within 5 yards. Spread out.",
+                Move.Soak => $"A golden circle appears. Someone must stand in it when it lands ({P(15)} each) or the whole party takes {P(40)}.",
+                Move.Rally => $"{channel} {(gentle ? "up to 2" : "up to 4")} nearby enemies heal, join in and hit 35% harder.",
+                Move.Mend => $"{channel} the boss heals {P(15)}.",
+                Move.Drain => $"{channel} everyone nearby loses {P(40)} of their mana.",
+                _ => $"A ward of {S(8f)}. Deal {(gentle ? 5 : 8)}% of the boss's health through it or stun the boss; otherwise it heals {P(12)} and hits 20% harder."
+            };
+        }
+
+        // A gentle move does half the damage (or healing, or mana drain) of the full one.
+        private static int Gentle(int percent, bool gentle) => gentle ? (percent + 1) / 2 : percent;
 
         internal static string[] JournalFor(string boss, int tier)
         {
@@ -140,10 +154,12 @@ namespace AscendantRealms
             string Line(Ability ability, int from, string when) => tier >= from
                 ? $"{ability.Name} ({when}, active): {Explain(ability.Move)}"
                 : $"{ability.Name}: unlocks at Heroic Tier {from}.";
+            string Early(Ability ability, int from, string when, string who) => tier >= from ? Line(ability, from, when)
+                : $"{ability.Name} (gentle until Tier {from}{who}, active): {Explain(ability.Move, gentle: true)}";
             return new[]
             {
-                Line(kit.First, BlowTier, "Tier 3+"),
-                Line(kit.Second, RitualTier, "Tier 6+"),
+                Early(kit.First, BlowTier, "Tier 3+", ""),
+                Early(kit.Second, RitualTier, "Tier 6+", $", bosses of level {SecondMoveLevel}+"),
                 Line(kit.Final, FinalTier, "Tier 10, below 40% health")
             };
         }
@@ -180,6 +196,7 @@ namespace AscendantRealms
             internal Move Move;
             internal float Ends;
             internal int StartHp, Threshold;
+            internal bool Gentle;
         }
 
         private static readonly Dictionary<Character, Fight> Fights = new Dictionary<Character, Fight>();
@@ -193,6 +210,8 @@ namespace AscendantRealms
         private static float bannerUntil, scanAt, ownerAt, nextChannelRing;
         private static int nextId;
         private static bool owner = true;
+        // Set while a boss uses a gentle move.
+        private static bool gentleMove;
         private static List<Character> bosses = new List<Character>();
         internal static bool Resolving { get; private set; }
 
@@ -261,7 +280,6 @@ namespace AscendantRealms
                 foreach (var expired in Empowered.Where(entry => entry.Key == null || !entry.Key.Alive || entry.Value <= Time.time)
                     .Select(entry => entry.Key).ToArray()) Empowered.Remove(expired);
             int tier = HeroicRewards.ActiveTier;
-            if (tier < BlowTier) return;
             if (Time.unscaledTime >= ownerAt)
             {
                 ownerAt = Time.unscaledTime + 1f;
@@ -304,13 +322,13 @@ namespace AscendantRealms
             bool busy = channel?.Boss == boss;
             if (!busy && Time.time >= fight.NextFirst)
             {
-                fight.NextFirst = Time.time + (fight.LastStand ? 11f : 16f);
-                Use(boss, name, kit.First);
+                fight.NextFirst = Time.time + (fight.LastStand ? 11f : tier < BlowTier ? 22f : 16f);
+                Use(boss, name, kit.First, tier < BlowTier);
             }
-            if (tier >= RitualTier && !busy && Time.time >= fight.NextSecond && (!kit.Second.Channel || channel == null))
+            if ((tier >= RitualTier || stats.Level >= SecondMoveLevel) && !busy && Time.time >= fight.NextSecond && (!kit.Second.Channel || channel == null))
             {
-                fight.NextSecond = Time.time + (fight.LastStand ? 22f : 30f);
-                Use(boss, name, kit.Second);
+                fight.NextSecond = Time.time + (fight.LastStand ? 22f : tier < RitualTier ? 38f : 30f);
+                Use(boss, name, kit.Second, tier < RitualTier);
             }
             busy = channel?.Boss == boss;
             if (fight.LastStand && !busy && Time.time >= fight.NextFinal && (!kit.Final.Channel || channel == null))
@@ -318,6 +336,13 @@ namespace AscendantRealms
                 fight.NextFinal = Time.time + 14f;
                 Use(boss, name, kit.Final);
             }
+        }
+
+        private static void Use(Character boss, string name, Ability ability, bool gentle = false)
+        {
+            gentleMove = gentle;
+            try { Use(boss, name, ability); }
+            finally { gentleMove = false; }
         }
 
         private static void Use(Character boss, string name, Ability ability)
@@ -339,8 +364,9 @@ namespace AscendantRealms
                     }
                     break;
                 case Move.Pool:
-                    StartPool(name, ability.Name, at, 4f, 6);
-                    Send("POOL", name, ability.Name, F(at.x), F(at.y), F(at.z), F(4f), "6");
+                    int burn = Gentle(6, gentleMove);
+                    StartPool(name, ability.Name, at, 4f, burn);
+                    Send("POOL", name, ability.Name, F(at.x), F(at.y), F(at.z), F(4f), burn.ToString(CultureInfo.InvariantCulture));
                     break;
                 case Move.Nova:
                     Hazard(Shape.Circle, name, ability.Name, boss.transform.position, 8f, 0f, 3.5f, 45, 0, null);
@@ -392,6 +418,12 @@ namespace AscendantRealms
         private static void Hazard(Shape shape, string boss, string name, Vector3 center, float radius, float inner, float delay,
             int percent, int others, string marked)
         {
+            if (gentleMove)
+            {
+                delay *= GentleWarning;
+                percent = Gentle(percent, true);
+                others = Gentle(others, true);
+            }
             int id = ++nextId;
             AddTelegraph(shape, boss, name, center, radius, inner, delay, percent, others, marked, id);
             Send("HAZ", boss, name, ((int)shape).ToString(CultureInfo.InvariantCulture), F(center.x), F(center.y), F(center.z), F(radius), F(inner),
@@ -559,11 +591,12 @@ namespace AscendantRealms
         {
             var stats = boss.MyStats;
             bool ward = ability.Move == Move.Ward;
-            float seconds = ward ? 8f : 5f;
+            float seconds = (ward ? 8f : 5f) * (gentleMove ? GentleWarning : 1f);
             channel = new Channel
             {
                 Boss = boss, BossName = name, Name = ability.Name, Move = ability.Move, Ends = Time.time + seconds, StartHp = stats.CurrentHP,
-                Threshold = Mathf.Max(1, Mathf.RoundToInt(stats.CurrentMaxHP * (ward ? .08f : .05f)))
+                Threshold = Mathf.Max(1, Mathf.RoundToInt(stats.CurrentMaxHP * (gentleMove ? ward ? .05f : .03f : ward ? .08f : .05f))),
+                Gentle = gentleMove
             };
             ShowChannel(name, ability.Name, ability.Move, seconds);
             Send("CH", name, ability.Name, ((int)ability.Move).ToString(CultureInfo.InvariantCulture), F(seconds));
@@ -582,11 +615,11 @@ namespace AscendantRealms
                 KeystoneVisuals.Ring(boss.transform.position + Vector3.up * .1f, 2.5f, Arcane);
             }
             if (Time.time < channel.Ends) return;
-            Complete(boss, channel.Move);
+            Complete(boss, channel.Move, channel.Gentle);
             EndChannel(player, broken: false);
         }
 
-        private static void Complete(Character boss, Move move)
+        private static void Complete(Character boss, Move move, bool gentle)
         {
             var stats = boss.MyStats;
             switch (move)
@@ -597,7 +630,7 @@ namespace AscendantRealms
                     int rallied = 0;
                     foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
                     {
-                        if (rallied >= 4) break;
+                        if (rallied >= (gentle ? 2 : 4)) break;
                         var ally = npc != null ? npc.GetComponent<Character>() : null;
                         if (ally == null || ally == boss || !ally.Alive || !DungeonClear.Combatant(npc) || DungeonClear.Boss(npc, zone)
                             || Vector3.Distance(ally.transform.position, boss.transform.position) > 35f) continue;
@@ -612,10 +645,10 @@ namespace AscendantRealms
                     break;
                 }
                 case Move.Mend:
-                    stats.HealMe(stats.CurrentMaxHP * 15 / 100);
+                    stats.HealMe(stats.CurrentMaxHP * Gentle(15, gentle) / 100);
                     break;
                 case Move.Ward:
-                    stats.HealMe(stats.CurrentMaxHP * 12 / 100);
+                    stats.HealMe(stats.CurrentMaxHP * Gentle(12, gentle) / 100);
                     Empowered[boss] = Time.time + EmpowerSeconds;
                     break;
             }
@@ -626,11 +659,11 @@ namespace AscendantRealms
         {
             var ended = channel;
             channel = null;
-            Send("CHEND", ended.BossName, ended.Name, ((int)ended.Move).ToString(CultureInfo.InvariantCulture), broken ? "1" : "0");
-            ChannelEnded(player, ended.BossName, ended.Name, ended.Move, broken);
+            Send("CHEND", ended.BossName, ended.Name, ((int)ended.Move).ToString(CultureInfo.InvariantCulture), broken ? "1" : "0", ended.Gentle ? "1" : "0");
+            ChannelEnded(player, ended.BossName, ended.Name, ended.Move, broken, ended.Gentle);
         }
 
-        private static void ChannelEnded(Stats player, string boss, string name, Move move, bool broken)
+        private static void ChannelEnded(Stats player, string boss, string name, Move move, bool broken, bool gentle)
         {
             shownChannel = default;
             if (broken)
@@ -653,7 +686,7 @@ namespace AscendantRealms
                 var bossCharacter = FindBoss(boss);
                 if (bossCharacter == null || Vector3.Distance(bossCharacter.transform.position, me.transform.position) < 30f)
                 {
-                    int lost = player.CurrentMana * 40 / 100;
+                    int lost = player.CurrentMana * Gentle(40, gentle) / 100;
                     player.CurrentMana -= lost;
                     if (lost > 0) UpdateSocialLog.LogAdd($"{boss}'s {name} drains {lost} of your mana.", "red");
                 }
@@ -723,13 +756,17 @@ namespace AscendantRealms
                     ShowChannel(S(3), S(4), (Move)I(5), N(6));
                     break;
                 case "CHEND" when parts.Length >= 7:
-                    ChannelEnded(player, S(3), S(4), (Move)I(5), S(6) == "1");
+                    ChannelEnded(player, S(3), S(4), (Move)I(5), S(6) == "1", S(7) == "1");
                     break;
                 case "SAY":
                     ShowBanner(S(3), 3f, Danger);
                     break;
             }
         }
+
+        // For the live test: the telegraphs and pools on the ground, as move name, damage percent and seconds of warning.
+        internal static IEnumerable<(string Name, int Percent, float Delay)> Warnings() =>
+            Telegraphs.Select(hazard => (hazard.Name, hazard.Percent, hazard.Delay)).Concat(Pools.Select(pool => (pool.Name, pool.Percent, 1.5f)));
 
         internal static void Draw(GUIStyle style)
         {

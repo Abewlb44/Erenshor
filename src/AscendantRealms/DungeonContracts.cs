@@ -9,13 +9,16 @@ using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
-    // A contract board at every well. Five contracts are offered at a time and the offer changes every six hours; up to
-    // three can be active. Contracts come in three grades that pay differently:
-    //   Standard (patrols, relic recovery): gold, experience and Enchanting Essence.
-    //   Veteran (boss hunts, full clears): twice the gold, more essence, the tier's enchanting material and a 35% chance
-    //   of a stat scroll.
-    //   Elite (untouched kills, broken rituals, swift clears): four times the gold, the most essence and materials and a
-    //   stat scroll at the player's Heroic Tier.
+    // A contract board at every well. Eight contracts are offered at a time and the offer changes every six hours; up to
+    // three can be active. Each rotation offers three Easy, two Medium, one Veteran, one Elite and one Impossible contract,
+    // each harder than the last and paying more:
+    //   Easy (short patrols, a few relics): gold, experience and Enchanting Essence.
+    //   Medium (longer patrols, more relics, boss hunts): more of each, the tier's material and a small scroll chance.
+    //   Veteran (culls, boss hunts, full clears): more again and a 35% chance of a random stat scroll.
+    //   Elite (onslaughts, swift clears, untouched kills, broken rituals): a random stat scroll every time.
+    //   Impossible (bigger onslaughts and culls, very swift clears, two untouched kills, three broken rituals): the most
+    //   of everything and two random stat scrolls.
+    // Every reward also grows with the Heroic Tier the contract is done at.
     // Every contract also pays an item for the equipment slot chosen when accepting it (all sixteen slots): the contract
     // dungeon's own tiered piece on Heroic Tiers, otherwise an ordinary Erenshor item for the player's level and class.
     // Each week also brings a Grand Contract (clear three different dungeons at the Heroic Tier it was accepted on), and
@@ -24,7 +27,7 @@ namespace AscendantRealms
     {
         // Saved by name: append new kinds.
         internal enum Kind { Hunt, Relics, Patrol, Clear, Ritual, Untouched, Swift, Grand, Cull, Onslaught }
-        internal enum Grade { Standard, Veteran, Elite, Grand }
+        internal enum Grade { Easy, Medium, Veteran, Elite, Impossible, Grand }
 
         internal sealed class Contract
         {
@@ -38,7 +41,7 @@ namespace AscendantRealms
             internal int Tier;
             internal readonly HashSet<string> Cleared = new HashSet<string>(StringComparer.Ordinal);
             internal bool Done => Progress >= Needed;
-            internal Grade Grade => GradeOf(Kind);
+            internal Grade Grade;
         }
 
         internal sealed class Reward
@@ -46,10 +49,11 @@ namespace AscendantRealms
             internal int Gold, Experience, Essence, Materials, Seals, Tier;
             internal string Material;
             internal float ScrollChance;
+            internal int Scrolls = 1;
             internal Item Item;
         }
 
-        internal const int MaxActive = 3, Offers = 5, RotationHours = 6, SwiftMinutes = 20, GrandDungeons = 3;
+        internal const int MaxActive = 3, Offers = 8, RotationHours = 6, SwiftMinutes = 20, GrandDungeons = 3;
         internal const int CullKills = 35, OnslaughtKills = 25, OnslaughtMinutes = 10;
         internal const int ShopPiece = 12, ShopScroll = 8, ShopEssence = 3, ShopEssenceCount = 10;
         private const int FileVersion = 2;
@@ -88,10 +92,15 @@ namespace AscendantRealms
         internal static int Purchases { get; private set; }
         internal static string Error { get; private set; }
 
-        internal static Grade GradeOf(Kind kind) => kind switch
+        // The eight offers of a rotation, easiest first.
+        internal static readonly Grade[] OfferGrades =
+            { Grade.Easy, Grade.Easy, Grade.Easy, Grade.Medium, Grade.Medium, Grade.Veteran, Grade.Elite, Grade.Impossible };
+
+        // Contracts saved before grades were stored keep the grade their kind had.
+        private static Grade LegacyGrade(Kind kind) => kind switch
         {
-            Kind.Relics => Grade.Standard,
-            Kind.Patrol => Grade.Standard,
+            Kind.Relics => Grade.Easy,
+            Kind.Patrol => Grade.Easy,
             Kind.Hunt => Grade.Veteran,
             Kind.Clear => Grade.Veteran,
             Kind.Cull => Grade.Veteran,
@@ -105,6 +114,14 @@ namespace AscendantRealms
         internal static TimeSpan UntilWeek => WeekEpoch.AddDays((CurrentWeek + 1) * 7) - DateTime.UtcNow;
         private static long GrandId(long forWeek) => -(forWeek + 1);
         private static int Counted => active.Count(contract => contract.Kind != Kind.Grand);
+
+        // The Heroic Tier contracts are offered and paid at: the tier the player has chosen. The zone's effective tier can
+        // read lower in towns and at wells, which left contracts paying as if on Tier 0.
+        internal static int ContractTier => Math.Max(HeroicRewards.ActiveTier, HeroicRewards.SelectedTier);
+        internal static int SwiftLimit(Contract contract) => contract.Grade == Grade.Impossible ? 12 : SwiftMinutes;
+        private static readonly System.Random scrollRoll = new System.Random();
+        internal static int RandomScrollStat() { lock (scrollRoll) return scrollRoll.Next(FusionGameplay.StatScrollStats); }
+        private static float RandomScrollChance() { lock (scrollRoll) return (float)scrollRoll.NextDouble(); }
 
         // Every slot the game has equipment for (Erenshor has no shoulder items in some versions).
         internal static Item.SlotType[] RewardSlots
@@ -151,17 +168,10 @@ namespace AscendantRealms
             if (week != CurrentWeek)
             {
                 week = CurrentWeek;
-                grandOffer = player.Level >= 10 ? new Contract { Id = GrandId(week), Kind = Kind.Grand, Needed = GrandDungeons } : null;
+                grandOffer = player.Level >= 10 ? new Contract { Id = GrandId(week), Kind = Kind.Grand, Grade = Grade.Grand, Needed = GrandDungeons } : null;
             }
             if (GameData.Zoning) return;
             int tier = HeroicRewards.ActiveTier;
-            bool lowered = false;
-            foreach (var contract in active.Where(contract => contract.Kind != Kind.Grand && !contract.Done && tier < contract.Tier))
-            {
-                contract.Tier = tier;
-                lowered = true;
-            }
-            if (lowered) Save();
             string scene = SceneManager.GetActiveScene().name;
             if (swiftScene != null && swiftScene != scene) swiftScene = null;
             if (!DungeonClear.CompletedHere(scene)) { if (swiftLate == scene) swiftLate = null; return; }
@@ -169,13 +179,13 @@ namespace AscendantRealms
                 Advance(entry => entry == contract, "Area cleared");
             foreach (var contract in active.Where(contract => contract.Kind == Kind.Swift && !contract.Done && contract.Scene == scene).ToArray())
             {
-                if (swiftScene == scene && Time.unscaledTime - swiftStart <= SwiftMinutes * 60f)
+                if (swiftScene == scene && Time.unscaledTime - swiftStart <= SwiftLimit(contract) * 60f)
                     Advance(entry => entry == contract, $"Cleared in {(Time.unscaledTime - swiftStart) / 60f:0.0} minutes");
                 else if (swiftLate != scene)
                 {
                     swiftLate = scene;
                     UpdateSocialLog.LogAdd($"Contract: {Title(contract)}. Too slow: reset the area at the Dungeon Clear panel and try again"
-                        + $" within {SwiftMinutes} minutes of the first kill.", "yellow");
+                        + $" within {SwiftLimit(contract)} minutes of the first kill.", "yellow");
                 }
             }
             var grand = active.FirstOrDefault(contract => contract.Kind == Kind.Grand);
@@ -258,9 +268,12 @@ namespace AscendantRealms
         private static void Advance(Func<Contract, bool> match, string note)
         {
             bool changed = false;
+            // A contract pays at the lowest Heroic Tier it made progress at.
+            int now = ContractTier;
             foreach (var contract in active)
             {
                 if (contract.Done || contract.Kind == Kind.Grand || !match(contract)) continue;
+                if (now < contract.Tier) contract.Tier = now;
                 contract.Progress++;
                 changed = true;
                 string state = contract.Done ? " Complete — claim your reward at any well." : $" ({contract.Progress}/{contract.Needed})";
@@ -288,8 +301,8 @@ namespace AscendantRealms
             if (!CanAccept(offer, out message)) return false;
             active.Add(new Contract
             {
-                Id = offer.Id, Kind = offer.Kind, Scene = offer.Scene, Target = offer.Target, Needed = offer.Needed, Slot = slot,
-                Tier = HeroicRewards.ActiveTier
+                Id = offer.Id, Kind = offer.Kind, Grade = offer.Grade, Scene = offer.Scene, Target = offer.Target,
+                Needed = offer.Needed, Slot = slot, Tier = ContractTier
             });
             taken.Add(offer.Id);
             Save();
@@ -310,7 +323,7 @@ namespace AscendantRealms
         {
             bool mine = active.Contains(contract);
             if (!mine) contract.Slot = slot;
-            int tier = mine ? contract.Tier : HeroicRewards.ActiveTier;
+            int tier = mine ? contract.Tier : ContractTier;
             string key = FormattableString.Invariant($"{contract.Id}|{mine}|{contract.Slot}|{tier}|{player?.Level}|{contract.Cleared.Count}");
             if (previews.TryGetValue(key, out var reward)) return reward;
             if (previews.Count > 200) previews.Clear();
@@ -321,9 +334,14 @@ namespace AscendantRealms
         {
             int playerLevel = Math.Max(1, player?.Level ?? 1);
             int level = RewardLevel(contract, player);
-            int tier = Math.Max(0, active.Contains(contract) ? contract.Tier : HeroicRewards.ActiveTier);
+            int tier = Math.Max(0, active.Contains(contract) ? contract.Tier : ContractTier);
             int grade = (int)contract.Grade;
             int baseGold = 25 * level + 10 * tier * level;
+            // Each Heroic Tier adds a quarter to the essence and materials, a sixth to the seals, a tenth to the experience
+            // and 4% to the scroll chance.
+            float tierScale = 1f + .25f * tier;
+            int Scaled(int amount, float scale) => amount <= 0 ? 0 : Mathf.RoundToInt(amount * scale);
+            float scrollBase = new[] { 0f, .15f, .35f, 1f, 1f, 1f }[grade];
             // Experience shrinks with the square of how far the area is below the character.
             float experienceScale = Mathf.Min(1f, (float)level / playerLevel);
             experienceScale *= experienceScale;
@@ -333,13 +351,15 @@ namespace AscendantRealms
             return new Reward
             {
                 Tier = tier,
-                Gold = baseGold * new[] { 1, 2, 4, 8 }[grade],
-                Experience = Math.Max(1, (int)((player?.ExperienceToLevelUp ?? 5) / new[] { 5, 4, 3, 2 }[grade] * experienceScale)),
-                Essence = new[] { 3, 5, 8, 15 }[grade],
-                Materials = new[] { 0, 1, 2, 3 }[grade],
+                Gold = Mathf.RoundToInt(baseGold * new[] { 1f, 1.5f, 2.5f, 4f, 7f, 8f }[grade]),
+                Experience = Math.Max(1, (int)((player?.ExperienceToLevelUp ?? 5) / new[] { 6f, 5f, 4f, 3f, 2f, 2f }[grade]
+                    * experienceScale * (1f + .1f * tier))),
+                Essence = Scaled(new[] { 2, 3, 5, 8, 14, 15 }[grade], tierScale),
+                Materials = Scaled(new[] { 0, 1, 1, 2, 4, 3 }[grade], tierScale),
                 Material = EquipmentEnchantments.ContractMaterial(tier),
-                ScrollChance = new[] { 0f, .35f, 1f, 1f }[grade],
-                Seals = new[] { 1, 2, 4, 10 }[grade],
+                ScrollChance = scrollBase <= 0f ? 0f : Mathf.Min(1f, scrollBase + .04f * tier),
+                Scrolls = contract.Grade == Grade.Impossible ? 2 : 1,
+                Seals = Scaled(new[] { 1, 2, 3, 4, 8, 10 }[grade], 1f + tier / 6f),
                 Item = player == null ? null : RewardFor(scene, contract.Slot, tier, player, contract.Id, level)
             };
         }
@@ -357,11 +377,16 @@ namespace AscendantRealms
             if (reward.Item != null) items.Add((reward.Item, 1));
             items.Add((EquipmentEnchantments.Essence(), reward.Essence));
             if (reward.Materials > 0) items.Add((EquipmentEnchantments.Material(reward.Material), reward.Materials));
-            if (reward.ScrollChance > 0 && UnityEngine.Random.value < reward.ScrollChance)
-            {
-                int stat = contract.Kind == Kind.Grand ? chosenStat : UnityEngine.Random.Range(0, FusionGameplay.StatScrollStats);
-                items.Add((FusionGameplay.ContractStatScroll(stat, reward.Tier), 1));
-            }
+            // Each scroll rolls its own stat, never one already paid by this claim; the Grand Contract's is the stat the
+            // player picks.
+            var rolled = new HashSet<int>();
+            for (int i = 0; i < reward.Scrolls; i++)
+                if (reward.ScrollChance > 0f && RandomScrollChance() < reward.ScrollChance)
+                {
+                    int stat = contract.Kind == Kind.Grand ? chosenStat : RandomScrollStat();
+                    for (int retry = 0; retry < 20 && contract.Kind != Kind.Grand && !rolled.Add(stat); retry++) stat = RandomScrollStat();
+                    items.Add((FusionGameplay.ContractStatScroll(stat, reward.Tier), 1));
+                }
             if (!Give(inventory, items, out message)) return false;
             inventory.Gold += reward.Gold;
             inventory.UpdatePlayerInventory();
@@ -387,7 +412,7 @@ namespace AscendantRealms
         // What the seal shop sells this player now: the piece is from the tiered dungeon nearest their level.
         internal static Item ShopItem(Purchase what, Stats player, Item.SlotType slot, int stat)
         {
-            int tier = HeroicRewards.ActiveTier;
+            int tier = ContractTier;
             return what switch
             {
                 Purchase.Piece => player == null ? null : RewardFor(BestDungeon(player), slot, tier, player, CurrentPeriod * 101 + Purchases),
@@ -408,7 +433,7 @@ namespace AscendantRealms
             if (item == null) { message = "Nothing for that slot yet."; return false; }
             var items = new List<(Item Item, int Count)> { (item, what == Purchase.Essence ? ShopEssenceCount : 1) };
             if (what == Purchase.Essence)
-                items.Add((EquipmentEnchantments.Material(EquipmentEnchantments.ContractMaterial(HeroicRewards.ActiveTier)), 1));
+                items.Add((EquipmentEnchantments.Material(EquipmentEnchantments.ContractMaterial(ContractTier)), 1));
             if (!Give(inventory, items, out message)) return false;
             Seals -= price;
             Purchases++;
@@ -500,7 +525,10 @@ namespace AscendantRealms
             int tier = HeroicRewards.ActiveTier;
             bool dungeon = DungeonClear.IsDungeon(scene);
             bool tiered = TierBossMechanics.Tiered(scene);
-            var standard = new List<Kind> { Kind.Relics, Kind.Patrol };
+            // Each grade's kinds and how much each asks; harder grades ask more of the same kinds.
+            var easy = new List<Kind> { Kind.Relics, Kind.Patrol };
+            var medium = new List<Kind> { Kind.Relics, Kind.Patrol };
+            if (hunts.Count > 0) medium.Add(Kind.Hunt);
             var veteran = new List<Kind> { Kind.Cull };
             if (hunts.Count > 0) veteran.Add(Kind.Hunt);
             if (dungeon) veteran.Add(Kind.Clear);
@@ -508,29 +536,47 @@ namespace AscendantRealms
             if (dungeon) elite.Add(Kind.Swift);
             if (tiered && tier >= TierBossMechanics.BlowTier) elite.Add(Kind.Untouched);
             if (tiered && tier >= TierBossMechanics.RitualTier) elite.Add(Kind.Ritual);
-            // One of each grade first, then any; hunts can name different bosses.
-            var pools = new[] { standard, veteran, elite };
-            var kinds = pools.SelectMany(pool => pool).ToList();
-            long baseId = rotation * 1000 + (StableHash(scene) & 0x7fffffff) % 100 * 10;
-            for (int i = 0, attempts = 0; result.Count < Offers && attempts < 60; attempts++)
+            var impossible = new List<Kind>(elite) { Kind.Cull };
+            List<Kind> PoolOf(Grade grade) => grade switch
             {
-                var pool = i < pools.Length ? pools[i] : kinds;
-                var kind = pool[random.Next(pool.Count)];
-                var contract = new Contract { Id = baseId + result.Count, Kind = kind, Scene = scene, Needed = 1 };
-                switch (kind)
+                Grade.Easy => easy,
+                Grade.Medium => medium,
+                Grade.Veteran => veteran,
+                Grade.Elite => elite,
+                _ => impossible
+            };
+            int NeededFor(Kind kind, Grade grade) => (kind, grade) switch
+            {
+                (Kind.Relics, Grade.Easy) => 3 + random.Next(2),
+                (Kind.Relics, _) => 6 + random.Next(3),
+                (Kind.Patrol, Grade.Easy) => 8 + 2 * random.Next(3),
+                (Kind.Patrol, _) => 18 + 2 * random.Next(3),
+                (Kind.Cull, Grade.Impossible) => 2 * CullKills,
+                (Kind.Cull, _) => CullKills,
+                (Kind.Onslaught, Grade.Impossible) => 45,
+                (Kind.Onslaught, _) => OnslaughtKills,
+                (Kind.Untouched, Grade.Impossible) => 2,
+                (Kind.Ritual, Grade.Impossible) => 3,
+                (Kind.Ritual, _) => 2,
+                _ => 1
+            };
+            long baseId = rotation * 1000 + (StableHash(scene) & 0x7fffffff) % 100 * 10;
+            foreach (var grade in OfferGrades)
+            {
+                var pool = PoolOf(grade);
+                for (int attempt = 0; attempt < 12; attempt++)
                 {
-                    case Kind.Hunt: contract.Target = hunts[random.Next(hunts.Count)]; break;
-                    case Kind.Ritual: contract.Needed = 2; break;
-                    case Kind.Relics: contract.Needed = 5; break;
-                    case Kind.Patrol: contract.Needed = 15; break;
-                    case Kind.Cull: contract.Needed = CullKills; break;
-                    case Kind.Onslaught: contract.Needed = OnslaughtKills; break;
+                    var kind = pool[random.Next(pool.Count)];
+                    var contract = new Contract { Id = baseId + result.Count, Kind = kind, Grade = grade, Scene = scene };
+                    contract.Needed = NeededFor(kind, grade);
+                    if (kind == Kind.Hunt) contract.Target = hunts[random.Next(hunts.Count)];
+                    // No two offers alike: same kind and target is allowed only at a different size or grade.
+                    if (result.Any(other => other.Kind == contract.Kind && other.Target == contract.Target
+                        && (other.Needed == contract.Needed || other.Grade == grade && kind == Kind.Hunt))) continue;
+                    result.Add(contract);
+                    break;
                 }
-                if (result.Any(other => other.Kind == contract.Kind && other.Target == contract.Target)) continue;
-                result.Add(contract);
-                i++;
-            }
-            return result.OrderBy(contract => contract.Grade).ToList();
+            }            return result.OrderBy(contract => contract.Grade).ToList();
         }
         private static int StableHash(string text)
         {
@@ -568,11 +614,11 @@ namespace AscendantRealms
             Kind.Clear => $"Complete a full clear of {ZoneName(contract.Scene)}.",
             Kind.Cull => $"Defeat {contract.Needed} enemies near your level in {ZoneName(contract.Scene)}.",
             Kind.Onslaught => $"Defeat {contract.Needed} enemies near your level in {ZoneName(contract.Scene)} within {OnslaughtMinutes} minutes of the first.",
-            Kind.Swift => $"Complete a full clear of {ZoneName(contract.Scene)} within {SwiftMinutes} minutes of your first kill there.",
+            Kind.Swift => $"Complete a full clear of {ZoneName(contract.Scene)} within {SwiftLimit(contract)} minutes of your first kill there.",
             Kind.Ritual => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.RitualTier}+), break a boss's channel {contract.Needed} times (see the boss journal in the Dungeon Finder).",
-            Kind.Grand => $"Fully clear {contract.Needed} different dungeons at Heroic Tier {(active.Contains(contract) ? contract.Tier : HeroicRewards.ActiveTier)} or higher this week."
+            Kind.Grand => $"Fully clear {contract.Needed} different dungeons at Heroic Tier {(active.Contains(contract) ? contract.Tier : ContractTier)} or higher this week."
                 + (contract.Cleared.Count > 0 ? " Cleared: " + string.Join(", ", contract.Cleared.Select(ZoneName)) + "." : ""),
-            _ => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.BlowTier}+), defeat a boss without being hit by any of its moves."
+            _ => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.BlowTier}+), defeat {(contract.Needed > 1 ? contract.Needed + " bosses" : "a boss")} without being hit by any of their moves."
         };
 
         internal static string SlotName(Item.SlotType slot) => slot switch
@@ -625,6 +671,7 @@ namespace AscendantRealms
                         };
                         if (fields.Length >= 10)
                             foreach (var scene in fields[9].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) contract.Cleared.Add(scene);
+                        contract.Grade = fields.Length >= 11 && Enum.TryParse(fields[10], out Grade saved) ? saved : LegacyGrade(contract.Kind);
                         // A Grand Contract lasts its week.
                         if (contract.Kind != Kind.Grand || contract.Id == GrandId(CurrentWeek)) active.Add(contract);
                     }
@@ -652,7 +699,7 @@ namespace AscendantRealms
                     text.Append(string.Join("|", "active", contract.Id.ToString(CultureInfo.InvariantCulture), contract.Kind, contract.Scene ?? "",
                         contract.Target ?? "", contract.Needed.ToString(CultureInfo.InvariantCulture),
                         contract.Progress.ToString(CultureInfo.InvariantCulture), contract.Slot,
-                        contract.Tier.ToString(CultureInfo.InvariantCulture), string.Join(",", contract.Cleared))).Append('\n');
+                        contract.Tier.ToString(CultureInfo.InvariantCulture), string.Join(",", contract.Cleared), contract.Grade)).Append('\n');
                 string temporary = path + ".tmp";
                 File.WriteAllText(temporary, text.ToString(), new UTF8Encoding(false));
                 if (File.Exists(path)) File.Replace(temporary, path, null);

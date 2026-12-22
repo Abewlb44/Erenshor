@@ -84,8 +84,31 @@ namespace AscendantRealms
             log("Offers: " + string.Join("; ", offers.Select(offer => $"[{offer.Grade}] {DungeonContracts.Title(offer)}")));
             check(offers.Length >= 4, $"at least 4 offers ({offers.Length})");
             check(offers.All(offer => offer.Scene == scene), "every offer is for this area");
-            check(offers.Any(offer => offer.Grade == DungeonContracts.Grade.Standard) && offers.Any(offer => offer.Grade == DungeonContracts.Grade.Veteran),
-                "offers include Standard and Veteran contracts");
+            string lineup = string.Join(", ", offers.Select(offer => offer.Grade));
+            check(lineup == string.Join(", ", DungeonContracts.OfferGrades), $"offers run Easy x3, Medium x2, Veteran, Elite, Impossible ({lineup})");
+            foreach (var offer in offers) log($"  [{offer.Grade}] {DungeonContracts.Title(offer)}: {DungeonContracts.Describe(offer)}");
+            // Rewards climb with the grade, and with the Heroic Tier.
+            var byGrade = offers.GroupBy(offer => offer.Grade).Select(group => (Grade: group.Key, Reward: DungeonContracts.RewardOf(group.First(), player))).ToArray();
+            foreach (var (g, r) in byGrade)
+                log($"  {g} at Tier {r.Tier}: {r.Gold:N0} gold, {r.Experience:N0} xp, {r.Essence} essence, {r.Materials} {r.Material}, {r.Scrolls}x{r.ScrollChance:P0} scroll, {r.Seals} seals");
+            check(byGrade.Zip(byGrade.Skip(1), (a, b) => b.Reward.Gold > a.Reward.Gold && b.Reward.Essence >= a.Reward.Essence && b.Reward.Seals >= a.Reward.Seals).All(up => up),
+                "gold, essence and seals rise with each grade");
+            {
+                var probe = offers.Last();
+                foreach (var leftover in DungeonContracts.Active.ToArray()) DungeonContracts.Abandon(leftover);
+                ((HashSet<long>)AccessTools.Field(typeof(DungeonContracts), "taken").GetValue(null)).Clear();
+                check(DungeonContracts.Accept(probe, Item.SlotType.Head, out string probeMessage), "accepted the Impossible offer: " + probeMessage);
+                var held = DungeonContracts.Active.Last();
+                held.Tier = 0; var tier0 = DungeonContracts.RewardOf(held, player);
+                held.Tier = 5; var tier5 = DungeonContracts.RewardOf(held, player);
+                log($"  Impossible at Tier 0: {tier0.Gold:N0} gold, {tier0.Essence} essence, {tier0.Materials} materials, {tier0.Seals} seals; Tier 5: {tier5.Gold:N0}, {tier5.Essence}, {tier5.Materials}, {tier5.Seals}");
+                check(tier5.Gold > tier0.Gold && tier5.Essence > tier0.Essence && tier5.Materials > tier0.Materials && tier5.Seals > tier0.Seals,
+                    "every reward grows with the Heroic Tier");
+                log($"  Tiers: effective {HeroicRewards.ActiveTier}, chosen {HeroicRewards.SelectedTier}, contracts {DungeonContracts.ContractTier}");
+                DungeonContracts.Abandon(held);
+            }
+            var rolled = Enumerable.Range(0, 60).Select(_ => DungeonContracts.RandomScrollStat()).Distinct().Count();
+            check(rolled >= Math.Min(4, FusionGameplay.StatScrollStats), $"stat scrolls roll random stats ({rolled} different in 60 rolls)");
 
             // Room for the rewards.
             foreach (var spare in inventory.StoredSlots.Where(entry => entry != null && !entry.TrashSlot && entry.MyItem != inventory.Empty).Reverse().Take(10))

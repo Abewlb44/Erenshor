@@ -9,8 +9,9 @@ using UnityEngine;
 // seal shop on the other. Rewards are shown as item icons; hovering one opens the game's own item window with its stats.
 public partial class AscendantRealmsPlugin
 {
-    private static readonly Color VeteranColor = new Color(.55f, .80f, 1f), EliteColor = new Color(.86f, .62f, 1f),
-        GrandColor = new Color(1f, .62f, .36f);
+    private static readonly Color EasyColor = new Color(.62f, .92f, .55f), MediumColor = new Color(.98f, .90f, .52f),
+        VeteranColor = new Color(.55f, .80f, 1f), EliteColor = new Color(.86f, .62f, 1f),
+        ImpossibleColor = new Color(1f, .38f, .38f), GrandColor = new Color(1f, .62f, .36f);
     private const float Cell = 44f, RowHeight = 100f;
     private Rect contractButton, contractWindow;
     private bool contractsOpen, sealShop;
@@ -46,7 +47,10 @@ public partial class AscendantRealmsPlugin
 
     private static Color GradeColor(DungeonContracts.Grade grade) => grade switch
     {
+        DungeonContracts.Grade.Easy => EasyColor,
+        DungeonContracts.Grade.Medium => MediumColor,
         DungeonContracts.Grade.Veteran => VeteranColor,
+        DungeonContracts.Grade.Impossible => ImpossibleColor,
         DungeonContracts.Grade.Elite => EliteColor,
         DungeonContracts.Grade.Grand => GrandColor,
         _ => AtlasBoardSkin.Light
@@ -136,9 +140,11 @@ public partial class AscendantRealmsPlugin
         }
         if (reward.ScrollChance > 0f)
         {
-            // The Grand Contract pays the stat picked above; the others roll one.
-            var scroll = FusionGameplay.ContractStatScroll(grand ? contractStat : 0, reward.Tier);
-            RewardCell(x, y, scroll, grand ? null : reward.ScrollChance >= 1f ? "?" : $"{reward.ScrollChance * 100:0}%");
+            // The Grand Contract pays the stat picked above; the others roll a random stat, so their icon cycles.
+            int shown = grand ? contractStat : (int)(Time.realtimeSinceStartup / 1.2f) % FusionGameplay.StatScrollStats;
+            var scroll = FusionGameplay.ContractStatScroll(shown, reward.Tier);
+            string odds = reward.ScrollChance >= 1f ? "?" : $"{reward.ScrollChance * 100:0}%";
+            RewardCell(x, y, scroll, grand ? null : reward.Scrolls > 1 ? $"{reward.Scrolls}×{odds}" : odds);
             x += Cell + 6;
         }
         string extra = $"{reward.Gold:N0} gold\n{reward.Experience:N0} xp · {reward.Seals} seal{(reward.Seals == 1 ? "" : "s")}";
@@ -263,10 +269,12 @@ public partial class AscendantRealmsPlugin
         GUIStyle style, Stats player, Item.SlotType slot)
     {
         var grade = contract.Grade;
-        Text(new Rect(3, y, inner - 130, 22), $"[{DungeonContracts.GradeName(grade)}] {DungeonContracts.Title(contract)}{suffix}", detail,
+        var reward = DungeonContracts.Preview(contract, slot, player);
+        string tierTag = reward.Tier > 0 ? $" · Tier {reward.Tier}" : "";
+        Text(new Rect(3, y, inner - 130, 22), $"[{DungeonContracts.GradeName(grade)}{tierTag}] {DungeonContracts.Title(contract)}{suffix}", detail,
             enabled ? GradeColor(grade) : AtlasBoardSkin.Muted);
         Text(new Rect(3, y + 21, inner - 130, 22), DungeonContracts.Describe(contract), detail, AtlasBoardSkin.Muted);
-        RewardRow(3, y + 47, inner - 130, DungeonContracts.Preview(contract, slot, player), grade == DungeonContracts.Grade.Grand);
+        RewardRow(3, y + 47, inner - 130, reward, grade == DungeonContracts.Grade.Grand);
         bool was = GUI.enabled;
         GUI.enabled = was && enabled;
         bool pressed = GUI.Button(new Rect(inner - 112, y + 40, 104, 28), button, style);

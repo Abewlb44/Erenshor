@@ -42,6 +42,9 @@ namespace AscendantRealms
                 ?? AccessTools.DeclaredPropertyGetter(provider, "DifficultyScale");
             if (difficulty == null) return;
             activeTier = (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), difficulty);
+            var chosen = AccessTools.DeclaredPropertyGetter(provider, "DifficultyScale");
+            if (chosen != null && chosen.IsStatic && chosen.ReturnType == typeof(int) && chosen.GetParameters().Length == 0)
+                selectedTier = (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), chosen);
             var test = Method("ErenshorDifficultyMod.NPCClassificationHelpers", "IsTrialTestEnemy", new[] { typeof(NPC) });
             isTrialTestEnemy = test == null ? null : (Func<NPC, bool>)Delegate.CreateDelegate(typeof(Func<NPC, bool>), test);
             var credit = Method("ErenshorDifficultyMod.NPCClassificationHelpers", "HasPlayerOrRaidKillCredit", new[] { typeof(NPC) });
@@ -123,6 +126,9 @@ namespace AscendantRealms
             (1f + SpellXpPerTier * tier) * RebirthBonuses.XpMultiplier(player);
 
         internal static int ActiveTier => activeTier?.Invoke() ?? 0;
+        // The tier the player has chosen, whatever the zone they stand in reads.
+        internal static int SelectedTier => selectedTier?.Invoke() ?? ActiveTier;
+        private static Func<int> selectedTier;
 
         private static int CrystalMinimumEnemyLevel(int tier) => tier > 0 ? 0 : 33;
 
@@ -298,6 +304,7 @@ namespace AscendantRealms
         internal static void Disconnect()
         {
             activeTier = null;
+            selectedTier = null;
             isTrialTestEnemy = null;
             hasKillCredit = null;
             coinOwner = null;

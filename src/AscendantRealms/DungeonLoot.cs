@@ -335,6 +335,7 @@ namespace AscendantRealms
         {
             if (IsAttuned(entry)) return AttunedGear(table, family, tier, entry);
             if (IsSignature(entry)) return SignatureGear(table, tier, entry);
+            if (IsPetGear(entry)) return PetGearBase(table, family, tier);
             var used = new bool[Bases.Length];
             int choice = 0;
             for (int i = 0; i <= entry; i++)
@@ -521,6 +522,11 @@ namespace AscendantRealms
                 loot.ActualDrops.Add(signature);
                 loot.ActualDropsQual.Add(1);
             }
+            if (boss && !catalog && RollPetGear(table, family, tier, GameData.PlayerStats) is Item petPiece)
+            {
+                loot.ActualDrops.Add(petPiece);
+                loot.ActualDropsQual.Add(1);
+            }
         }
 
         internal static Item Drop(int family, int tier, int entry) => Drop(Krakengard, family, tier, entry);
@@ -625,7 +631,8 @@ namespace AscendantRealms
             var seen = new HashSet<string>(StringComparer.Ordinal);
             int own = Array.IndexOf(SignatureClasses, GameData.PlayerStats?.CharacterClass?.DisplayName);
             var signatures = own >= 0 ? new[] { SignatureEntry + own } : Array.Empty<int>();
-            foreach (int entry in BossEntries(table, family, tier, 1).Distinct().Concat(AttunedEntries(table, family, tier)).Concat(signatures))
+            foreach (int entry in BossEntries(table, family, tier, 1).Distinct().Concat(AttunedEntries(table, family, tier)).Concat(signatures)
+                .Concat(new[] { PetEntryOf(table, family, tier) }))
             {
                 Item item;
                 try { item = Drop(table, IsSignature(entry) ? SignatureFamily(table) : family, tier, entry); }
@@ -706,7 +713,7 @@ namespace AscendantRealms
                 item.ItemName += " " + AttunementOf(entry).Suffix;
                 if (EmpowerGrade(entry, tier) > 0) item.ItemName = GradeNames[EmpowerGrade(entry, tier)] + " " + item.ItemName;
             }
-            else if (Enumerable.Range(0, entry).Any(previous => BaseIndex(table, familyIndex, visualTier, previous) == gear))
+            else if (entry < AttunedEntry && Enumerable.Range(0, entry).Any(previous => BaseIndex(table, familyIndex, visualTier, previous) == gear))
                 item.ItemName += $" {entry + 1}";
             if (visualTier != tier) item.ItemName += $" (T{tier})";
             item.name = item.ItemName;
@@ -781,7 +788,8 @@ namespace AscendantRealms
                 if (templates.TryGetValue("Vithean Sea Salt Ring", out Item everyone)) item.Classes = AttunedClasses(entry, everyone.Classes);
             }
             if (IsSignature(entry)) ApplySignature(item, table, tier, visualTier, entry, gear, template);
-            ApplyAffixes(item, table, familyIndex, tier, entry);
+            if (IsPetGear(entry)) ApplyPetGear(item, table, familyIndex, tier, entry, gear, template);
+            ApplyAffixes(item);
             return Resolved[id] = item;
         }
 
@@ -815,6 +823,7 @@ namespace AscendantRealms
             item.PR = Scale(template.PR);
             item.VR = Scale(template.VR);
             if (table.BaseItemLevel > 0) item.ItemLevel = table.BaseItemLevel + 1;
+            ApplyAffixes(item);
             return item;
         }
     }

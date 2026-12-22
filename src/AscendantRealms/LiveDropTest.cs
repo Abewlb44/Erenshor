@@ -1087,6 +1087,13 @@ namespace AscendantRealms
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }
+            // pets=1: pet gear on a real summoned pet, then stop.
+            if (settings.TryGetValue("pets", out var petSetting) && petSetting == "1")
+            {
+                foreach (var step in PetGearTest.Steps(player, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // reaver=1: the Reaver's own spell tiers and stance mastery, then stop.
             if (settings.TryGetValue("reaver", out var reaverSetting) && reaverSetting == "1")
             {
@@ -1418,7 +1425,8 @@ namespace AscendantRealms
                 if (!decoded) continue;
                 if (boss)
                 {
-                    check(f2 == family && item.RareItem, $"{who}: {item.ItemName} is this boss's gear");
+                    // Signature pieces are one item for the whole dungeon, whichever boss drops them.
+                    check(f2 == (IsSignature(entry) ? SignatureFamily(table) : family) && item.RareItem, $"{who}: {item.ItemName} is this boss's gear");
                     if (IsAttuned(entry))
                     {
                         attuned++;

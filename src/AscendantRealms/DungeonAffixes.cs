@@ -15,20 +15,21 @@ namespace AscendantRealms
     // that function gives every piece in a dungeon tier a different combination.
     internal static partial class DungeonLoot
     {
-        internal enum AffixHook { Native, Atlas, Enchant, Block }
+        internal enum AffixHook { Native, Atlas, Enchant, Block, Pet }
 
         internal readonly struct Affix
         {
             internal readonly AffixHook Hook;
             internal readonly AtlasStat Atlas;
             internal readonly EquipmentEnchantments.Kind Enchant;
-            internal Affix(AffixHook hook, AtlasStat atlas = default, EquipmentEnchantments.Kind enchant = default)
+            internal readonly PetStat Pet;
+            internal Affix(AffixHook hook, AtlasStat atlas = default, EquipmentEnchantments.Kind enchant = default, PetStat pet = default)
             {
-                Hook = hook; Atlas = atlas; Enchant = enchant;
+                Hook = hook; Atlas = atlas; Enchant = enchant; Pet = pet;
             }
         }
 
-        // Append only: a piece's mix is derived from positions in this list.
+        // Fixed: a piece's mix is derived from positions in this list and its length, so any change rerolls every piece.
         internal static readonly Affix[] AffixPool = BuildAffixPool();
 
         private static Affix[] BuildAffixPool()
@@ -63,14 +64,15 @@ namespace AscendantRealms
                 AtlasStat.MagicDamage, AtlasStat.VoidDamage, AtlasStat.BloodDamage, AtlasStat.WaterDamage
             }) pool.Add(new Affix(AffixHook.Atlas, atlas: stat));
             pool.Add(new Affix(AffixHook.Block));
+            foreach (PetStat stat in Enum.GetValues(typeof(PetStat))) pool.Add(new Affix(AffixHook.Pet, pet: stat));
             return pool.ToArray();
         }
 
         internal const float BlockReduction = .5f;
         private const float BlockCap = 35f;
 
-        private static readonly Dictionary<string, (int Index, int Amount)[]> AffixCache =
-            new Dictionary<string, (int, int)[]>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, (Affix Affix, int Amount)[]> AffixCache =
+            new Dictionary<string, (Affix, int)[]>(StringComparer.Ordinal);
 
         internal static int AffixCount(int tier, bool boss) => !boss ? 2 : tier >= 6 ? 4 : 3;
 
@@ -81,18 +83,31 @@ namespace AscendantRealms
         {
             AffixHook.Atlas => Math.Max(1, Mathf.RoundToInt(AttunedSecondary(tier) * (boss ? 1.25f : 1f))),
             AffixHook.Block => 2 + tier / 2 + (boss ? 1 : 0),
+            AffixHook.Pet => PetStatAmount(affix.Pet, tier, boss ? .65f : .5f),
             _ => Math.Max(1, Mathf.RoundToInt(EquipmentEnchantments.Percent(affix.Enchant, AffixTier(tier, boss))))
         };
 
-        // A piece's place among the pieces of its dungeon tier: family and a compact form of its entry.
-        private static int PieceIndex(int family, int entry)
-        {
-            int compact = entry < AttunedEntry ? Math.Min(entry, 39)
-                : entry < SignatureEntry ? 40 + Math.Min(entry - AttunedEntry, 55)
-                : 96 + Math.Min(entry - SignatureEntry, 15);
-            return family * 112 + compact;
-        }
+        // The entries of ordinary enemies' pieces that are guaranteed their own mix; far more than any enemy's gear pool.
+        internal const int TrashEntries = 100;
 
+        // A piece's place among the pieces of its dungeon tier. Bosses and ordinary enemies are numbered apart, because their
+        // pieces carry different numbers of affixes. An ordinary enemy's piece can also have the previous tier's design, or
+        // at Tier 1 be a promoted vanilla item, which is placed by its ID.
+        private static long PieceIndex(DungeonTable table, int family, int entry, string variant, long combinations)
+        {
+            bool boss = table.Families[family].Boss;
+            int rank = 0;
+            for (int i = 0; i < family; i++) if (table.Families[i].Boss == boss) rank++;
+            if (boss) return rank * 512 + entry;
+            int designs = table.Families.Count(source => !source.Boss) * TrashEntries;
+            if (variant.StartsWith("n", StringComparison.Ordinal))
+            {
+                uint hash = 2166136261;
+                foreach (char character in variant) hash = unchecked((hash ^ character) * 16777619);
+                return designs + hash % (combinations - designs);
+            }
+            return rank * TrashEntries + entry % TrashEntries + (variant == "p" ? designs : 0);
+        }
         private static long Choose(int n, int k)
         {
             if (k < 0 || k > n) return 0;
@@ -121,39 +136,35 @@ namespace AscendantRealms
 
         // Distinct pieces of one dungeon tier map to distinct ranks: rank = index × step + offset (mod the number of
         // combinations), with a step that shares no factor with it.
-        internal static int[] AffixIndices(int tableIndex, int tier, int family, int entry, bool boss)
+        private static int[] AffixIndices(DungeonTable table, int tier, int family, int entry, string variant)
         {
-            int n = AffixPool.Length, k = AffixCount(tier, boss);
+            int n = AffixPool.Length, k = AffixCount(tier, table.Families[family].Boss);
             long combinations = Choose(n, k);
             long step = new long[] { 7919, 7927, 7933, 7937, 104729 }.First(prime => Gcd(prime, combinations) == 1);
-            long offset = (tableIndex * 7919L + tier * 104729L) % combinations;
-            long rank = (PieceIndex(family, entry) * step + offset) % combinations;
-            return Unrank(rank, n, k);
+            long offset = (Array.IndexOf(Tables, table) * 7919L + tier * 104729L) % combinations;
+            return Unrank((PieceIndex(table, family, entry, variant, combinations) * step + offset) % combinations, n, k);
         }
 
-        private static (int Index, int Amount)[] AffixesOf(DungeonTable table, int family, int tier, int entry)
+        // The affixes of a dungeon item, from its original (not enchanted) ID.
+        private static (Affix Affix, int Amount)[] AffixesOf(string id)
         {
-            string key = table.Prefix + family + "_" + tier + "_" + entry;
-            if (AffixCache.TryGetValue(key, out var cached)) return cached;
+            if (AffixCache.TryGetValue(id, out var cached)) return cached;
+            if (!Decode(id, out var table, out int family, out int tier, out int entry, out _))
+                return AffixCache[id] = Array.Empty<(Affix, int)>();
+            var parts = id.Substring(table.Prefix.Length).Split('_');
             bool boss = table.Families[family].Boss;
-            var rolled = AffixIndices(Array.IndexOf(Tables, table), tier, family, entry, boss)
-                .Select(index => (index, AffixAmount(AffixPool[index], tier, boss))).ToArray();
-            return AffixCache[key] = rolled;
+            return AffixCache[id] = AffixIndices(table, tier, family, entry, parts.Length == 5 ? parts[4] : "")
+                .Select(index => (AffixPool[index], AffixAmount(AffixPool[index], tier, boss))).ToArray();
         }
 
-        internal static IReadOnlyList<(Affix Affix, int Amount)> ItemAffixes(Item item)
-        {
-            if (item?.Id == null || !Decode(EquipmentEnchantments.OriginalId(item), out var table, out int family, out int tier, out int entry, out _))
-                return Array.Empty<(Affix, int)>();
-            return AffixesOf(table, family, tier, entry).Select(entry2 => (AffixPool[entry2.Index], entry2.Amount)).ToArray();
-        }
+        internal static IReadOnlyList<(Affix Affix, int Amount)> ItemAffixes(Item item) =>
+            item?.Id == null ? Array.Empty<(Affix, int)>() : AffixesOf(EquipmentEnchantments.OriginalId(item));
 
-        private static void ApplyAffixes(Item item, DungeonTable table, int family, int tier, int entry)
+        private static void ApplyAffixes(Item item)
         {
             var lines = new List<string>();
-            foreach (var (index, amount) in AffixesOf(table, family, tier, entry))
+            foreach (var (affix, amount) in AffixesOf(item.Id))
             {
-                var affix = AffixPool[index];
                 if (affix.Hook == AffixHook.Native)
                     switch (affix.Enchant)
                     {
@@ -170,10 +181,10 @@ namespace AscendantRealms
             }
             item.Lore += "\nAffixes · " + string.Join(" · ", lines);
         }
-
         internal static string AffixText(Affix affix, int amount) => affix.Hook switch
         {
             AffixHook.Atlas => $"+{amount}% {StatName(affix.Atlas)}",
+            AffixHook.Pet => PetStatText(affix.Pet, amount),
             AffixHook.Block => $"+{amount}% block chance (blocks halve a physical hit)",
             AffixHook.Native => affix.Enchant switch
             {
@@ -202,6 +213,7 @@ namespace AscendantRealms
             Array.Clear(AffixAtlasTotals, 0, AffixAtlasTotals.Length);
             Array.Clear(AffixEnchantTotals, 0, AffixEnchantTotals.Length);
             affixBlock = 0f;
+            ClearPetTotals();
             RefreshSignatures();
             var slots = GameData.PlayerStats?.MyInv?.EquipmentSlots;
             if (slots == null) return;
@@ -212,7 +224,9 @@ namespace AscendantRealms
                         case AffixHook.Atlas: AffixAtlasTotals[(int)affix.Atlas] += amount; break;
                         case AffixHook.Enchant: AffixEnchantTotals[(int)affix.Enchant] += amount; break;
                         case AffixHook.Block: affixBlock += amount; break;
+                        case AffixHook.Pet: PetStatTotals[(int)affix.Pet] += amount; break;
                     }
+            AddPetSetBonus();
         }
 
         internal static int AffixAtlasBonus(AtlasStat stat)
@@ -237,6 +251,7 @@ namespace AscendantRealms
         {
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe)),
                 prefix: new HarmonyMethod(typeof(DungeonLoot), nameof(BlockHit)) { priority = Priority.HigherThanNormal });
+            FusionGameplay.InstallPetGear(harmony);
         }
 
         internal static int LastBlocked;

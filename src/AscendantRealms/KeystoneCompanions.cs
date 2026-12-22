@@ -214,8 +214,9 @@ namespace AscendantRealms
         private int AlphaDamageFor(Character pet, bool physical) =>
             HasAlpha(pet) && alphaStrike.Caster == !physical ? AlphaDamageBonus(alphaStrike.Rank) : 0;
 
-        private float AlphaDelay(Character pet, bool caster) => HasAlpha(pet) && alphaStrike.Caster == caster
-            ? 1f / (1f + AlphaSpeed(alphaStrike.Rank) / 100f) : 1f;
+        // Alpha Strike and the speed from worn pet gear share one attack and cast delay.
+        private float AlphaDelay(Character pet, bool caster) =>
+            1f / (1f + ((HasAlpha(pet) && alphaStrike.Caster == caster ? AlphaSpeed(alphaStrike.Rank) : 0f) + PetGearHaste(pet)) / 100f);
 
         internal static float AlphaCompanionCastTime(float time, Stats caster) =>
             time * (active?.AlphaDelay(caster?.Myself, caster: true) ?? 1f);

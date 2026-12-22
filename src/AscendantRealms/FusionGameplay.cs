@@ -1900,6 +1900,7 @@ namespace AscendantRealms
             if (!summonsInTransit)
             {
                 UpdateGroveSummons(player);
+                UpdatePetGear(player);
                 RefreshSummonMastery(player);
             }
             RefreshSpellbookMastery();

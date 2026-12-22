@@ -128,7 +128,8 @@ namespace AscendantRealms
         internal static int SignaturePercent(Signature signature, int tier) => Mathf.RoundToInt((5 + 2 * tier) * signature.Weight);
         private static int SignatureStatAmount(int tier) => AttunedPrimary(tier);
 
-        // The signature pieces belong to the dungeon's last boss.
+        // Every boss of a dungeon can drop its signature pieces. Their IDs all use one boss family, so a piece is the same item
+        // whichever boss dropped it.
         private static int SignatureFamily(DungeonTable table)
         {
             for (int family = table.Families.Length - 1; family >= 0; family--)
@@ -162,6 +163,7 @@ namespace AscendantRealms
             if (templates.TryGetValue("Vithean Sea Salt Ring", out Item everyone))
                 item.Classes = everyone.Classes.Where(kind => kind != null && kind.DisplayName == className).ToList();
             var stats = SignatureStats[classIndex];
+            item.Lore = item.Lore.Replace($"\nBoss drop · {table.Families[SignatureFamily(table)].Name}", $"\nBoss drop · any boss of {table.Name}");
             item.Lore += $"\n{className} signature · +{SignaturePercent(signature, tier)}% damage with {signature.Covers}"
                 + $" · +{SignatureStatAmount(tier)}% {StatName(stats[0])} · +{SignatureStatAmount(tier)}% {StatName(stats[1])}";
         }
@@ -195,8 +197,9 @@ namespace AscendantRealms
             foreach (var slot in slots)
             {
                 var item = slot?.MyItem;
-                if (item?.Id == null || !Decode(EquipmentEnchantments.OriginalId(item), out var table, out _, out int tier, out int entry, out _)
-                    || !IsSignature(entry)) continue;
+                if (item?.Id == null || !Decode(EquipmentEnchantments.OriginalId(item), out var table, out _, out int tier, out int entry, out _)) continue;
+                if (IsPetGear(entry)) AddPetPiece(tier, entry);
+                if (!IsSignature(entry)) continue;
                 int classIndex = SignatureClass(entry);
                 var signature = SignatureOf(table, tier, classIndex);
                 activeSignatures.Add((signature, SignaturePercent(signature, tier)));

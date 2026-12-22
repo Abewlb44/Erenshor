@@ -24,8 +24,9 @@ namespace AscendantRealms
             var owner = GameData.PlayerStats;
             if (pet == null || owner == null || pet == owner || pet.Myself == null || pet.Myself.Master != owner.Myself) return;
             float power = PetLevelPower(owner.Level);
-            if (power <= 0f) return;
-            pet.CurrentMaxHP = Mathf.RoundToInt(pet.CurrentMaxHP * (1f + PetLevelHealthPercent * power / 100f));
+            float gear = DungeonLoot.PetBonus(DungeonLoot.PetStat.Health);
+            if (power <= 0f && gear <= 0f) return;
+            pet.CurrentMaxHP = Mathf.RoundToInt(pet.CurrentMaxHP * (1f + (PetLevelHealthPercent * power + gear) / 100f));
             armor = Mathf.RoundToInt(armor * (1f + PetLevelArmorPercent * power / 100f));
         }
     }

@@ -611,6 +611,12 @@ namespace AscendantRealms
                     && (tier == 1 ? parts[4].Length > 1 && parts[4][0] == 'n' : parts[4] == "p"));
         }
 
+        // For tests: a dozen designs from every source of every dungeon at one tier.
+        internal static IEnumerable<Item> SamplePieces(int tier) => Tables.SelectMany(table => Enumerable.Range(0, table.Families.Length)
+            .SelectMany(family => Enumerable.Range(0, 12).Select(entry =>
+                GameData.ItemDB.GetItemByID($"{table.Prefix}{family}_{tier}_{entry}_{(family * 5 + entry) % Bases.Length}"))))
+            .Where(IsDungeonGear);
+
         internal static int Rarity(Item item) => item?.Id != null
             && Decode(EquipmentEnchantments.OriginalId(item), out var table, out int family, out int tier, out _, out _)
             ? tier + (table.Families[family].Boss ? 1 : 0) : LevelGearRarity(item);
@@ -665,6 +671,16 @@ namespace AscendantRealms
             (1 + 4 * Mathf.Clamp(tier, 0, TierNames.Length)) * (tier > 0 && boss ? 1.15m : 1m);
 
         internal static float Budget(int tier, bool boss) => (float)StatBudget(tier, boss);
+
+        // Resistance is a percentage with a cap, so on StatBudget one piece would max it. It grows by a fifth of the item's own
+        // value a tier instead, slightly slower than enemies push through it (DefensePressure), and the part of an item's own
+        // resistance above 12 counts 40%. It takes several pieces at every tier to reach the cap.
+        internal static int ResistBudget(int value, int tier, bool boss, float scale = 1f)
+        {
+            if (value <= 0) return value;
+            float own = value <= 12 ? value : 12f + .4f * (value - 12);
+            return Mathf.Max(1, Mathf.RoundToInt(own * (1f + .2f * Mathf.Clamp(tier, 0, TierNames.Length)) * (tier > 0 && boss ? 1.15f : 1f) * scale));
+        }
 
         private static float PriceBudget(int tier, bool boss) =>
             1.10f * Mathf.Pow((1f + 1.5f * tier) / 2.5f, .47f) * (boss ? 1.15f : 1f);
@@ -760,10 +776,11 @@ namespace AscendantRealms
             item.Wis = Scale(template.Wis + (gear is 5 or 13 or 14 ? 2 : 0));
             item.Cha = Scale(template.Cha + (gear is 4 or 12 ? 2 : 0));
             item.Res = Scale(template.Res);
-            item.MR = Scale(template.MR + (gear is 1 or 11 ? 2 : 0));
-            item.ER = Scale(template.ER + (gear is 2 or 9 or ShieldBase ? 2 : 0));
-            item.PR = Scale(template.PR + (gear is 5 or 8 ? 2 : 0));
-            item.VR = Scale(template.VR + (gear is 12 or 15 ? 2 : 0));
+            int Resist(int value) => ResistBudget(value, tier, family.Boss, table.BudgetScale);
+            item.MR = Resist(template.MR + (gear is 1 or 11 ? 2 : 0));
+            item.ER = Resist(template.ER + (gear is 2 or 9 or ShieldBase ? 2 : 0));
+            item.PR = Resist(template.PR + (gear is 5 or 8 ? 2 : 0));
+            item.VR = Resist(template.VR + (gear is 12 or 15 ? 2 : 0));
             item.ItemValue = Mathf.Max(1, Mathf.RoundToInt(template.ItemValue * PriceBudget(tier, family.Boss) * table.BudgetScale));
             if (item.Instrument)
             {
@@ -815,10 +832,10 @@ namespace AscendantRealms
             item.Wis = Scale(template.Wis);
             item.Cha = Scale(template.Cha);
             item.Res = Scale(template.Res);
-            item.MR = Scale(template.MR);
-            item.ER = Scale(template.ER);
-            item.PR = Scale(template.PR);
-            item.VR = Scale(template.VR);
+            item.MR = ResistBudget(template.MR, 1, false, table.BudgetScale);
+            item.ER = ResistBudget(template.ER, 1, false, table.BudgetScale);
+            item.PR = ResistBudget(template.PR, 1, false, table.BudgetScale);
+            item.VR = ResistBudget(template.VR, 1, false, table.BudgetScale);
             if (table.BaseItemLevel > 0) item.ItemLevel = table.BaseItemLevel + 1;
             ApplyAffixes(item);
             return item;

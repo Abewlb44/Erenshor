@@ -52,6 +52,15 @@ namespace AscendantRealms
             return IsAdvancedAscended(quality) ? quality - AscendedOffset : -1;
         }
 
+        // How much stronger a rank makes everything on an item: its stats, affixes, enchantments and effects. Every step adds more
+        // than the one before: +5% at +1, +35% at +5, +95% at +10.
+        internal static float Growth(int rank)
+        {
+            int steps = Math.Max(0, Math.Min(MaxRank, rank));
+            return .05f * steps + .005f * steps * (steps - 1);
+        }
+        internal static float Power(int rank) => 1f + Growth(rank);
+
         internal static int StandardQuality(int rank) => rank == 0 ? 1 : StandardOffset + rank;
 
         internal static int RepairInvalidLootQuality(Item item, int quality)

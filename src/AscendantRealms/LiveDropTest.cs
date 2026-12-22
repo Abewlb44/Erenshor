@@ -187,7 +187,7 @@ namespace AscendantRealms
             if (grand != null && DungeonContracts.Accept(grand, Item.SlotType.Ring, out message))
             {
                 var held = DungeonContracts.Active.First(entry => entry.Kind == DungeonContracts.Kind.Grand);
-                foreach (var cleared in new[] { "Krakengard", "Glowmere", "Undercity" }) held.Cleared.Add(cleared);
+                foreach (var cleared in new[] { "Krakengard", "Glowmere", "Undercity", "Bonepits" }) held.Cleared.Add(cleared);
                 held.Progress = held.Cleared.Count;
                 var scroll = FusionGameplay.ContractStatScroll(3, held.Tier);
                 int scrolls = Count(scroll);
@@ -197,6 +197,25 @@ namespace AscendantRealms
                 check(Count(scroll) == scrolls + 1, $"received the chosen {scroll?.ItemName}");
                 check(reward.Item?.RequiredSlot == Item.SlotType.Ring && DungeonLoot.IsDungeonGear(reward.Item), "Grand ring is a tiered piece");
             }
+
+            // Fused pieces, up to +10, each rank dearer than the last.
+            check(DungeonContracts.ShopRankPrices.Length == EquipmentFusion.MaxRank + 1 && Enumerable.Range(1, EquipmentFusion.MaxRank)
+                .All(r => DungeonContracts.ShopRankPrices[r] > DungeonContracts.ShopRankPrices[r - 1]
+                    && (r == 1 || DungeonContracts.ShopRankPrices[r] - DungeonContracts.ShopRankPrices[r - 1] > DungeonContracts.ShopRankPrices[r - 1] - DungeonContracts.ShopRankPrices[r - 2])),
+                "each fusion rank costs more, by a growing step");
+            foreach (int rank in new[] { 3, 10 })
+            {
+                int price = DungeonContracts.ShopRankPrices[rank];
+                seals.SetValue(null, price - 1);
+                check(!DungeonContracts.Buy(DungeonContracts.Purchase.Piece, Item.SlotType.Chest, 0, out message, rank), $"+{rank} refused one seal short: {message}");
+                seals.SetValue(null, price);
+                check(DungeonContracts.Buy(DungeonContracts.Purchase.Piece, Item.SlotType.Chest, 0, out message, rank), "bought: " + message);
+                var chest = DungeonContracts.ShopItem(DungeonContracts.Purchase.Piece, player, Item.SlotType.Chest, 0);
+                var bag = inventory.StoredSlots.FirstOrDefault(entry => entry?.MyItem != null && entry.MyItem.Id == chest.Id && EquipmentFusion.RankOf(entry.Quantity) == rank);
+                check(bag != null && DungeonContracts.Seals == 0, $"the +{rank} {chest?.ItemName} arrived and cost {price} seals");
+                if (bag != null) { bag.MyItem = inventory.Empty; bag.Quantity = 1; }
+            }
+            inventory.UpdatePlayerInventory();
 
             seals.SetValue(null, 30);
             var charm = DungeonContracts.ShopItem(DungeonContracts.Purchase.Piece, player, Item.SlotType.Charm, 0);
@@ -240,6 +259,10 @@ namespace AscendantRealms
             yield return new WaitForSecondsRealtime(1f);
             AccessTools.Field(type, "sealShop").SetValue(plugin, true);
             yield return new WaitForSecondsRealtime(1.5f);
+            AccessTools.Field(type, "contractScroll").SetValue(plugin, Vector2.zero);
+            AccessTools.Field(type, "shopRank").SetValue(plugin, 10);
+            seals.SetValue(null, 230);
+            yield return new WaitForSecondsRealtime(.5f);
             ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-contracts-{wantedClass}-shop.png"));
             yield return new WaitForSecondsRealtime(1f);
             AccessTools.Field(type, "contractScroll").SetValue(plugin, new Vector2(0, 2000));
@@ -1145,6 +1168,7 @@ namespace AscendantRealms
             // items=1: names and icons of every tiered piece, then stop.
             if (settings.TryGetValue("items", out var itemSetting) && itemSetting == "1")
             {
+                foreach (var step in FusionRankTest.ResistSteps(player, log, Check)) yield return step;
                 var audit = DungeonLoot.WriteItemAudit(Path.Combine(home, "ascendant-item-audit"));
                 Check(audit.Numbered == 0, $"no tiered item has a number in its name ({audit.Numbered})");
                 Check(audit.Repeated == 0, $"no two tiered items of a dungeon share a name ({audit.Repeated})");
@@ -1225,6 +1249,7 @@ namespace AscendantRealms
             // contracts=1: a reward for every slot, a full claim, the seal shop and screenshots of the board, then stop.
             if (settings.TryGetValue("contracts", out var contractSetting) && contractSetting == "1")
             {
+                foreach (var step in FusionRankTest.Steps(scene, player, log, Check)) yield return step;
                 foreach (var step in ContractSteps(scene, tier, wantedClass, home, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;

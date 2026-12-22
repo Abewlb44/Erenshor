@@ -56,7 +56,7 @@ namespace AscendantRealms
                 : "Random core stat on first enchant");
             DrawAffixRow(312, "Secondary", enchanted ? EquipmentEnchantments.DescribeItemSecondary(item, enchantTarget.Quantity, current, tier)
                 : "Choose an effect below");
-            DrawAffixRow(340, "Tertiary", enchanted ? EquipmentEnchantments.DescribeTertiary(spellId, tier, includeSlot: false)
+            DrawAffixRow(340, "Tertiary", enchanted ? EquipmentEnchantments.DescribeTertiary(spellId, tier, includeSlot: false, rank: Math.Max(0, EquipmentFusion.RankOf(enchantTarget.Quantity)))
                 : "Equal chance for each eligible class or Atlas spell");
             if (enchanted && EnchantButton(new Rect(733, 254, 211, 24), "Remove · " + EnchantCost(0),
                 !locked && CanSpend(inventory, essence, 0), theme.Tab))

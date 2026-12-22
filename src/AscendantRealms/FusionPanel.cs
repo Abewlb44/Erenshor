@@ -282,8 +282,8 @@ namespace AscendantRealms
                 GUI.Label(new Rect(84, 184, 885, 26), $"{review.ItemName} +{review.Rank} → +{review.Rank + 1}");
                 string equipped = review.EquippedConsumed > 0 ? $" ({review.EquippedConsumed} equipped)" : "";
                 GUI.Label(new Rect(84, 210, 885, 26), $"Consumes {review.CopyCount} unenchanted +{review.Rank} copies{equipped}.");
-                if (review.EnchantedUpgrades > 0)
-                    GUI.Label(new Rect(84, 235, 885, 24), "This upgrade keeps all enchantments.");
+                GUI.Label(new Rect(84, 235, 885, 24), $"Stats, affixes and effects +{EquipmentFusion.Growth(review.Rank) * 100f:0}% → +{EquipmentFusion.Growth(review.Rank + 1) * 100f:0}%."
+                    + (review.EnchantedUpgrades > 0 ? " This upgrade keeps all enchantments and strengthens them too." : ""));
             }
             float yButton = review.IsBulk ? 570 : 266;
             bool blocked = review.IncludesEquipped && GameData.InCombat;

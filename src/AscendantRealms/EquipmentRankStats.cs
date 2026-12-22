@@ -12,21 +12,25 @@ namespace AscendantRealms
                 nameof(Item.CalcRes), nameof(Item.CalcResists), nameof(Item.CalcDmg) })
                 harmony.Patch(AccessTools.DeclaredMethod(typeof(Item), name, new[] { typeof(int), typeof(int) }),
                     prefix: PatchMethod(nameof(ApplyAdvancedItemQuality)),
-                    postfix: name is nameof(Item.CalcStat) or nameof(Item.CalcDmg) ? PatchMethod(nameof(EnsureTieredRankGrowth)) : null);
+                    postfix: PatchMethod(nameof(GrowWithRank)));
         }
 
-        private static void EnsureTieredRankGrowth(Item __instance, int __0, int __1,
-            MethodBase __originalMethod, ref int __result)
+        // Set while the game's own value is read as a step of a higher rank.
+        private static bool nativeRankValue;
+        // Weapon damage also strengthens many skills and spells, so it grows half as fast.
+        internal const float WeaponDamageGrowth = .5f;
+
+        // Erenshor adds about a point a rank, and nothing at all to weapon damage and Resonance. Every fused item grows by
+        // EquipmentFusion.Growth on top of that, and never by less than a point a rank. Blessed and Ascended items already
+        // have Erenshor's large bonus, so for them the growth is a minimum.
+        private static void GrowWithRank(Item __instance, int __0, int __1, MethodBase __originalMethod, ref int __result)
         {
             int rank = EquipmentFusion.RankOf(__1);
-            if (__0 <= 0 || rank <= 0 || !DungeonLoot.IsDungeonGear(__instance)) return;
-            // Vanilla damage ignores standard fusion ranks, and attributes repeat at several early ranks.
-            int advanced = Math.Max(0, rank - 5);
-            int totalPercent = 100 * rank + 5 * advanced * (advanced + 1);
-            int statPercentPerRank = __originalMethod.Name == nameof(Item.CalcDmg) ? 2 : 5;
-            long stepPercent = Math.Max(100L, (long)__0 * statPercentPerRank);
-            int scaled = __0 + (int)((stepPercent * totalPercent + 5000) / 10000);
-            __result = Math.Max(__result, scaled);
+            if (nativeRankValue || __0 <= 0 || rank <= 0 || __instance.Stackable || __instance.RequiredSlot == 0 || (int)__instance.RequiredSlot == 16) return;
+            float share = __originalMethod.Name == nameof(Item.CalcDmg) ? WeaponDamageGrowth : 1f;
+            int growth = (int)Math.Round(__0 * (double)EquipmentFusion.Growth(rank) * share, MidpointRounding.AwayFromZero);
+            bool standard = EquipmentFusion.StandardQuality(rank) == __1;
+            __result = Math.Max(standard ? __result + growth : Math.Max(__result, __0 + growth), __0 + rank);
         }
 
         private static bool ApplyAdvancedItemQuality(Item __instance, int __0, int __1,
@@ -54,6 +58,13 @@ namespace AscendantRealms
         }
 
         private static int NativeItemStat(Item item, string method, int value, int quality)
+        {
+            nativeRankValue = true;
+            try { return NativeStat(item, method, value, quality); }
+            finally { nativeRankValue = false; }
+        }
+
+        private static int NativeStat(Item item, string method, int value, int quality)
         {
             switch (method)
             {

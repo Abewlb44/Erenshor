@@ -182,8 +182,8 @@ namespace AscendantRealms
         }
 
         // Equipped signature effects, refreshed with the affixes.
-        private static readonly List<(Signature Effect, int Percent)> activeSignatures = new List<(Signature, int)>();
-        private static readonly int[] SignatureAtlasTotals = new int[AtlasPassives.Count];
+        private static readonly List<(Signature Effect, float Percent)> activeSignatures = new List<(Signature, float)>();
+        private static readonly float[] SignatureAtlasTotals = new float[AtlasPassives.Count];
 
         private static void RefreshSignatures()
         {
@@ -195,33 +195,34 @@ namespace AscendantRealms
             {
                 var item = slot?.MyItem;
                 if (item?.Id == null) continue;
+                float power = SlotPower(slot);
                 if (LevelSignature(item, out int levelClass, out var early))
                 {
-                    activeSignatures.Add((early, SignaturePercent(early, 0)));
-                    foreach (var stat in SignatureStats[levelClass]) SignatureAtlasTotals[(int)stat] += SignatureStatAmount(0);
+                    activeSignatures.Add((early, SignaturePercent(early, 0) * power));
+                    foreach (var stat in SignatureStats[levelClass]) SignatureAtlasTotals[(int)stat] += SignatureStatAmount(0) * power;
                     continue;
                 }
                 if (!Decode(EquipmentEnchantments.OriginalId(item), out var table, out _, out int tier, out int entry, out _)) continue;
-                if (IsPetGear(entry)) AddPetPiece(tier, entry);
+                if (IsPetGear(entry)) AddPetPiece(tier, entry, power);
                 if (!IsSignature(entry)) continue;
                 int classIndex = SignatureClass(entry);
                 var signature = SignatureOf(table, tier, classIndex);
-                activeSignatures.Add((signature, SignaturePercent(signature, tier)));
-                foreach (var stat in SignatureStats[classIndex]) SignatureAtlasTotals[(int)stat] += SignatureStatAmount(tier);
+                activeSignatures.Add((signature, SignaturePercent(signature, tier) * power));
+                foreach (var stat in SignatureStats[classIndex]) SignatureAtlasTotals[(int)stat] += SignatureStatAmount(tier) * power;
             }
         }
 
-        private static int SignatureAtlasBonus(AtlasStat stat) => SignatureAtlasTotals[(int)stat];
+        private static float SignatureAtlasBonus(AtlasStat stat) => SignatureAtlasTotals[(int)stat];
 
         // Extra damage percent from equipped signatures for a spell or art.
         internal static int SignatureSpellBonus(Stats caster, string spellId, bool periodic, AtlasStat? school, GameData.DamageType type)
         {
             if (spellId == null || !FusionTestSession.IsActive(caster)) return 0;
             RefreshAffixes();
-            int total = 0;
+            float total = 0;
             foreach (var (effect, percent) in activeSignatures)
                 if (FusionGameplay.SignatureMatches(effect.Filter, effect.School, spellId, periodic, school, type)) total += percent;
-            return total;
+            return Mathf.RoundToInt(total);
         }
 
         // Extra damage percent from equipped signatures for a combat skill's hit.
@@ -229,13 +230,13 @@ namespace AscendantRealms
         {
             if (skill == null || !FusionTestSession.IsActive(user)) return 0;
             RefreshAffixes();
-            int total = 0;
+            float total = 0;
             foreach (var (effect, percent) in activeSignatures)
                 if (effect.Filter == SigFilter.SkillAll
                     || effect.Filter == SigFilter.SkillWeapon && (skill.PercentDmg != 0f || skill.ScaleOffWeapon)
                     || effect.Filter == SigFilter.SkillFixed && skill.PercentDmg == 0f && !skill.ScaleOffWeapon)
                     total += percent;
-            return total;
+            return Mathf.RoundToInt(total);
         }
     }
 

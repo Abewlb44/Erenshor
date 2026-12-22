@@ -17,6 +17,8 @@ public partial class AscendantRealmsPlugin
     private bool contractsOpen, sealShop;
     private int contractSlot, contractStat;
     private string contractMessage;
+    // The fusion rank the seal shop's equipment is shown and sold at.
+    private int shopRank;
     private Vector2 contractScroll;
     private GUIStyle bossBannerStyle, cellCount;
     // Hover state for the reward icons: what the pointer is over this frame and what the game's item window shows.
@@ -300,7 +302,7 @@ public partial class AscendantRealmsPlugin
         var slots = DungeonContracts.RewardSlots;
         int stats = FusionGameplay.StatScrollStats;
         shopBuilt = false;
-        float content = 3 * 32 + entry * ((slots.Length + 1) / 2 + (stats + 1) / 2 + 1) + 8;
+        float content = 3 * 32 + 34 + entry * ((slots.Length + 1) / 2 + (stats + 1) / 2 + 1) + 8;
         contractScroll = GUI.BeginScrollView(view, contractScroll, new Rect(0, 0, inner, content));
         try
         {
@@ -309,6 +311,12 @@ public partial class AscendantRealmsPlugin
             Header(tier >= 1 && dungeon != null
                 ? $"Equipment · Tier {tier} pieces from {DungeonContracts.ZoneName(dungeon)}. New stock when the contracts change."
                 : "Equipment · for your level and class. New stock when the contracts change. Heroic Tiers sell tiered dungeon pieces.");
+            Text(new Rect(3, y + 2, 92, 24), "Fusion rank", detail, AtlasBoardSkin.Muted);
+            float cell = Mathf.Min(46f, (inner - 250f) / 11f);
+            for (int rank = 0; rank <= EquipmentFusion.MaxRank; rank++)
+                if (GUI.Button(new Rect(97 + rank * (cell + 2), y, cell, 25), "+" + rank, rank == shopRank ? theme.Action : theme.Tab)) shopRank = rank;
+            Text(new Rect(97 + 11 * (cell + 2) + 6, y + 2, 150, 24), shopRank == 0 ? "" : $"+{EquipmentFusion.Growth(shopRank) * 100f:0}% strength", detail, AtlasBoardSkin.Gold);
+            y += 34;
             for (int i = 0; i < slots.Length; i++)
                 ShopEntry(i % 2 * column, y + i / 2 * entry, column, DungeonContracts.Purchase.Piece, slots[i], 0, DungeonContracts.SlotName(slots[i]), null, player);
             y += (slots.Length + 1) / 2 * entry;
@@ -329,8 +337,9 @@ public partial class AscendantRealmsPlugin
         Stats player, string note = null)
     {
         var item = ShopStock(what, player, slot, stat);
-        int price = DungeonContracts.Price(what);
-        RewardCell(x + 3, y, item, corner);
+        int rank = what == DungeonContracts.Purchase.Piece ? DungeonContracts.ShopRank(item, shopRank) : 0;
+        int price = DungeonContracts.Price(what, rank);
+        RewardCell(x + 3, y, item, rank > 0 ? "+" + rank : corner, EquipmentFusion.StandardQuality(rank));
         float left = x + Cell + 11, room = width - Cell - 11 - 92;
         Text(new Rect(left, y, room, 21), title, detail, AtlasBoardSkin.Light);
         shopName ??= theme.Label(12, Color.white, TextAnchor.UpperLeft, FontStyle.Normal, wrap: false);
@@ -338,7 +347,7 @@ public partial class AscendantRealmsPlugin
         bool was = GUI.enabled;
         GUI.enabled = was && item != null && DungeonContracts.Seals >= price;
         if (GUI.Button(new Rect(x + width - 88, y + 8, 80, 28), $"{price} seals", theme.Action))
-            DungeonContracts.Buy(what, slot, stat, out contractMessage);
+            DungeonContracts.Buy(what, slot, stat, out contractMessage, rank);
         GUI.enabled = was;
     }
 

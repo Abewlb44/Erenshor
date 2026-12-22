@@ -224,7 +224,7 @@ namespace AscendantRealms
         }
 
         private static int attunedFrame = -1;
-        private static readonly int[] AttunedTotals = new int[AtlasPassives.Count];
+        private static readonly float[] AttunedTotals = new float[AtlasPassives.Count];
 
         // What the player's equipped attuned gear adds to an Atlas stat total.
         internal static int AttunedBonus(AtlasStat stat)
@@ -241,11 +241,11 @@ namespace AscendantRealms
                         if (item?.Id == null || !Decode(EquipmentEnchantments.OriginalId(item), out _, out _, out int tier, out int entry, out _)
                             || !IsAttuned(entry)) continue;
                         var attunement = AttunementOf(entry);
-                        AttunedTotals[(int)attunement.Primary] += PrimaryAmount(entry, tier);
-                        AttunedTotals[(int)attunement.Secondary] += SecondaryAmount(entry, tier);
+                        AttunedTotals[(int)attunement.Primary] += PrimaryAmount(entry, tier) * SlotPower(slot);
+                        AttunedTotals[(int)attunement.Secondary] += SecondaryAmount(entry, tier) * SlotPower(slot);
                     }
             }
-            return AttunedTotals[(int)stat] + AffixAtlasBonus(stat);
+            return Mathf.RoundToInt(AttunedTotals[(int)stat] + AffixAtlasBonus(stat));
         }
     }
 }

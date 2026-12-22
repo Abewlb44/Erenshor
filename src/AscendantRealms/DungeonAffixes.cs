@@ -204,9 +204,28 @@ namespace AscendantRealms
             _ => EquipmentEnchantments.AffixSummary(affix.Enchant, amount)
         };
 
+        private static readonly System.Text.RegularExpressions.Regex LoreAmount =
+            new System.Text.RegularExpressions.Regex(@"(\+|heal for |· )(\d+(?:\.\d+)?)(?=%| )", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        // An item's affixes, attunement, signature and pet bonuses as they are at its fusion rank.
+        internal static string RankedLore(string lore, int rank)
+        {
+            if (rank <= 0 || string.IsNullOrEmpty(lore)) return lore;
+            var lines = lore.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+                if (lines[i].StartsWith("Affixes · ", StringComparison.Ordinal) || lines[i].StartsWith("Attuned · ", StringComparison.Ordinal)
+                    || lines[i].StartsWith("Packmaster · ", StringComparison.Ordinal) || lines[i].Contains(" signature · ") || lines[i].Contains("% chance when your pet "))
+                    lines[i] = LoreAmount.Replace(lines[i], match => match.Groups[1].Value
+                        + (float.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) * EquipmentFusion.Power(rank))
+                            .ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
+            return string.Join("\n", lines);
+        }
+
+        private static float SlotPower(ItemIcon slot) => EquipmentFusion.Power(Math.Max(0, EquipmentFusion.RankOf(slot.Quantity)));
+
         // What the player's equipped tiered gear adds: constellation stats, enchantment stats and block chance.
         private static int affixFrame = -1;
-        private static readonly int[] AffixAtlasTotals = new int[AtlasPassives.Count];
+        private static readonly float[] AffixAtlasTotals = new float[AtlasPassives.Count];
         private static readonly float[] AffixEnchantTotals = new float[Enum.GetValues(typeof(EquipmentEnchantments.Kind)).Length];
         private static float affixBlock;
 
@@ -222,7 +241,9 @@ namespace AscendantRealms
             var slots = GameData.PlayerStats?.MyInv?.EquipmentSlots;
             if (slots == null) return;
             foreach (var slot in slots)
-                foreach (var (affix, amount) in ItemAffixes(slot?.MyItem))
+                foreach (var (affix, basic) in ItemAffixes(slot?.MyItem))
+                {
+                    float amount = basic * SlotPower(slot);
                     switch (affix.Hook)
                     {
                         case AffixHook.Atlas: AffixAtlasTotals[(int)affix.Atlas] += amount; break;
@@ -230,13 +251,14 @@ namespace AscendantRealms
                         case AffixHook.Block: affixBlock += amount; break;
                         case AffixHook.Pet: PetStatTotals[(int)affix.Pet] += amount; break;
                     }
+                }
             // However many pieces carry it, life steal from affixes stays under 12%.
             AffixEnchantTotals[(int)EquipmentEnchantments.Kind.Vampiric] =
                 AtlasPassives.Taper(AffixEnchantTotals[(int)EquipmentEnchantments.Kind.Vampiric], 8f, 4f);
             AddPetSetBonus();
         }
 
-        internal static int AffixAtlasBonus(AtlasStat stat)
+        internal static float AffixAtlasBonus(AtlasStat stat)
         {
             RefreshAffixes();
             return AffixAtlasTotals[(int)stat] + SignatureAtlasBonus(stat);

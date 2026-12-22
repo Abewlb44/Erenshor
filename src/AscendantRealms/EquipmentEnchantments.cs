@@ -118,13 +118,17 @@ namespace AscendantRealms
             _ => kind.ToString()
         };
 
-        internal static string Description(Kind kind, int tier)
+        // What the enchantment gives on an item of this fusion rank.
+        internal static float RankedPercent(Kind kind, int tier, int rank) => Percent(kind, tier) * EquipmentFusion.Power(rank);
+
+        internal static string Description(Kind kind, int tier, int rank = 0)
         {
             bool flat = (kind >= Kind.Spellward && kind <= Kind.Voidward)
                 || kind == Kind.Siphoning || kind == Kind.Restoring || (kind >= Kind.Vitality && kind <= Kind.Assault);
             string effect = Effects[(int)kind];
-            if (kind == Kind.Siphoning && Percent(kind, tier) % 1f != 0f) effect += " on average";
-            return $"{Name(kind)} {Roman(tier)} · +{Percent(kind, tier):0.##}{(flat ? "" : "%")} {effect}";
+            float amount = RankedPercent(kind, tier, rank);
+            if (kind == Kind.Siphoning && amount % 1f != 0f) effect += " on average";
+            return $"{Name(kind)} {Roman(tier)} · +{amount:0.##}{(flat ? "" : "%")} {effect}";
         }
 
         // One stat line for a dungeon affix of this kind: the amount with its unit and what it does.
@@ -169,17 +173,18 @@ namespace AscendantRealms
 
         internal static string DescribeItemSecondary(Item item, int quality, Kind kind, int tier)
         {
+            int rank = Math.Max(0, EquipmentFusion.RankOf(quality));
             var stat = SecondaryItemStat(item, quality, kind, tier);
             if (stat.Field != null)
                 return $"{Name(kind)} {Roman(tier)} · {Effects[(int)kind]} {BracketedStat(stat.Base, stat.Bonus, stat.Unit)}";
             if (kind == Kind.Assault)
             {
-                float raw = Percent(kind, tier);
+                float raw = RankedPercent(kind, tier, rank);
                 int applied = Mathf.RoundToInt(StackedBonus(kind, raw));
                 if (applied != Mathf.RoundToInt(raw))
                     return $"{Name(kind)} {Roman(tier)} · +{raw:0.##} base {Effects[(int)kind]} (+{applied} worn alone)";
             }
-            return Description(kind, tier);
+            return Description(kind, tier, rank);
         }
 
         internal static string BracketedStat(int basis, int bonus, string unit = "")
@@ -190,14 +195,15 @@ namespace AscendantRealms
 
         internal static (string Field, int Base, int Bonus, string Unit) SecondaryItemStat(Item item, int quality, Kind kind, int tier)
         {
-            int bonus = Mathf.RoundToInt(Percent(kind, tier));
+            int onItem = Mathf.RoundToInt(Percent(kind, tier));
+            int bonus = Mathf.RoundToInt(RankedPercent(kind, tier, Math.Max(0, EquipmentFusion.RankOf(quality))));
             switch (kind)
             {
                 case Kind.Plated:
-                    int ac = item.CalcAC(item.AC - bonus, quality);
+                    int ac = item.CalcAC(item.AC - onItem, quality);
                     return ("AC", ac, item.CalcAC(item.AC, quality) - ac, "");
                 case Kind.Resonant:
-                    int res = item.CalcRes(item.Res - bonus, quality);
+                    int res = item.CalcRes(item.Res - onItem, quality);
                     return ("Res", res, item.CalcRes(item.Res, quality) - res, "");
                 case Kind.Vitality: return ("HP", item.CalcACHPMC(item.HP, quality), bonus, "");
                 case Kind.Reservoir: return ("Mana", item.CalcACHPMC(item.Mana, quality), bonus, "");
@@ -543,11 +549,12 @@ namespace AscendantRealms
                 foreach (var slot in inventory.EquipmentSlots)
                     if (slot != null && slot.MyItem != null && ReadAffixes(slot.MyItem.Id, out _, out var active, out int tier, out _, out string spellId))
                     {
-                        Totals[(int)active] += Percent(active, tier);
+                        int rank = Math.Max(0, EquipmentFusion.RankOf(slot.Quantity));
+                        Totals[(int)active] += RankedPercent(active, tier, rank);
                         if (spellId != null)
                         {
                             SpellPower.TryGetValue(spellId, out int total);
-                            SpellPower[spellId] = total + TertiaryAmount(tier);
+                            SpellPower[spellId] = total + Mathf.RoundToInt(TertiaryAmount(tier) * EquipmentFusion.Power(rank));
                         }
                     }
                 DungeonLoot.AddAffixEnchantTotals(Totals);

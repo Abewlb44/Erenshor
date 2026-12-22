@@ -12,21 +12,21 @@ namespace AscendantRealms
     // A contract board at every well. Eight contracts are offered at a time and the offer changes every six hours; up to
     // three can be active. Each rotation offers three Easy, two Medium, one Veteran, one Elite and one Impossible contract,
     // each harder than the last and paying more:
-    //   Easy (short patrols, a few relics): gold, experience and Enchanting Essence.
+    //   Easy (patrols, relics): gold, experience and Enchanting Essence.
     //   Medium (longer patrols, more relics, boss hunts): more of each, the tier's material and a small scroll chance.
-    //   Veteran (culls, boss hunts, full clears): more again and a 35% chance of a random stat scroll.
-    //   Elite (onslaughts with a boss kill, boss slayings, 15-minute clears, untouched kills, broken rituals): a random stat
-    //   scroll every time.
-    //   Impossible (the same at about twice the size, or a huge cull, with more boss kills and no deaths allowed): the
+    //   Veteran (culls with a boss kill, two boss hunts, two full clears): more again and a 35% chance of a random stat scroll.
+    //   Elite (onslaughts with two boss kills, boss slayings, 12-minute clears, untouched kills, broken rituals, and no
+    //   deaths allowed): a random stat scroll every time.
+    //   Impossible (the same at about twice the size, or a huge cull, with more boss kills and an 8-minute clear): the
     //   most of everything and two random stat scrolls.
     // Every reward also grows with the Heroic Tier the contract is done at.
     // Every contract also pays an item for the equipment slot chosen when accepting it (all sixteen slots): the contract
     // dungeon's own tiered piece on Heroic Tiers, otherwise an ordinary Erenshor item for the player's level and class.
     // Harder contracts pay a better piece at a higher rank: Easy trash gear, Medium trash gear +1, Veteran boss gear +2,
     // Elite attuned boss gear +4, Impossible attuned or signature gear +6, Grand the same at +5.
-    // Each week also brings a Grand Contract (clear three different dungeons at the Heroic Tier it was accepted on), and
+    // Each week also brings a Grand Contract (clear four different dungeons at the Heroic Tier it was accepted on), and
     // every claim pays Contract Seals for the board's seal shop: a piece for every slot, every stat scroll, essence and, at a
-    // steep price, a Rebirth Scroll.
+    // steep price, a Rebirth Scroll. Pieces can be bought at any fusion rank up to +10; each rank costs more than the last.
     internal static class DungeonContracts
     {
         // Saved by name: append new kinds.
@@ -62,9 +62,11 @@ namespace AscendantRealms
             internal int Quality = 1;
         }
 
-        internal const int MaxActive = 3, Offers = 8, RotationHours = 6, GrandDungeons = 3;
-        internal const int CullKills = 35, OnslaughtKills = 35, OnslaughtMinutes = 10;
+        internal const int MaxActive = 3, Offers = 8, RotationHours = 6, GrandDungeons = 4;
+        internal const int CullKills = 55, OnslaughtKills = 45, OnslaughtMinutes = 10;
         internal const int ShopPiece = 12, ShopScroll = 8, ShopEssence = 3, ShopEssenceCount = 10, ShopRebirth = 60;
+        // What a piece costs at each fusion rank, from +0 to +10.
+        internal static readonly int[] ShopRankPrices = { ShopPiece, 16, 22, 30, 40, 54, 72, 96, 128, 170, 225 };
         private const int FileVersion = 2; // Later fields are added at the end of a line.
         private static readonly DateTime Epoch = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         // A Monday: Grand Contracts change at the start of each week (UTC).
@@ -91,6 +93,9 @@ namespace AscendantRealms
         private static readonly Dictionary<long, float> onslaughtStart = new Dictionary<long, float>();
         internal static string OfferScene => offerScene;
         private static float swiftStart;
+        // Contracts that already counted the area's current clear.
+        private static readonly HashSet<long> clearCounted = new HashSet<long>();
+        private static float clearSeen;
         // Areas where the player died during the current clear, which a deathless swift clear does not forgive.
         private static readonly HashSet<string> swiftDied = new HashSet<string>(StringComparer.Ordinal);
         private static bool wasAlive = true;
@@ -192,12 +197,15 @@ namespace AscendantRealms
             if (swiftScene != null && swiftScene != scene) swiftScene = null;
             if (!DungeonClear.CompletedHere(scene))
             {
+                // Not at once: a co-op guest can miss the host's updates for a few seconds during a finished clear.
+                if (Time.unscaledTime - clearSeen > 15f) clearCounted.Clear();
                 // Reset after a failed swift clear: the next kill starts a new one.
                 if (swiftLate == scene) { swiftLate = swiftScene = null; swiftDied.Remove(scene); }
                 return;
             }
+            clearSeen = Time.unscaledTime;
             foreach (var contract in active.Where(contract => contract.Kind == Kind.Clear && !contract.Done && contract.Scene == scene).ToArray())
-                Advance(entry => entry == contract, "Area cleared");
+                if (clearCounted.Add(contract.Id)) Advance(entry => entry == contract, "Area cleared");
             foreach (var contract in active.Where(contract => contract.Kind == Kind.Swift && !contract.Done && contract.Scene == scene).ToArray())
             {
                 bool died = contract.Deathless && swiftDied.Contains(scene);
@@ -478,9 +486,13 @@ namespace AscendantRealms
 
         internal enum Purchase { Piece, Scroll, Essence, Rebirth }
 
-        internal static int Price(Purchase what) => what switch
+        // The rank a piece is sold at: charms, auras and anything else that cannot be fused have none.
+        internal static int ShopRank(Item item, int rank) => item != null && EquipmentFusion.CanFuse(item)
+            && item.RequiredSlot != Item.SlotType.Aura && item.RequiredSlot != Item.SlotType.Charm ? Math.Max(0, Math.Min(EquipmentFusion.MaxRank, rank)) : 0;
+
+        internal static int Price(Purchase what, int rank = 0) => what switch
         {
-            Purchase.Piece => ShopPiece,
+            Purchase.Piece => ShopRankPrices[rank],
             Purchase.Scroll => ShopScroll,
             Purchase.Rebirth => ShopRebirth,
             _ => ShopEssence
@@ -500,17 +512,18 @@ namespace AscendantRealms
             };
         }
 
-        internal static bool Buy(Purchase what, Item.SlotType slot, int stat, out string message)
+        internal static bool Buy(Purchase what, Item.SlotType slot, int stat, out string message, int wantedRank = 0)
         {
             message = null;
             var player = GameData.PlayerStats;
             var inventory = GameData.PlayerInv;
             if (player == null || inventory == null) return false;
-            int price = Price(what);
-            if (Seals < price) { message = $"You need {price} Contract Seals."; return false; }
             var item = ShopItem(what, player, slot, stat);
             if (item == null) { message = "Nothing for that slot yet."; return false; }
-            var items = new List<(Item Item, int Count)> { (item, what == Purchase.Essence ? ShopEssenceCount : 1) };
+            int rank = what == Purchase.Piece ? ShopRank(item, wantedRank) : 0;
+            int price = Price(what, rank);
+            if (Seals < price) { message = $"You need {price} Contract Seals."; return false; }
+            var items = new List<(Item Item, int Count)> { (item, what == Purchase.Essence ? ShopEssenceCount : EquipmentFusion.StandardQuality(rank)) };
             if (what == Purchase.Essence)
                 items.Add((EquipmentEnchantments.Material(EquipmentEnchantments.ContractMaterial(ContractTier)), 1));
             if (!Give(inventory, items, out message)) return false;
@@ -629,25 +642,27 @@ namespace AscendantRealms
             };
             int NeededFor(Kind kind, Grade grade) => (kind, grade) switch
             {
-                (Kind.Relics, Grade.Easy) => 3 + random.Next(2),
-                (Kind.Relics, _) => 6 + random.Next(3),
-                (Kind.Patrol, Grade.Easy) => 8 + 2 * random.Next(3),
-                (Kind.Patrol, _) => 18 + 2 * random.Next(3),
-                (Kind.Cull, Grade.Impossible) => 90,
+                (Kind.Relics, Grade.Easy) => 5 + random.Next(2),
+                (Kind.Relics, _) => 10 + random.Next(3),
+                (Kind.Patrol, Grade.Easy) => 14 + 2 * random.Next(3),
+                (Kind.Patrol, _) => 28 + 2 * random.Next(3),
+                (Kind.Hunt, Grade.Veteran) => 2,
+                (Kind.Clear, _) => 2,
+                (Kind.Cull, Grade.Impossible) => 130,
                 (Kind.Cull, _) => CullKills,
-                (Kind.Onslaught, Grade.Impossible) => 60,
+                (Kind.Onslaught, Grade.Impossible) => 75,
                 (Kind.Onslaught, _) => OnslaughtKills,
-                (Kind.Untouched, Grade.Impossible) => 4,
-                (Kind.Untouched, _) => 2,
-                (Kind.Ritual, Grade.Impossible) => 5,
-                (Kind.Ritual, _) => 3,
-                (Kind.Slayer, Grade.Impossible) => 8,
-                (Kind.Slayer, _) => 4,
+                (Kind.Untouched, Grade.Impossible) => 6,
+                (Kind.Untouched, _) => 3,
+                (Kind.Ritual, Grade.Impossible) => 7,
+                (Kind.Ritual, _) => 4,
+                (Kind.Slayer, Grade.Impossible) => 12,
+                (Kind.Slayer, _) => 6,
                 _ => 1
             };
             // Boss kills on top of a kill count: only where there are bosses to find.
             int BossesFor(Kind kind, Grade grade) => kind != Kind.Onslaught && kind != Kind.Cull || !dungeon && hunts.Count == 0 ? 0
-                : grade == Grade.Elite ? 1 : grade == Grade.Impossible ? dungeon ? 3 : 1 : 0;
+                : grade == Grade.Veteran ? 1 : grade == Grade.Elite ? dungeon ? 2 : 1 : grade == Grade.Impossible ? dungeon ? 4 : 2 : 0;
             long baseId = rotation * 1000 + (StableHash(scene) & 0x7fffffff) % 100 * 10;
             foreach (var grade in OfferGrades)
             {
@@ -658,8 +673,8 @@ namespace AscendantRealms
                     var contract = new Contract { Id = baseId + result.Count, Kind = kind, Grade = grade, Scene = scene };
                     contract.Needed = NeededFor(kind, grade);
                     contract.Bosses = BossesFor(kind, grade);
-                    contract.Deathless = grade == Grade.Impossible;
-                    if (kind == Kind.Swift) contract.Minutes = grade == Grade.Impossible ? 10 : 15;
+                    contract.Deathless = grade == Grade.Elite || grade == Grade.Impossible;
+                    if (kind == Kind.Swift) contract.Minutes = grade == Grade.Impossible ? 8 : 12;
                     if (kind == Kind.Hunt) contract.Target = hunts[random.Next(hunts.Count)];
                     // No two offers alike: same kind and target is allowed only at a different size or grade.
                     if (result.Any(other => other.Kind == contract.Kind && other.Target == contract.Target
@@ -705,10 +720,11 @@ namespace AscendantRealms
 
         private static string Goal(Contract contract) => contract.Kind switch
         {
-            Kind.Hunt => $"Defeat {contract.Target} in {ZoneName(contract.Scene)}.",
+            Kind.Hunt => $"Defeat {contract.Target} in {ZoneName(contract.Scene)}{(contract.Needed > 1 ? $" {contract.Needed} times" : "")}.",
             Kind.Relics => $"Defeat enemies near your level in {ZoneName(contract.Scene)} to recover {contract.Needed} relics.",
             Kind.Patrol => $"Defeat {contract.Needed} enemies near your level in {ZoneName(contract.Scene)}.",
-            Kind.Clear => $"Complete a full clear of {ZoneName(contract.Scene)}.",
+            Kind.Clear => contract.Needed > 1 ? $"Complete {contract.Needed} full clears of {ZoneName(contract.Scene)}. Reset the area to clear it again."
+                : $"Complete a full clear of {ZoneName(contract.Scene)}.",
             Kind.Cull => $"Defeat {contract.Needed} enemies near your level in {ZoneName(contract.Scene)}.",
             Kind.Onslaught => $"Defeat {contract.Needed} enemies near your level in {ZoneName(contract.Scene)} within {OnslaughtMinutes} minutes of the first.",
             Kind.Slayer => $"Slay {contract.Needed} bosses in {ZoneName(contract.Scene)}. The same boss counts again after a reset.",

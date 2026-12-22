@@ -87,18 +87,27 @@ namespace AscendantRealms
             ZoneEvents.Paused = true;
             ZoneEvents.Reset();
 
+            foreach (var group in UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => DungeonClear.Combatant(npc) && npc.GetComponent<Stats>() != null)
+                .GroupBy(npc => npc.NPCName))
+            {
+                var one = group.First();
+                var agent = one.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                log($"  zone enemy {group.Key} x{group.Count()}: level {one.GetComponent<Stats>().Level}, run speed {string.Join("/", group.Select(npc => npc.GetComponent<Stats>().RunSpeed).Distinct())}, agent {agent != null && agent.enabled}");
+            }
             foreach (var kind in new[] { ZoneEvents.Kind.Invasion, ZoneEvents.Kind.Ritual, ZoneEvents.Kind.Warlord })
             {
                 Stand(caster, start);
                 yield return new WaitForSecondsRealtime(.5f);
                 bool began = false;
-                for (int i = 0; i < 5 && !began; i++) { began = ZoneEvents.Start(kind); yield return null; }
+                for (int i = 0; i < 5 && !began; i++) { began = ZoneEvents.Start(kind, kind == ZoneEvents.Kind.Warlord && scene == "SaltedStrand" ? "Prioress" : null); yield return null; }
                 Check(began, $"{kind}: starts");
                 if (!began) continue;
                 var state = ZoneEvents.State.Value;
                 float distance = Vector3.Distance(state.At, caster.transform.position);
                 var foes = ZoneEvents.Enemies.ToArray();
                 log($"{kind}: {distance:0} m away, {state.Total} enemies, {state.Left:0} s: " + string.Join(", ", foes.Select(foe => $"{foe.MyStats.MyName} {foe.MyStats.Level}")));
+                Check(UnityEngine.Object.FindObjectsOfType<Zoneline>().SelectMany(exit => exit.GetComponentsInChildren<Collider>())
+                    .All(exit => exit.bounds.SqrDistance(state.At) >= 100f), $"{kind}: not on a way out of the zone");
                 Check(distance >= 34f && distance <= 95f, $"{kind}: near the player, not on top ({distance:0} m)");
                 Check(foes.Length == (kind == ZoneEvents.Kind.Warlord ? 1 : 3), $"{kind}: the first enemies are called ({foes.Length})");
                 Check(foes.All(foe => Vector3.Distance(foe.transform.position, state.At) < 40f), $"{kind}: they are at the place");
@@ -108,6 +117,20 @@ namespace AscendantRealms
                 ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-event-{kind}-far.png"));
                 yield return new WaitForSecondsRealtime(7f);
                 float moved = foes.Select((foe, i) => Vector3.Distance(foe.transform.position, before[i])).Max();
+                // Casters first stop to buff themselves and rest.
+                float walking = Time.realtimeSinceStartup;
+                while (kind != ZoneEvents.Kind.Ritual && moved <= 3f && Time.realtimeSinceStartup - walking < 30f)
+                {
+                    yield return new WaitForSecondsRealtime(.5f);
+                    moved = foes.Select((foe, i) => Vector3.Distance(foe.transform.position, before[i])).Max();
+                }
+                log($"  on the way after {8.2f + Time.realtimeSinceStartup - walking:0} s");
+                foreach (var foe in foes)
+                {
+                    var agent = foe.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                    log($"  {foe.MyStats.MyName}: run speed {foe.MyStats.RunSpeed}/{foe.MyStats.actualRunSpeed}, agent {(agent == null ? "none" : $"on {agent.enabled} mesh {agent.isOnNavMesh} speed {agent.speed} stopped {agent.isStopped} path {agent.hasPath}")},"
+                        + $" mana {foe.MyStats.CurrentMana}, health {foe.MyStats.CurrentHP}/{foe.MyStats.CurrentMaxHP}, target {foe.MyNPC.CurrentAggroTarget?.name}");
+                }
                 log($"  walked up to {moved:0.0} m; from the place: " + string.Join(", ", foes.Select(foe => Vector3.Distance(foe.transform.position, ZoneEvents.State.Value.At).ToString("0.0"))));
                 if (kind != ZoneEvents.Kind.Ritual) Check(moved > 3f, $"{kind}: they walk ({moved:0.0} m)");
                 else Check(foes.All(foe => Vector3.Distance(foe.transform.position, state.At) < 7f), "Ritual: the channelers stay at the circle");

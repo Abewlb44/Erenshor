@@ -109,6 +109,7 @@ namespace AscendantRealms
             lore = lore ?? item.Lore ?? "";
             var player = GameData.PlayerStats;
             int rank = Math.Max(0, EquipmentFusion.RankOf(quality));
+            lore = DungeonLoot.RankedLore(lore, rank);
             lore = DungeonGearBonuses.DescribeForGear(lore, item, rank, player);
             DungeonWornEffects.Register(item.WornEffect);
             if (DungeonWornEffects.MasteryKey(item.WornEffect) != null)
@@ -152,7 +153,8 @@ namespace AscendantRealms
             string clarification = EquipmentEnchantments.ItemStatClarification(kind);
             return Row("Primary", EquipmentEnchantments.DescribeItemPrimary(item, quality, primary, tier)) + "\n"
                 + Row("Secondary", EquipmentEnchantments.DescribeItemSecondary(item, quality, kind, tier)) + "\n"
-                + Row("Tertiary", EquipmentEnchantments.DescribeTertiary(spellId, tier, includeSlot: false))
+                + Row("Tertiary", EquipmentEnchantments.DescribeTertiary(spellId, tier, includeSlot: false,
+                    rank: Math.Max(0, EquipmentFusion.RankOf(quality))))
                 + (clarification.Length == 0 ? "" : "\n" + clarification);
         }
 

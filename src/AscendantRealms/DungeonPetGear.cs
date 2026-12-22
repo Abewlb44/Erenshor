@@ -109,8 +109,8 @@ namespace AscendantRealms
         }
 
         // What equipped gear gives the player's pets, refreshed with the affixes.
-        private static readonly int[] PetStatTotals = new int[PetStatCount];
-        private static readonly int[] PetProcTotals = new int[PetProcCount];
+        private static readonly float[] PetStatTotals = new float[PetStatCount];
+        private static readonly float[] PetProcTotals = new float[PetProcCount];
         internal static int PetPieces { get; private set; }
 
         private static void ClearPetTotals()
@@ -120,12 +120,12 @@ namespace AscendantRealms
             PetPieces = 0;
         }
 
-        private static void AddPetPiece(int tier, int entry)
+        private static void AddPetPiece(int tier, int entry, float power)
         {
             PetPieces++;
-            AffixAtlasTotals[(int)AtlasStat.CompanionDamage] += PetDamageAmount(tier);
-            PetStatTotals[(int)PetStatOf(entry)] += PetStatAmount(PetStatOf(entry), tier);
-            PetProcTotals[(int)PetProcOf(entry)] += PetProcAmount(tier);
+            AffixAtlasTotals[(int)AtlasStat.CompanionDamage] += PetDamageAmount(tier) * power;
+            PetStatTotals[(int)PetStatOf(entry)] += PetStatAmount(PetStatOf(entry), tier) * power;
+            PetProcTotals[(int)PetProcOf(entry)] += PetProcAmount(tier) * power;
         }
 
         private static void AddPetSetBonus()

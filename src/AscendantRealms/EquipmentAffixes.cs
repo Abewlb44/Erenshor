@@ -66,13 +66,13 @@ namespace AscendantRealms
             return (basis, item.CalcStat(current, quality) - basis);
         }
 
-        internal static string DescribeTertiary(string spellId, int tier, bool includeSlot = true)
+        internal static string DescribeTertiary(string spellId, int tier, bool includeSlot = true, int rank = 0)
         {
             string prefix = includeSlot ? "Tertiary · " : "";
             if (string.IsNullOrEmpty(spellId)) return prefix + "Unrolled";
             var spell = GameData.SpellDatabase?.GetSpellByID(spellId);
             string name = spell != null && spell.Id == spellId ? spell.SpellName : spellId;
-            return $"{prefix}+{TertiaryAmount(tier)}% {name} damage";
+            return $"{prefix}+{TertiaryAmount(tier) * EquipmentFusion.Power(rank):0.#}% {name} damage";
         }
 
         internal static string EnchantedNameSuffix(Kind kind, int tier) => $" [{Name(kind)} {Roman(tier)}]";

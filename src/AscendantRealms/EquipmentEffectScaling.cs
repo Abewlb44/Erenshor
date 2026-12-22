@@ -11,11 +11,7 @@ namespace AscendantRealms
     {
         internal static float TierMultiplier(int tier) => Mathf.Pow(1.2f, Mathf.Max(0, tier - 1));
 
-        internal static float ProgressMultiplier(int rank, float mastery)
-        {
-            int advanced = Math.Max(0, rank - 5);
-            return (1f + .05f * (rank + .05f * advanced * (advanced + 1))) * (1f + .01f * mastery);
-        }
+        internal static float ProgressMultiplier(int rank, float mastery) => EquipmentFusion.Power(rank) * (1f + .01f * mastery);
 
         internal static int Scale(int value, float multiplier) => value <= 0 ? value
             : (int)Math.Round(value * (double)multiplier, MidpointRounding.AwayFromZero);

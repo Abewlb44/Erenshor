@@ -117,7 +117,9 @@ namespace AscendantRealms
 
         // --- Starting (zone owner) ------------------------------------------------------------------------------------------
 
-        internal static bool Start(Kind kind)
+        internal static bool Start(Kind kind) => Start(kind, null);
+
+        internal static bool Start(Kind kind, string wanted)
         {
             if (current != null) return false;
             var player = GameData.PlayerStats;
@@ -135,6 +137,7 @@ namespace AscendantRealms
                 var great = pool.Where(npc => npc.GetComponent<Stats>().Level >= strongest - 1).ToArray();
                 foe = DungeonClear.BossName(great[UnityEngine.Random.Range(0, great.Length)]);
             }
+            foe = wanted ?? foe;
             var chosen = Choose(pool, site, foe, needed, kind);
             int extra = CoopInvites.Running ? DungeonClear.PlayersHere(zone).Count() : 0;
             current = new Event
@@ -148,6 +151,8 @@ namespace AscendantRealms
             sendAt = 0f;
             return true;
         }
+
+        internal const float ExitDistance = 35f;
 
         // Ordinary enemies at rest that the player cannot see leave: the ones that could also become champions.
         private static List<NPC> Recruits(string zone, Stats player)
@@ -171,19 +176,21 @@ namespace AscendantRealms
             .ThenByDescending(npc => kind == Kind.Warlord ? npc.GetComponent<Stats>().Level : 0)
             .ThenBy(npc => Vector3.Distance(npc.transform.position, site)).Take(count).ToList();
 
-        // A place the player can walk to, away from guards and villagers.
+        // A place the player can walk to, away from guards, villagers and the ways out of the zone: fighting on one would end the event.
         private static bool FindSite(Vector3 from, out Vector3 site)
         {
             site = default;
             if (!NavMesh.SamplePosition(from, out var start, 4f, NavMesh.AllAreas)) return false;
             var people = UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => !npc.SimPlayer && !DungeonClear.Combatant(npc)
                 && !npc.MiningNode && !npc.TreasureChest).Select(npc => npc.transform.position).ToArray();
+            var exits = UnityEngine.Object.FindObjectsOfType<Zoneline>().SelectMany(exit => exit.GetComponentsInChildren<Collider>()).ToArray();
             for (int attempt = 0; attempt < 40; attempt++)
             {
                 float reach = UnityEngine.Random.Range(Nearest, Farthest);
                 var spot = start.position + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * reach;
                 if (!NavMesh.SamplePosition(spot, out var ground, 12f, NavMesh.AllAreas) || Vector3.Distance(ground.position, from) < Nearest * .8f
-                    || people.Any(person => Vector3.Distance(person, ground.position) < 30f) || !Reachable(start.position, ground.position, reach * 2.2f)) continue;
+                    || people.Any(person => Vector3.Distance(person, ground.position) < 30f)
+                    || exits.Any(exit => exit.bounds.SqrDistance(ground.position) < ExitDistance * ExitDistance) || !Reachable(start.position, ground.position, reach * 2.2f)) continue;
                 site = ground.position;
                 return true;
             }

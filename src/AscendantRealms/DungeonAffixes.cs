@@ -84,6 +84,9 @@ namespace AscendantRealms
             AffixHook.Atlas => Math.Max(1, Mathf.RoundToInt(AttunedSecondary(tier) * (boss ? 1.25f : 1f))),
             AffixHook.Block => 2 + tier / 2 + (boss ? 1 : 0),
             AffixHook.Pet => PetStatAmount(affix.Pet, tier, boss ? .65f : .5f),
+            // Life steal stacks over every slot here, while the enchantment only fits a weapon, so it has its own small scale.
+            AffixHook.Enchant when affix.Enchant == EquipmentEnchantments.Kind.Vampiric =>
+                Math.Max(1, Mathf.RoundToInt((1f + .3f * tier) * (boss ? 1.25f : 1f))),
             _ => Math.Max(1, Mathf.RoundToInt(EquipmentEnchantments.Percent(affix.Enchant, AffixTier(tier, boss))))
         };
 
@@ -226,6 +229,9 @@ namespace AscendantRealms
                         case AffixHook.Block: affixBlock += amount; break;
                         case AffixHook.Pet: PetStatTotals[(int)affix.Pet] += amount; break;
                     }
+            // However many pieces carry it, life steal from affixes stays under 12%.
+            AffixEnchantTotals[(int)EquipmentEnchantments.Kind.Vampiric] =
+                AtlasPassives.Taper(AffixEnchantTotals[(int)EquipmentEnchantments.Kind.Vampiric], 8f, 4f);
             AddPetSetBonus();
         }
 

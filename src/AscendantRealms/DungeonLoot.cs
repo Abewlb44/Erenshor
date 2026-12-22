@@ -185,16 +185,6 @@ namespace AscendantRealms
                 .OrderBy(item => item.Id, StringComparer.Ordinal).Select(item => item.ItemIcon).Distinct().ToArray();
         }
 
-        private static Sprite TierIcon(DungeonTable table, int visualTier, int gear, Item template, KrakengardRelicProfile appearance, int powerTier)
-        {
-            int painted = table.PaintedStyles[visualTier - 1];
-            if (gear < 16 && painted >= 0) return KrakengardArt.Gear(appearance, powerTier, painted);
-            // Unpainted tiers: a vanilla icon and charm pair of their own, in the dungeon's colours.
-            var icon = UniqueIcon(table, visualTier, gear, template, appearance, powerTier);
-            if (icon != null) return icon;
-            return gear < 16 ? KrakengardArt.Gear(appearance, powerTier) : null;
-        }
-
         private static string GearName(DungeonTable table, int gear, Item template)
         {
             var names = (table.GearNames != null && gear < table.GearNames.Length ? table.GearNames[gear] : Bases[gear].Name).Split('/');
@@ -704,18 +694,10 @@ namespace AscendantRealms
                 table.Scene == IslandTombScene, table.Scene == BonepitsScene);
             var item = UnityEngine.Object.Instantiate(template);
             item.Id = id;
-            var tierIcon = TierIcon(table, visualTier, gear, template, appearance, tier);
+            var tierIcon = PieceIcon(table, visualTier, gear, template, appearance, tier);
             if (tierIcon != null) item.ItemIcon = tierIcon;
             item.hideFlags = HideFlags.HideAndDontSave;
-            item.ItemName = $"{table.Tiers[visualTier - 1]} {family.Title} {GearName(table, gear, template)}";
-            if (IsAttuned(entry))
-            {
-                item.ItemName += " " + AttunementOf(entry).Suffix;
-                if (EmpowerGrade(entry, tier) > 0) item.ItemName = GradeNames[EmpowerGrade(entry, tier)] + " " + item.ItemName;
-            }
-            else if (entry < AttunedEntry && Enumerable.Range(0, entry).Any(previous => BaseIndex(table, familyIndex, visualTier, previous) == gear))
-                item.ItemName += $" {entry + 1}";
-            if (visualTier != tier) item.ItemName += $" (T{tier})";
+            item.ItemName = PieceName(table, familyIndex, tier, visualTier, entry, gear, template);
             item.name = item.ItemName;
             string source = family.Boss ? $"\nBoss drop · {family.Name}" : $"\nDrops from {family.Name}";
             string origin = visualTier != tier ? $" · Tier {visualTier} design" : "";
@@ -798,8 +780,8 @@ namespace AscendantRealms
             var item = UnityEngine.Object.Instantiate(template);
             item.Id = id;
             item.hideFlags = HideFlags.HideAndDontSave;
-            item.name = item.ItemName = $"{template.ItemName} (T1)";
-            item.ItemIcon = KrakengardArt.PromotedNormal(template.ItemIcon, template.Id,
+            item.name = item.ItemName = PromotedName(table, template);
+            item.ItemIcon = PromotedIcon(table, template) ?? KrakengardArt.PromotedNormal(template.ItemIcon, template.Id,
                 table.Scene == IslandTombScene, table.Scene == BonepitsScene) ?? template.ItemIcon;
             item.Lore = $"{table.Name} · Dungeon Tier 1 · Normal design\n{template.Lore}";
             item.RareItem = false;

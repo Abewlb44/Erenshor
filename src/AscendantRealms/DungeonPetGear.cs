@@ -83,8 +83,6 @@ namespace AscendantRealms
         {
             var stat = PetStatOf(entry);
             var proc = PetProcOf(entry);
-            item.ItemName = $"{table.Tiers[tier - 1]} {table.Families[family].Title} {GearName(table, gear, template)} of {PetProcName(proc)}";
-            item.name = item.ItemName;
             item.RareItem = true;
             // Any class can hold a pet through fusion or a charm; weapons keep the classes of their type.
             if (!IsAttackWeapon(gear) && templates.TryGetValue("Vithean Sea Salt Ring", out Item everyone))

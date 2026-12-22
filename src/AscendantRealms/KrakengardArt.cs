@@ -108,7 +108,9 @@ namespace AscendantRealms
 
         // A vanilla item icon recoloured toward its dungeon's colour, with a second vanilla icon (a gem, skull or
         // trinket) set into its lower corner as a charm, so every dungeon tier gets a picture of its own.
-        internal static Sprite Fused(string key, Sprite source, Sprite charm, Color dungeon, KrakengardRelicProfile profile, int powerTier)
+        // The piece's own colour goes on its coloured parts and tints the dungeon's colour on its metal.
+        internal static Sprite Fused(string key, Sprite source, Sprite charm, Color dungeon, Color piece, bool charmLeft,
+            KrakengardRelicProfile profile, int powerTier)
         {
             if (source == null) return null;
             if (fusedIcons.TryGetValue(key, out var cached) && cached != null) return cached;
@@ -116,9 +118,9 @@ namespace AscendantRealms
             var pixels = ReadSprite(source);
             if (pixels == null) return null;
             const int size = 96;
-            var enamel = Color.Lerp(profile.Accent, dungeon, .55f);
-            var metal = Color.Lerp(dungeon, new Color(.91f, .75f, .50f), profile.Boss ? .45f : .2f);
-            float tintWeight = .30f + .018f * profile.Tier;
+            var enamel = piece;
+            var metal = Color.Lerp(Color.Lerp(dungeon, piece, .55f), new Color(.91f, .75f, .50f), profile.Boss ? .25f : .12f);
+            float tintWeight = .52f + .012f * profile.Tier;
             for (int i = 0; i < pixels.Length; i++)
             {
                 Color paint = pixels[i];
@@ -132,8 +134,9 @@ namespace AscendantRealms
             var gem = charm != null ? ReadSprite(charm) : null;
             if (gem != null)
             {
-                // Shrink the charm to 40% and set it in the lower right, with a dark rim so it reads on any icon.
-                const int charmSize = 38, left = size - charmSize - 3, bottom = 3;
+                // Shrink the charm to 40% and set it in the lower right, or lower left, with a dark rim so it reads on any icon.
+                const int charmSize = 38, bottom = 3;
+                int left = charmLeft ? 3 : size - charmSize - 3;
                 var placed = new Color[charmSize * charmSize];
                 for (int y = 0; y < charmSize; y++)
                 for (int x = 0; x < charmSize; x++)

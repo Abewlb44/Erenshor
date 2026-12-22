@@ -6,7 +6,7 @@ using UnityEngine;
 namespace AscendantRealms
 {
     // Every dungeon tier gets its own icon and its own look when worn, built from vanilla parts:
-    // icon: a vanilla icon of the same kind, recoloured to the dungeon, with a vanilla charm set into its corner;
+    // icon: see DungeonPieceNames.cs;
     // worn: the model of one vanilla item of the same kind, the shoulder, elbow and knee trims of another,
     // and colours from the dungeon's own palette shifted by tier.
     internal static partial class DungeonLoot
@@ -34,19 +34,6 @@ namespace AscendantRealms
                 && (item.RequiredSlot == Item.SlotType.Ring || item.RequiredSlot == Item.SlotType.Neck
                     || item.RequiredSlot == Item.SlotType.Charm))
             .OrderBy(item => item.Id, StringComparer.Ordinal).Select(item => item.ItemIcon).Distinct().ToArray();
-
-        private static Sprite UniqueIcon(DungeonTable table, int visualTier, int gear, Item template, KrakengardRelicProfile appearance, int powerTier)
-        {
-            var pool = IconPool(gear, template);
-            if (pool.Length == 0) return null;
-            var charmPool = Charms();
-            int slot = LookSlot(table, visualTier, appearance.Entry);
-            // Walk the base icons first, then move to the next charm, so a base and charm pair never repeats.
-            var source = pool[slot % pool.Length];
-            var charm = charmPool.Length == 0 ? null : charmPool[(slot / pool.Length * 7 + gear * 3 + slot) % charmPool.Length];
-            string key = $"{table.Prefix}{visualTier}_{gear}_{appearance.Family}_{appearance.Entry}_{(appearance.Boss ? 1 : 0)}_{powerTier}";
-            return KrakengardArt.Fused(key, source, charm, DungeonColor(table, visualTier), appearance, powerTier);
-        }
 
         // Vanilla items whose worn model can stand in for this gear kind.
         private static Item[] Donors(int gear, Item template)

@@ -255,7 +255,7 @@ namespace AscendantRealms
                         if (generated.Length == 0) continue;
                         var piece = generated[0];
                         CheckIcon(piece);
-                        bool previousDesign = piece.ItemName.EndsWith($"(T{tier})", StringComparison.Ordinal);
+                        bool previousDesign = piece.ItemName.StartsWith("Reforged ", StringComparison.Ordinal);
                         if (!previousDesign) sampleTrash = piece;
                         if (DungeonLoot.Rarity(piece) != tier || piece.RareItem)
                             throw new InvalidOperationException("Trash rolled a boss item or the wrong tier.");
@@ -265,7 +265,7 @@ namespace AscendantRealms
                             string expectedDesign = tier == 1 ? "Normal design" : $"Tier {tier - 1} design";
                             if (!piece.Lore.Contains(expectedDesign) || GameData.ItemDB.GetItemByID(piece.Id) != piece
                                 || tier == 1 && !ordinary.Any(template => piece.ItemIcon != template.ItemIcon
-                                    && piece.ItemName == $"{template.ItemName} (T1)" && piece.HP > template.HP)
+                                    && piece.ItemName.EndsWith(" " + template.ItemName, StringComparison.Ordinal) && piece.HP > template.HP)
                                 || tier > 1 && piece.WornEffect)
                                 throw new InvalidOperationException("Previous-table gear lost its identity, current-tier strength or saved ID.");
                         }

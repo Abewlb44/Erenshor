@@ -47,7 +47,7 @@ namespace AscendantRealms
             new[] // Arcanist
             {
                 S("Pyromancer's", AtlasStat.FireDamage, "fire spells"), S("Rimecaller's", AtlasStat.FrostDamage, "frost spells"),
-                S("Arcanum", AtlasStat.ArcaneDamage, "arcane spells"), S("Spellwright's", AtlasStat.MagicDamage, "magic spells"),
+                S("Runebinder's", AtlasStat.ArcaneDamage, "arcane spells"), S("Spellwright's", AtlasStat.MagicDamage, "magic spells"),
                 S("Voidtouched", AtlasStat.VoidDamage, "void spells"), F("Smoldering", SigFilter.Periodic, "damage-over-time ticks"),
                 F("Battlemage's", SigFilter.Direct, "direct damage spells", .6f), F("Starcaller's", SigFilter.KeystoneStrike, "Strike keystones")
             },
@@ -156,9 +156,6 @@ namespace AscendantRealms
             int classIndex = SignatureClass(entry);
             var signature = SignatureOf(table, tier, classIndex);
             string className = SignatureClasses[classIndex];
-            item.ItemName = $"{table.Tiers[visualTier - 1]} {signature.Title} {GearName(table, gear, template)}";
-            if (visualTier != tier) item.ItemName += $" (T{tier})";
-            item.name = item.ItemName;
             item.RareItem = true;
             if (templates.TryGetValue("Vithean Sea Salt Ring", out Item everyone))
                 item.Classes = everyone.Classes.Where(kind => kind != null && kind.DisplayName == className).ToList();

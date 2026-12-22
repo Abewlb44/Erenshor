@@ -1087,6 +1087,16 @@ namespace AscendantRealms
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }
+            // items=1: names and icons of every tiered piece, then stop.
+            if (settings.TryGetValue("items", out var itemSetting) && itemSetting == "1")
+            {
+                var audit = DungeonLoot.WriteItemAudit(Path.Combine(home, "ascendant-item-audit"));
+                Check(audit.Numbered == 0, $"no tiered item has a number in its name ({audit.Numbered})");
+                Check(audit.Repeated == 0, $"no two tiered items of a dungeon share a name ({audit.Repeated})");
+                Check(audit.Alike == 0, $"items of one kind have icons of their own ({audit.Alike} pairs too alike)");
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // pets=1: pet gear on a real summoned pet, then stop.
             if (settings.TryGetValue("pets", out var petSetting) && petSetting == "1")
             {

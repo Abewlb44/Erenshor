@@ -49,7 +49,6 @@ namespace AscendantRealms
         private const int SecretSeals = 5;
 
         private static readonly Dictionary<string, Page> pages = new Dictionary<string, Page>(StringComparer.Ordinal);
-        private static readonly Dictionary<string, float> recent = new Dictionary<string, float>(StringComparer.Ordinal);
         private static string path;
         private static int surveyed;
         private static float surveyAt, saveAt = -1f;
@@ -152,14 +151,6 @@ namespace AscendantRealms
         internal static void Kill(string scene, string name, bool boss, int marks)
         {
             if (path == null || !Listed(TravelZones.Find(scene))) return;
-            if (CoopInvites.Running)
-            {
-                // The same death can arrive twice.
-                string key = $"{scene}|{name}|{marks}";
-                if (recent.TryGetValue(key, out float at) && Time.time - at < 2.5f) return;
-                if (recent.Count > 64) recent.Clear();
-                recent[key] = Time.time;
-            }
             bool first = (marks & SecretKill) != 0 && !Found(scene);
             Change(scene, page =>
             {

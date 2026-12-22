@@ -61,7 +61,7 @@ namespace AscendantRealms
             // The triggering hit has already been mitigated. Deliver only HP damage, without a second spell or weapon event.
             target.LastHitBy = source;
             ResonancePlayerDamage(target) += dealt;
-            if (target.MyStats.ReduceHP(dealt, element, true, false)) target.gameObject.layer = 7;
+            if (LevelSync.Drain(target, dealt, element)) target.gameObject.layer = 7;
             source.CreditDPS(dealt);
             RecordKeystoneMeterDamage(source, target, cast.Key, cast.Name, dealt, element);
             RegisterKeystoneDps(source);

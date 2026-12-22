@@ -392,14 +392,15 @@ namespace AscendantRealms
             if (lastPaid == ended.Id || player?.Myself == null || !player.Myself.Alive || inventory == null
                 || Vector3.Distance(player.Myself.transform.position, ended.At) > RewardRange) return false;
             lastPaid = ended.Id;
-            var (gold, experience, seals) = RewardFor(ended.Kind, ended.Level, player);
+            int foes = LevelSync.KillLevel(ended.Level);
+            var (gold, experience, seals) = RewardFor(ended.Kind, foes, player);
             string found = "";
             // The warlord carries its gear itself.
             if (ended.Kind != Kind.Warlord && UnityEngine.Random.value < GearChance)
             {
                 var slots = DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).ToArray();
                 var item = slots.Length == 0 ? null : DungeonContracts.RewardItem(player, slots[UnityEngine.Random.Range(0, slots.Length)],
-                    UnityEngine.Random.Range(1, 100000), Math.Min(player.Level, ended.Level + 3));
+                    UnityEngine.Random.Range(1, 100000), Math.Min(player.Level, foes + 3));
                 if (item != null && inventory.AddItemToInv(item, EquipmentFusion.CanFuse(item) ? EquipmentFusion.StandardQuality(1) : 1)) found = item.ItemName + ", ";
                 else if (item != null) gold *= 2;
             }

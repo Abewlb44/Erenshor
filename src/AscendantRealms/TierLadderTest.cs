@@ -97,7 +97,7 @@ namespace AscendantRealms
             for (int i = 0; i < champions - 1; i++) TierLadder.Kill("x", "Foe", near, false, ZoneJournal.ChampionKill);
             TierLadder.Kill("x", "Foe", near, false, 0);
             Check(TierLadder.Done(TierLadder.Goal.Champions) == champions - 1, "ordinary kills do not count");
-            TierLadder.ContractClaimed(null, 1);
+            TierLadder.ContractClaimed(null, 1, false);
             Check(TierLadder.Done(TierLadder.Goal.Contracts) == 0, "a Tier 1 contract does not count");
             log("  " + TierLadder.Summary());
 
@@ -108,7 +108,7 @@ namespace AscendantRealms
             yield return new WaitForSecondsRealtime(.6f);
             plugin.ShowHeroicForTest(false);
 
-            for (int i = 0; i < TierLadder.Needed(TierLadder.Goal.Contracts, 2); i++) TierLadder.ContractClaimed(null, 2);
+            for (int i = 0; i < TierLadder.Needed(TierLadder.Goal.Contracts, 2); i++) TierLadder.ContractClaimed(null, 2, false);
             var count = AccessTools.Method(typeof(TierLadder), "Count");
             for (int i = 0; i < TierLadder.Needed(TierLadder.Goal.Clears, 2); i++) count.Invoke(null, new object[] { TierLadder.Goal.Clears, 2 });
             Check(TierLadder.Unlocked == 2, "still locked with one goal left");

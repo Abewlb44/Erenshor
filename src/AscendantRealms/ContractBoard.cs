@@ -48,7 +48,7 @@ public partial class AscendantRealmsPlugin
         TierBossMechanics.Draw(bossBannerStyle);
     }
 
-    private static Color GradeColor(DungeonContracts.Grade grade) => grade switch
+    internal static Color GradeColor(DungeonContracts.Grade grade) => grade switch
     {
         DungeonContracts.Grade.Easy => EasyColor,
         DungeonContracts.Grade.Medium => MediumColor,

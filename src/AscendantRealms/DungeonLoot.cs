@@ -400,7 +400,29 @@ namespace AscendantRealms
             return entries.ToArray();
         }
 
-        internal static void ReplaceRolledGear(LootTable loot, int tier) => ReplaceRolledGear(loot, tier, catalog: false);
+        internal static void ReplaceRolledGear(LootTable loot, int tier)
+        {
+            ReplaceRolledGear(loot, tier, catalog: false);
+            SuitSyncedGear(loot, tier);
+        }
+
+        // With level sync, an outgrown dungeon's tiered pieces come from the dungeon nearest the player's level instead.
+        // Signature and pet pieces stay the dungeon's own.
+        private static void SuitSyncedGear(LootTable loot, int tier)
+        {
+            string here = loot?.gameObject.scene.name, scene = LevelSync.GearScene(here);
+            var player = GameData.PlayerStats;
+            if (tier < 1 || scene == here || player == null || loot.ActualDrops == null) return;
+            for (int i = 0; i < loot.ActualDrops.Count; i++)
+            {
+                if (!Decode(loot.ActualDrops[i]?.Id, out var table, out int family, out _, out int entry, out _) || table.Scene != here) continue;
+                bool attuned = IsAttuned(entry);
+                if (entry >= AttunedEntry && !attuned) continue;
+                var suited = ContractPiece(scene, loot.ActualDrops[i].RequiredSlot, Math.Min(tier, 10), player.CharacterClass, UnityEngine.Random.Range(1, 100000),
+                    attuned ? PieceKind.Attuned : table.Families[family].Boss ? PieceKind.Boss : PieceKind.Trash);
+                if (suited != null) loot.ActualDrops[i] = suited;
+            }
+        }
 
 #if KRAKENGARD_FIXTURE
         internal static void PreviewRolledGearCatalog(LootTable loot, int tier) => ReplaceRolledGear(loot, tier, catalog: true);

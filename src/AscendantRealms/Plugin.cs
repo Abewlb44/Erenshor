@@ -48,6 +48,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install champion enemies. " + exception); }
      try { DungeonTwists.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install dungeon twists. " + exception); }
+     try { LevelSync.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install level sync. " + exception); }
      try { SavedSpellsKeeper.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install the saved spell fix. " + exception); }
      try { StormSpells.Install(atlasInput); }
@@ -103,6 +105,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      IconExport.Tick();
      DungeonContracts.Tick();
      TierLadder.Tick();
+     LevelSync.Tick();
      DungeonLoot.TickPreview();
      DungeonLoot.TickDropTest();
      WeaponGlow.Tick();
@@ -185,6 +188,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              DrawBossBanner();
              DungeonClear.Draw(skin, theme);
              ZoneEvents.Draw(skin, theme);
+             ContractTracker.Draw(skin, theme);
              CoopInvites.Draw(skin, theme);
              CoopTrade.Draw(skin, theme);
              ExtraHotbars.Draw();
@@ -217,6 +221,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
  {
      if (!open && DungeonClear.Covers(position)) return true;
      if (!open && ZoneEvents.Covers(position)) return true;
+     if (!open && ContractTracker.Covers(position)) return true;
      if (!open && CoopInvites.Covers(position)) return true;
      if (!open && CoopTrade.Covers(position)) return true;
      if (!open && ExtraHotbars.Covers(position)) return true;

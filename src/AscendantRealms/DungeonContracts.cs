@@ -48,6 +48,9 @@ namespace AscendantRealms
             // Boss kills asked for on top of the main goal, the time limit of a swift clear, and whether dying starts it over.
             internal int Bosses, BossKills, Minutes;
             internal bool Deathless;
+            // Some of it was done in an outgrown area without level sync, so it pays for the area's level.
+            internal bool Outgrown;
+            internal bool Started => Progress > 0 || BossKills > 0;
             internal bool Done => Progress >= Needed && BossKills >= Bosses;
             internal string State => $"{Progress}/{Needed}" + (Bosses > 0 ? $" · bosses {BossKills}/{Bosses}" : "");
             internal Grade Grade;
@@ -83,12 +86,13 @@ namespace AscendantRealms
         private static readonly List<Contract> active = new List<Contract>();
         private static readonly HashSet<long> taken = new HashSet<long>();
         private static string path;
+        internal static bool Ready => path != null;
         private static long period = -1, week = -1;
         private static List<Contract> offers = new List<Contract>();
         private static Contract grandOffer;
         private static readonly HashSet<string> blowsTaken = new HashSet<string>(StringComparer.Ordinal);
         private static readonly HashSet<string> blowsSeen = new HashSet<string>(StringComparer.Ordinal);
-        private static readonly Dictionary<string, float> recentKills = new Dictionary<string, float>(StringComparer.Ordinal);
+        private static readonly List<(string Key, bool Told, float At)> recentKills = new List<(string, bool, float)>();
         private static string swiftScene, swiftLate, offerScene;
         private static int offerLevel;
         private static readonly Dictionary<long, float> onslaughtStart = new Dictionary<long, float>();
@@ -149,6 +153,38 @@ namespace AscendantRealms
         // read lower in towns and at wells, which left contracts paying as if on Tier 0.
         internal static int ContractTier => Math.Max(HeroicRewards.ActiveTier, HeroicRewards.SelectedTier);
         // Contracts accepted before limits were saved keep the ones they had.
+        // Minutes a timed contract allows, 0 for the others.
+        internal static int TimeLimit(Contract contract) => contract.Kind == Kind.Onslaught ? OnslaughtMinutes : contract.Kind == Kind.Swift ? SwiftLimit(contract) : 0;
+
+        // Null until its first kill.
+        internal static float? SecondsLeft(Contract contract)
+        {
+            float limit = TimeLimit(contract) * 60f;
+            if (contract.Kind == Kind.Onslaught)
+                return onslaughtStart.TryGetValue(contract.Id, out float start) ? Mathf.Max(0f, limit - (Time.unscaledTime - start)) : (float?)null;
+            return contract.Kind != Kind.Swift || swiftScene != contract.Scene ? (float?)null : Mathf.Max(0f, limit - (Time.unscaledTime - swiftStart));
+        }
+
+        internal static float GrandSecondsLeft => (float)(WeekEpoch.AddDays(7 * (CurrentWeek + 1)) - DateTime.UtcNow).TotalSeconds;
+
+        // A window that runs out starts over at once, not at the next kill.
+        private static void ExpireOnslaughts()
+        {
+            foreach (var timed in active.Where(contract => contract.Kind == Kind.Onslaught && contract.Progress < contract.Needed).ToArray())
+            {
+                bool started = onslaughtStart.TryGetValue(timed.Id, out float start);
+                if (started ? Time.unscaledTime - start <= OnslaughtMinutes * 60f : timed.Progress == 0) continue;
+                onslaughtStart.Remove(timed.Id);
+                if (started) UpdateSocialLog.LogAdd($"Contract: {Title(timed)}. Time ran out at {timed.Progress}/{timed.Needed}: the count starts over with your next kill.", "yellow");
+                timed.Progress = 0;
+                Save();
+            }
+        }
+
+        // Pays for the player's own level although the area is below it: all of it was done with level sync.
+        internal static bool Synced(Contract contract) => contract.Scene != null && LevelSync.IsOutgrown(contract.Scene)
+            && (active.Contains(contract) && contract.Started ? !contract.Outgrown : LevelSync.Active);
+
         internal static int SwiftLimit(Contract contract) => contract.Minutes > 0 ? contract.Minutes : contract.Grade == Grade.Impossible ? 12 : 20;
         private static readonly System.Random scrollRoll = new System.Random();
         internal static int RandomScrollStat() { lock (scrollRoll) return scrollRoll.Next(FusionGameplay.StatScrollStats); }
@@ -210,6 +246,7 @@ namespace AscendantRealms
                 grandOffer = player.Level >= 10 ? new Contract { Id = GrandId(week), Kind = Kind.Grand, Grade = Grade.Grand, Needed = GrandDungeons,
                     Slot = SlotOrder(week * 7919 + StableHash(player.MyName ?? "")).First() } : null;
             }
+            ExpireOnslaughts();
             if (GameData.Zoning) return;
             bool alive = player.Myself == null || player.Myself.Alive;
             if (wasAlive && !alive) PlayerDied(here);
@@ -258,8 +295,10 @@ namespace AscendantRealms
             if (Vector3.Distance(defeated.transform.position, me.transform.position) > 60f) return;
             string scene = defeated.gameObject.scene.name;
             string name = DungeonClear.BossName(defeated.MyNPC);
+            if (Repeated(scene, name, told: false)) return;
             bool boss = DungeonClear.Boss(defeated.MyNPC, scene);
-            int level = defeated.MyStats?.Level ?? 0;
+            int level = LevelSync.RealLevel(defeated.MyStats);
+            LevelSync.Killed(level);
             int marks = Champions.IsSecret(defeated) ? ZoneJournal.SecretKill : Champions.IsChampion(defeated) ? ZoneJournal.ChampionKill : 0;
             ZoneJournal.Kill(scene, name, boss, marks);
             TierLadder.Kill(scene, name, level, boss, marks);
@@ -275,9 +314,23 @@ namespace AscendantRealms
             int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int level);
             int marks = 0;
             if (parts.Length > 6) int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out marks);
+            if (Repeated(parts[2], parts[3], told: true)) return;
+            LevelSync.Killed(level);
             ZoneJournal.Kill(parts[2], parts[3], parts[5] == "1", marks);
             TierLadder.Kill(parts[2], parts[3], level, parts[5] == "1", marks);
             Kill(parts[2], parts[3], level, parts[5] == "1");
+        }
+
+        // In co-op a death can be seen here and also be told by the zone owner: each pair counts once. Two enemies of the same
+        // name that fall together are two kills.
+        private static bool Repeated(string scene, string name, bool told)
+        {
+            string key = scene + "|" + name;
+            recentKills.RemoveAll(entry => Time.time - entry.At > 4f);
+            int other = recentKills.FindIndex(entry => entry.Key == key && entry.Told != told);
+            if (other >= 0) recentKills.RemoveAt(other);
+            else if (CoopInvites.Running) recentKills.Add((key, told, Time.time));
+            return other >= 0;
         }
 
         // Dying in the area starts a deathless contract over.
@@ -298,12 +351,6 @@ namespace AscendantRealms
 
         private static void Kill(string scene, string name, int level, bool boss)
         {
-            // The same death can arrive twice in co-op (locally and from the zone owner); count it once.
-            string key = scene + "|" + name;
-            if (recentKills.TryGetValue(key, out float at) && Time.time - at < 2.5f) return;
-            recentKills[key] = Time.time;
-            if (recentKills.Count > 64)
-                foreach (var old in recentKills.Where(entry => Time.time - entry.Value > 10f).Select(entry => entry.Key).ToArray()) recentKills.Remove(old);
             // A swift clear is timed from the first kill seen in the area.
             if (swiftScene != scene && !DungeonClear.CompletedHere(scene))
             {
@@ -311,6 +358,7 @@ namespace AscendantRealms
                 swiftStart = Time.unscaledTime;
             }
             int mine = GameData.PlayerStats?.Level ?? 1;
+            level = LevelSync.KillLevel(level);
             // Near your level, or at least as strong as the area's weakest enemies when you have outgrown it.
             var area = TravelZones.Find(scene);
             bool worthy = boss || level >= Math.Min(mine - 5, area != null && area.MinLevel > 0 ? area.MinLevel : mine - 5);
@@ -354,6 +402,9 @@ namespace AscendantRealms
             {
                 if (contract.Kind == Kind.Grand || (bossKill ? contract.BossKills >= contract.Bosses : contract.Progress >= contract.Needed) || !match(contract)) continue;
                 if (now < contract.Tier) contract.Tier = now;
+                if (!contract.Started) contract.Outgrown = false;
+                if (contract.Scene != null && LevelSync.IsOutgrown(contract.Scene) && !(contract.Kind == Kind.Clear || contract.Kind == Kind.Swift ? LevelSync.WholeVisit : LevelSync.Active))
+                    contract.Outgrown = true;
                 if (bossKill) contract.BossKills++;
                 else contract.Progress++;
                 changed = true;
@@ -411,7 +462,7 @@ namespace AscendantRealms
         {
             bool mine = active.Contains(contract);
             int tier = mine ? contract.Tier : ContractTier;
-            string key = FormattableString.Invariant($"{contract.Id}|{mine}|{contract.Slot}|{tier}|{player?.Level}|{contract.Cleared.Count}");
+            string key = FormattableString.Invariant($"{contract.Id}|{Synced(contract)}|{mine}|{contract.Slot}|{tier}|{player?.Level}|{contract.Cleared.Count}");
             if (previews.TryGetValue(key, out var reward)) return reward;
             if (previews.Count > 200) previews.Clear();
             return previews[key] = RewardOf(contract, player);
@@ -435,7 +486,7 @@ namespace AscendantRealms
             string scene = contract.Kind == Kind.Grand
                 ? contract.Cleared.Where(DungeonLoot.HasTable).OrderBy(name => name, StringComparer.Ordinal).FirstOrDefault() ?? BestDungeon(player)
                 // Areas without tiered gear of their own, such as every outdoor zone, pay from the dungeon nearest their level.
-                : !DungeonLoot.HasTable(contract.Scene) ? BestDungeon(level) : contract.Scene;
+                : !DungeonLoot.HasTable(contract.Scene) || Synced(contract) ? BestDungeon(level) : contract.Scene;
             var item = player == null ? null : RewardFor(scene, contract.Slot, tier, player, contract.Id, level, contract.Grade);
             return new Reward
             {
@@ -499,12 +550,13 @@ namespace AscendantRealms
             inventory.UpdatePlayerInventory();
             player.EarnedXP(reward.Experience);
             sealsBy[Math.Max(0, Math.Min(TierLadder.Highest, reward.Tier))] += reward.Seals;
+            bool synced = Synced(contract);
             active.Remove(contract);
             Save();
             message = $"Reward: {string.Join(", ", items.Where(entry => entry.Item != null).Select(Label))},"
                 + $" {reward.Gold:N0} gold, {reward.Experience:N0} experience and {SealName(reward.Seals, reward.Tier)}.";
             UpdateSocialLog.LogAdd("Contract complete. " + message, "yellow");
-            TierLadder.ContractClaimed(contract.Scene, reward.Tier);
+            TierLadder.ContractClaimed(contract.Scene, reward.Tier, synced);
             return true;
         }
 
@@ -640,7 +692,7 @@ namespace AscendantRealms
         {
             int level = Math.Max(1, player?.Level ?? 1);
             var area = TravelZones.Find(contract.Scene);
-            return contract.Kind == Kind.Grand || area == null || area.MinLevel <= 0 ? level : Math.Min(level, area.MaxLevel + 3);
+            return contract.Kind == Kind.Grand || Synced(contract) || area == null || area.MinLevel <= 0 ? level : Math.Min(level, area.MaxLevel + 3);
         }
 
         // The well's own area: its enemies, its bosses and, in a dungeon, its clears and boss challenges.
@@ -843,6 +895,7 @@ namespace AscendantRealms
                             contract.Minutes = int.Parse(fields[13], CultureInfo.InvariantCulture);
                             contract.Deathless = fields[14] == "1";
                         }
+                        contract.Outgrown = fields.Length >= 16 ? fields[15] == "1" : contract.Started;
                         // A Grand Contract lasts its week.
                         if (contract.Kind != Kind.Grand || contract.Id == GrandId(CurrentWeek)) active.Add(contract);
                     }
@@ -873,7 +926,7 @@ namespace AscendantRealms
                         contract.Progress.ToString(CultureInfo.InvariantCulture), contract.Slot,
                         contract.Tier.ToString(CultureInfo.InvariantCulture), string.Join(",", contract.Cleared), contract.Grade,
                         contract.Bosses.ToString(CultureInfo.InvariantCulture), contract.BossKills.ToString(CultureInfo.InvariantCulture),
-                        contract.Minutes.ToString(CultureInfo.InvariantCulture), contract.Deathless ? "1" : "0")).Append('\n');
+                        contract.Minutes.ToString(CultureInfo.InvariantCulture), contract.Deathless ? "1" : "0", contract.Outgrown ? "1" : "0")).Append('\n');
                 SaveFile.Write(path, text.ToString());
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)

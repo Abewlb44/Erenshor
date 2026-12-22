@@ -225,7 +225,19 @@ namespace AscendantRealms
             DungeonTwists.Follow(scene, DungeonTwists.Today + 1);
             Check(DungeonTwists.Active == DungeonTwists.For(scene, DungeonTwists.Today + 1), "a co-op guest follows the zone owner's day");
 
-            var foe = All().Where(npc => !DungeonClear.Boss(npc, scene)).Select(npc => npc.GetComponent<Character>()).First();
+            // One that spells can hurt: some are immune or friendly to the player.
+            bool Hurts(Character one)
+            {
+                int full = one.MyStats.CurrentHP, result = 0;
+                for (int i = 0; i < 40; i++)
+                {
+                    result = one.MagicDamageMe(20, true, GameData.DamageType.Magic, caster, 0f, 20);
+                    if (one.MyStats.CurrentHP < full) { one.MyStats.CurrentHP = full; return true; }
+                }
+                log($"  spells do not hurt {one.MyStats.MyName}: result {result}, faction {one.MyFaction}, magic resist {one.MyStats.GetCurrentMR()}, charmed {one.MyStats.Charmed}, shield {one.MyStats.SpellShield}, taken {one.MyStats.CombatStance?.DamageTakenMod}, amplify {one.MyStats.AmplifyDmg}");
+                return false;
+            }
+            var foe = All().Where(npc => !DungeonClear.Boss(npc, scene)).Select(npc => npc.GetComponent<Character>()).First(Hurts);
             var boss = All().Where(npc => DungeonClear.Boss(npc, scene)).Select(npc => npc.GetComponent<Character>()).FirstOrDefault();
             // Total damage of many equal hits, so the game's own spread averages out.
             float Hits(Character target, Character from, int amount)

@@ -1301,6 +1301,13 @@ namespace AscendantRealms
                 yield break;
             }
 
+            if (settings.TryGetValue("sync", out var syncSetting) && syncSetting == "1")
+            {
+                foreach (var step in LevelSyncTest.Steps(scene, tier, player, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             if (settings.TryGetValue("journal", out var journalSetting) && journalSetting == "1")
             {
                 foreach (var step in JournalTest.Steps(scene, tier, player, home, log, Check)) yield return step;
@@ -1360,6 +1367,12 @@ namespace AscendantRealms
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }
+            if (settings.TryGetValue("scan", out var curve) && curve == "1")
+                foreach (var group in enemies.Where(npc => !DungeonClear.Boss(npc, scene) && !Champions.IsChampion(npc.GetComponent<Character>())).GroupBy(npc => npc.GetComponent<Stats>().Level).OrderBy(group => group.Key))
+                {
+                    int Median(IEnumerable<int> values) { var sorted = values.OrderBy(value => value).ToArray(); return sorted[sorted.Length / 2]; }
+                    log($"CURVE {scene} L{group.Key} n{group.Count()} hp {Median(group.Select(npc => npc.GetComponent<Stats>().CurrentMaxHP))} xp {Median(group.Select(npc => (int)AccessTools.Field(typeof(Character), "xp").GetValue(npc.GetComponent<Character>())))} hits {Median(group.Select(npc => npc.BaseAtkDmg))} mult {group.Average(npc => (float)AccessTools.Field(typeof(NPC), "DamageMult").GetValue(npc)):0.00}");
+                }
             if (settings.TryGetValue("scan", out var scanOnly) && scanOnly == "1") { log($"RESULT: {pass} passed, {fail} failed"); yield break; }
             int kills = 0, bossKills = 0, attunedDrops = 0, trashKills = 0, trashTiered = 0;
             // events=1: start the scene's scripted events (quest-gated spawns, spawn triggers, waves) and keep killing what they bring.

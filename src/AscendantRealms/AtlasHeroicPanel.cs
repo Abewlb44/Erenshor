@@ -80,7 +80,10 @@ public partial class AscendantRealmsPlugin
         string feedback = heroic.InTrial ? "This trial uses its own difficulty."
             : heroicDifficultyFeedback.Length == 0 && tier < heroic.MaximumDifficulty && !TierLadder.Allowed(tier + 1)
                 ? $"Tier {tier + 1} is locked. Finish the goals on Tier {tier} to open it." : heroicDifficultyFeedback;
-        Text(new Rect(753, 94, 380, 46), feedback, detail, AtlasBoardSkin.Muted);
+        Text(new Rect(753, 88, 380, 46), feedback, detail, AtlasBoardSkin.Muted);
+        bool synced = LevelSync.On;
+        if (HeroicButton(new Rect(943, 137, 190, 28), synced ? "Level sync: on" : "Level sync: off", ready))
+            heroicDifficultyFeedback = LevelSync.Set(!synced) ?? (synced ? "Level sync is off." : "Level sync is on: enemies below your level fight and reward you as enemies of your level.");
         AtlasBoardSkin.Rule(22, 171, 1111);
     }
 

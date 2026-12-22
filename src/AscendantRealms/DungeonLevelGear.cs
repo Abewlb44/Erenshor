@@ -241,6 +241,9 @@ namespace AscendantRealms
         {
             if (loot.ActualDrops == null || loot.ActualDropsQual == null || loot.ActualDrops.Count != loot.ActualDropsQual.Count) return;
             var player = GameData.PlayerStats;
+            // With level sync, an outgrown dungeon drops the pieces of the one nearest the player's level.
+            string scene = LevelSync.GearScene(table.Scene);
+            if (scene != table.Scene) table = Array.Find(Tables, candidate => candidate.Scene == scene) ?? table;
             void Add(Item item)
             {
                 if (item == null) return;

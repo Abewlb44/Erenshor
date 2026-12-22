@@ -148,6 +148,8 @@ namespace AscendantRealms
         private static bool Coop => CoopInvites.Running;
         private static bool Following => Coop && !zoneOwner && run != null && shared != null
             && shared.Scene == SceneManager.GetActiveScene().name && shared.Tier == tier && Time.unscaledTime - shared.Seen < 6f;
+        // How far the area's clear is, while there is one to do.
+        internal static int? PercentHere => Visible && !Paused && !ShownComplete ? ShownPercent : (int?)null;
         private static int ShownPercent => Following ? shared.Percent : run.Percent;
         private static int ShownBossKills => Following ? shared.BossKills : run.BossKills;
         private static int ShownBosses => Following ? shared.Bosses : run.Bosses;
@@ -537,6 +539,7 @@ namespace AscendantRealms
             lootScroll = Vector2.zero;
             open = revealed = exhausted = confirmReset = twistPaid = false;
             tier = HeroicRewards.ActiveTier;
+            LevelSync.NewVisit();
             run = fresh;
             resetRosterAt = Time.unscaledTime + .5f;
             broadcastAt = 0f;

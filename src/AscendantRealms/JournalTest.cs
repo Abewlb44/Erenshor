@@ -71,6 +71,14 @@ namespace AscendantRealms
                 foreach (var step in Engage(foe)) yield return step;
                 for (int i = 0; i < 90 && foe != null && foe.Alive; i++)
                 {
+                    // A jump can be undone at any time, and only a kill close by counts.
+                    if (Vector3.Distance(foe.transform.position, caster.transform.position) > 25f)
+                    {
+                        if (NavMesh.SamplePosition(foe.transform.position, out var again, 8f, NavMesh.AllAreas)) caster.transform.position = again.position + .2f * Vector3.up;
+                        Physics.SyncTransforms();
+                        yield return null;
+                        if (foe == null || Vector3.Distance(foe.transform.position, caster.transform.position) > 25f) continue;
+                    }
                     int amount = foe.MyStats.CurrentMaxHP * 10;
                     if (i % 2 == 0) foe.MagicDamageMe(amount, true, GameData.DamageType.Magic, caster, 0f, 0); else foe.DamageMe(amount, true, GameData.DamageType.Physical, caster, false, false, 0);
                     yield return null;
@@ -134,7 +142,7 @@ namespace AscendantRealms
                             foreach (var step in Slay(foe)) yield return step;
                             if (foe != null && foe.Alive) continue;
                             slain++;
-                            log($"  slew {who}{(ZoneJournal.Of(scene).Enemies == counted ? ", not counted" : "")}");
+                            log($"  slew {who}{(ZoneJournal.Of(scene).Enemies == counted ? ", not counted, " + (foe == null ? "gone without a corpse" : $"{Vector3.Distance(foe.transform.position, caster.transform.position):0} m away, combatant {DungeonClear.Combatant(foe.MyNPC)}, by {foe.LastHitBy?.name}, from the player {HarmonyLib.AccessTools.Field(typeof(Character), "DmgFromPlayerSource").GetValue(foe)}, fighting {string.Join("/", foe.MyNPC.AggroTable.Select(slot => slot?.Player?.name))}") : "")}");
                         }
                         yield return new WaitForSecondsRealtime(1f);
                     }
@@ -188,6 +196,8 @@ namespace AscendantRealms
                 Character boss = null;
                 while (Time.realtimeSinceStartup < until && boss == null)
                 {
+                    // It waits for the end of any other fight, as a player would have to finish it.
+                    foreach (var step in Calm()) yield return step;
                     yield return new WaitForSecondsRealtime(.25f);
                     boss = UnityEngine.Object.FindObjectsOfType<Character>().FirstOrDefault(foe => Champions.IsSecret(foe) && foe.Alive);
                 }
@@ -210,10 +220,11 @@ namespace AscendantRealms
                 var banners = new HashSet<string>();
                 foreach (var step in Engage(boss)) yield return step;
                 log($"    leash {AccessTools.Field(typeof(NPC), "LeashRange").GetValue(boss.MyNPC)}, home {Vector3.Distance((Vector3)AccessTools.Field(typeof(NPC), "HomePos").GetValue(boss.MyNPC), boss.transform.position):0} m away");
-                until = Time.realtimeSinceStartup + (visit == 0 ? 40f : 5f);
+                until = Time.realtimeSinceStartup + (visit == 0 ? 40f : 15f);
                 while (Time.realtimeSinceStartup < until && boss != null && boss.Alive)
                 {
                     moves |= fights.Contains(boss);
+                    if (visit == 1 && moves) break;
                     if (banner.GetValue(null) is string text && banners.Add(text)) log("    banner: " + text);
                     if (visit == 0 && banners.Count(line => line.Contains(secret.Name) && !line.Contains("has found you")) > 0) break;
                     yield return new WaitForSecondsRealtime(.25f);

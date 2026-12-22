@@ -16,7 +16,6 @@ namespace AscendantRealms
 
         internal const int Highest = 10, LevelsBelow = 10;
         private static readonly int[] progress = new int[4];
-        private static readonly Dictionary<string, float> recent = new Dictionary<string, float>(StringComparer.Ordinal);
         private static string path;
         private static bool clearCounted;
         private static int clearScene;
@@ -82,7 +81,7 @@ namespace AscendantRealms
                 if (!clearCounted)
                 {
                     clearCounted = true;
-                    if (NearLevel(scene.name, player)) Count(Goal.Clears, HeroicRewards.ActiveTier);
+                    if (NearLevel(scene.name, player) || LevelSync.WholeVisit) Count(Goal.Clears, HeroicRewards.ActiveTier);
                 }
             }
             // Not at once: a co-op guest can miss the host's updates for a few seconds during a finished clear.
@@ -105,23 +104,16 @@ namespace AscendantRealms
         // A kill near the player, seen by this game or told by the co-op zone owner.
         internal static void Kill(string scene, string name, int level, bool boss, int marks)
         {
+            level = LevelSync.KillLevel(level);
             bool champion = (marks & (ZoneJournal.ChampionKill | ZoneJournal.SecretKill)) != 0;
             if (!boss && !champion || level < (GameData.PlayerStats?.Level ?? 1) - LevelsBelow) return;
-            if (CoopInvites.Running)
-            {
-                // The same death can arrive twice.
-                string key = $"{scene}|{name}|{marks}";
-                if (recent.TryGetValue(key, out float at) && Time.time - at < 2.5f) return;
-                if (recent.Count > 64) recent.Clear();
-                recent[key] = Time.time;
-            }
             if (boss || (marks & ZoneJournal.SecretKill) != 0) Count(Goal.Bosses, HeroicRewards.ActiveTier);
             if (champion) Count(Goal.Champions, HeroicRewards.ActiveTier);
         }
 
-        internal static void ContractClaimed(string scene, int tier)
+        internal static void ContractClaimed(string scene, int tier, bool synced)
         {
-            if (scene == null || NearLevel(scene, GameData.PlayerStats)) Count(Goal.Contracts, tier);
+            if (synced || scene == null || NearLevel(scene, GameData.PlayerStats)) Count(Goal.Contracts, tier);
         }
 
         private static void Count(Goal goal, int tier)

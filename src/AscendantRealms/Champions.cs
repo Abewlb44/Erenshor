@@ -324,8 +324,8 @@ namespace AscendantRealms
                 baseDamage = Mathf.RoundToInt(baseDamage * factor);
             }
             if (target == null || !Living.TryGetValue(target, out var warded) || warded.Ward <= 0f) return;
-            float absorbed = Math.Min(warded.Ward, damage * WardAbsorb), left = 1f - absorbed / damage;
-            warded.Ward -= absorbed;
+            float share = LevelSync.ShareOf(target), absorbed = Math.Min(warded.Ward / share, damage * WardAbsorb), left = 1f - absorbed / damage;
+            warded.Ward = Math.Max(0f, warded.Ward - absorbed * share);
             damage = Math.Max(1, Mathf.RoundToInt(damage * left));
             baseDamage = Mathf.RoundToInt(baseDamage * left);
             if (warded.Ward > 0f || warded.WardBroken) return;
@@ -361,7 +361,7 @@ namespace AscendantRealms
             if ((state.Traits & Trait.Secret) != 0) SecretBosses.AddRelic(loot, defeated);
             if (state.Prefab != null && owner && !CoopInvites.Running)
             {
-                SplitQueue.Add((state.Prefab, defeated.transform.position, defeated.transform.rotation, defeated.LastHitBy, defeated.MyStats.Level,
+                SplitQueue.Add((state.Prefab, defeated.transform.position, defeated.transform.rotation, defeated.LastHitBy, LevelSync.RealLevel(defeated.MyStats),
                     Mathf.RoundToInt(defeated.MyStats.CurrentMaxHP / Health * SplitHealth)));
                 state.Prefab = null;
             }

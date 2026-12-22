@@ -523,35 +523,42 @@ namespace AscendantRealms
 
         internal static bool HasTable(string scene) => Array.Exists(Tables, table => table.Scene == scene);
 
-        private static readonly Dictionary<string, Item[]> ContractPieces = new Dictionary<string, Item[]>(StringComparer.Ordinal);
+        // What a contract can pay, worst first: a trash piece, a boss piece, a boss's attuned piece, and the finest, which
+        // adds the class's own signature piece.
+        internal enum PieceKind { Trash, Boss, Attuned, Finest }
 
-        // A dungeon's own tiered trash piece for one equipment slot that the class can use (contract rewards). The trash
-        // families' first pieces are searched in order; the seed picks among the matches. Null if the dungeon has none.
-        internal static Item ContractPiece(string scene, Item.SlotType slot, int tier, Class playerClass, long seed)
+        // A dungeon's own tiered piece for one equipment slot that the class can use (contract rewards and the seal shop).
+        // The seed picks where the search starts, and the first piece that fits is made. A slot with no piece of the kind
+        // asked for gets the next kind down. Null if the dungeon has none.
+        internal static Item ContractPiece(string scene, Item.SlotType slot, int tier, Class playerClass, long seed, PieceKind kind = PieceKind.Trash)
         {
             var table = Array.Find(Tables, entry => entry.Scene == scene);
             if (table == null || tier < 1 || tier > table.Tiers.Length || GameData.ItemDB == null) return null;
-            string key = FormattableString.Invariant($"{scene}|{slot}|{tier}|{playerClass?.name}");
-            if (!ContractPieces.TryGetValue(key, out var pieces) || pieces.Any(piece => piece == null))
+            var families = Enumerable.Range(0, table.Families.Length).ToArray();
+            var trash = families.Where(index => !table.Families[index].Boss).ToArray();
+            var bosses = families.Where(index => table.Families[index].Boss).ToArray();
+            // Making one piece loads the vanilla items the others are built from.
+            if (Drop(table, trash.Concat(bosses).First(), tier, 0) == null) return null;
+            for (; kind >= PieceKind.Trash; kind--)
             {
-                var found = new List<Item>();
-                var trash = Enumerable.Range(0, table.Families.Length).Where(index => !table.Families[index].Boss).ToArray();
-                if (trash.Length > 0 && Drop(table, trash[0], tier, 0) != null)
-                    foreach (int family in trash)
-                        for (int entry = 0; entry < Bases.Length; entry++)
-                        {
-                            var template = TemplateFor(BaseIndex(table, family, tier, entry));
-                            if (template == null || !SlotFits(template.RequiredSlot, slot)) continue;
-                            var piece = Drop(table, family, tier, entry);
-                            if (piece != null && SlotFits(piece.RequiredSlot, slot)
-                                && (piece.Classes == null || piece.Classes.Count == 0 || playerClass == null || piece.Classes.Contains(playerClass))
-                                && !found.Any(other => other.Id == piece.Id)) found.Add(piece);
-                        }
-                ContractPieces[key] = pieces = found.ToArray();
+                var plain = Enumerable.Range(0, Bases.Length);
+                var choices = kind == PieceKind.Trash ? trash.SelectMany(family => plain.Select(entry => (family, entry)))
+                    : kind == PieceKind.Boss ? bosses.SelectMany(family => plain.Select(entry => (family, entry)))
+                    : bosses.SelectMany(family => AttunedEntries(table, family, tier).Select(entry => (family, entry)));
+                if (kind == PieceKind.Finest)
+                    choices = choices.Concat(Enumerable.Range(0, SignatureClasses.Length).Select(index => (SignatureFamily(table), SignatureEntry + index)));
+                var fitting = choices.Where(choice => TemplateFor(BaseIndex(table, choice.Item1, tier, choice.Item2)) is Item template
+                    && SlotFits(template.RequiredSlot, slot)).ToArray();
+                for (int i = 0; i < fitting.Length; i++)
+                {
+                    var (family, entry) = fitting[(int)((Math.Abs(seed) + i) % fitting.Length)];
+                    var piece = Drop(table, family, tier, entry);
+                    if (piece != null && SlotFits(piece.RequiredSlot, slot)
+                        && (piece.Classes == null || piece.Classes.Count == 0 || playerClass == null || piece.Classes.Contains(playerClass))) return piece;
+                }
             }
-            return pieces.Length == 0 ? null : pieces[(int)(Math.Abs(seed) % pieces.Length)];
+            return null;
         }
-
         internal static bool SlotFits(Item.SlotType itemSlot, Item.SlotType slot) => itemSlot == slot
             || itemSlot == Item.SlotType.PrimaryOrSecondary && (slot == Item.SlotType.Primary || slot == Item.SlotType.Secondary);
 

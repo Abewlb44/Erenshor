@@ -21,6 +21,7 @@ public partial class AscendantRealmsPlugin
     private GUIStyle bossBannerStyle, cellCount;
     // Hover state for the reward icons: what the pointer is over this frame and what the game's item window shows.
     private Item hoveredReward, shownReward;
+    private int hoveredQuality = 1;
     private Vector2 hoveredAt;
     private bool viewHovered;
     private static readonly System.Reflection.MethodInfo CloseItemWindow = AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CloseItemWindow");
@@ -76,7 +77,7 @@ public partial class AscendantRealmsPlugin
     {
         var window = GameData.ItemInfoWindow;
         if (window == null || item == null) return;
-        window.DisplayItem(item, at, 1, GameData.PlayerInv);
+        window.DisplayItem(item, at, hoveredQuality, GameData.PlayerInv);
         var panel = (InspectParent?.GetValue(window) as GameObject)?.transform as RectTransform;
         if (panel == null) return;
         Canvas.ForceUpdateCanvases();
@@ -89,7 +90,7 @@ public partial class AscendantRealmsPlugin
     }
 
     // One reward icon with an optional count or note in its corner; hovering it shows the item's details.
-    private void RewardCell(float x, float y, Item item, string corner)
+    private void RewardCell(float x, float y, Item item, string corner, int quality = 1)
     {
         var rect = new Rect(x, y, Cell, Cell);
         if (Event.current.type == EventType.Repaint)
@@ -122,6 +123,7 @@ public partial class AscendantRealmsPlugin
         if (item != null && viewHovered && Event.current.type == EventType.Repaint && rect.Contains(Event.current.mousePosition))
         {
             hoveredReward = item;
+            hoveredQuality = quality;
             // The game places its window from a slot position in screen pixels with y up: just right of the board.
             var top = GUIUtility.GUIToScreenPoint(new Vector2(rect.xMax, rect.y));
             hoveredAt = new Vector2(contractWindow.xMax + 8, Screen.height - top.y);
@@ -131,7 +133,7 @@ public partial class AscendantRealmsPlugin
     // The reward as icons (gear piece, essence, material, stat scroll) followed by gold, experience and seals.
     private void RewardRow(float x, float y, float width, DungeonContracts.Reward reward, bool grand)
     {
-        if (reward.Item != null) { RewardCell(x, y, reward.Item, null); x += Cell + 6; }
+        if (reward.Item != null) { RewardCell(x, y, reward.Item, reward.Quality > 1 ? $"+{EquipmentFusion.RankOf(reward.Quality)}" : null, reward.Quality); x += Cell + 6; }
         RewardCell(x, y, EquipmentEnchantments.Essence(), reward.Essence.ToString()); x += Cell + 6;
         if (reward.Materials > 0)
         {
@@ -190,23 +192,27 @@ public partial class AscendantRealmsPlugin
             var slots = DungeonContracts.RewardSlots;
             contractSlot = Mathf.Clamp(contractSlot, 0, slots.Length - 1);
             var slot = slots[contractSlot];
-            Text(new Rect(300, 69, 100, 26), "Reward slot:", detail, AtlasBoardSkin.Light);
-            if (GUI.Button(new Rect(392, 69, 26, 26), "‹", theme.Tab)) contractSlot = (contractSlot + slots.Length - 1) % slots.Length;
-            Text(new Rect(422, 69, 92, 26), DungeonContracts.SlotName(slot), detail, AtlasBoardSkin.Gold);
-            if (GUI.Button(new Rect(514, 69, 26, 26), "›", theme.Tab)) contractSlot = (contractSlot + 1) % slots.Length;
-            int stats = FusionGameplay.StatScrollStats;
-            Text(new Rect(556, 69, 40, 26), "Stat:", detail, AtlasBoardSkin.Light);
-            if (GUI.Button(new Rect(596, 69, 26, 26), "‹", theme.Tab)) contractStat = (contractStat + stats - 1) % stats;
-            Text(new Rect(626, 69, 96, 26), FusionGameplay.StatScrollStatName(contractStat), detail, AtlasBoardSkin.Gold);
-            if (GUI.Button(new Rect(722, 69, 26, 26), "›", theme.Tab)) contractStat = (contractStat + 1) % stats;
+            // The shop shows every slot and stat at once; only contracts need one picked.
+            if (!sealShop)
+            {
+                Text(new Rect(300, 69, 100, 26), "Reward slot:", detail, AtlasBoardSkin.Light);
+                if (GUI.Button(new Rect(392, 69, 26, 26), "‹", theme.Tab)) contractSlot = (contractSlot + slots.Length - 1) % slots.Length;
+                Text(new Rect(422, 69, 92, 26), DungeonContracts.SlotName(slot), detail, AtlasBoardSkin.Gold);
+                if (GUI.Button(new Rect(514, 69, 26, 26), "›", theme.Tab)) contractSlot = (contractSlot + 1) % slots.Length;
+                int stats = FusionGameplay.StatScrollStats;
+                Text(new Rect(556, 69, 40, 26), "Stat:", detail, AtlasBoardSkin.Light);
+                if (GUI.Button(new Rect(596, 69, 26, 26), "‹", theme.Tab)) contractStat = (contractStat + stats - 1) % stats;
+                Text(new Rect(626, 69, 96, 26), FusionGameplay.StatScrollStatName(contractStat), detail, AtlasBoardSkin.Gold);
+                if (GUI.Button(new Rect(722, 69, 26, 26), "›", theme.Tab)) contractStat = (contractStat + 1) % stats;
+            }
 
             var view = new Rect(13, 104, width - 26, height - 150);
             viewHovered = view.Contains(Event.current.mousePosition);
-            if (sealShop) DrawSealShop(view, slot);
+            if (sealShop) DrawSealShop(view);
             else DrawContracts(view, slot);
             Text(new Rect(15, height - 42, width - 30, 36), contractMessage ?? (sealShop
-                ? "Every claimed contract pays Contract Seals: 1 Standard, 2 Veteran, 4 Elite, 10 Grand. Hover an icon for its details."
-                : "Pick the reward slot before accepting: each contract pays an item for that slot. Hover an icon for its details."),
+                ? "Contracts pay Contract Seals: 1 Easy, 2 Medium, 3 Veteran, 5 Elite, 10 Impossible, 12 Grand, and more on Heroic Tiers. Hover an icon for its details."
+                : "Pick the reward slot before accepting: each contract pays an item for that slot, better on harder contracts. Hover an icon for its details."),
                 detail, AtlasBoardSkin.Muted);
         }
         finally { GUI.EndGroup(); }
@@ -233,7 +239,7 @@ public partial class AscendantRealmsPlugin
             {
                 bool done = contract.Done;
                 string where = contract.Scene != null && contract.Scene != DungeonContracts.OfferScene ? $" · {DungeonContracts.ZoneName(contract.Scene)}" : "";
-                if (ContractRow(contract, ref y, inner, $" — {contract.Progress}/{contract.Needed} · {DungeonContracts.SlotName(contract.Slot)}{where}",
+                if (ContractRow(contract, ref y, inner, $" — {contract.State} · {DungeonContracts.SlotName(contract.Slot)}{where}",
                     done ? "Claim" : "Abandon", true, done ? theme.Action : theme.Tab, player, slot))
                 {
                     if (done) DungeonContracts.Claim(contract, contractStat, out contractMessage);
@@ -273,7 +279,7 @@ public partial class AscendantRealmsPlugin
         string tierTag = reward.Tier > 0 ? $" · Tier {reward.Tier}" : "";
         Text(new Rect(3, y, inner - 130, 22), $"[{DungeonContracts.GradeName(grade)}{tierTag}] {DungeonContracts.Title(contract)}{suffix}", detail,
             enabled ? GradeColor(grade) : AtlasBoardSkin.Muted);
-        Text(new Rect(3, y + 21, inner - 130, 22), DungeonContracts.Describe(contract), detail, AtlasBoardSkin.Muted);
+        Text(new Rect(3, y + 21, inner - 6, 22), DungeonContracts.Describe(contract), detail, AtlasBoardSkin.Muted);
         RewardRow(3, y + 47, inner - 130, reward, grade == DungeonContracts.Grade.Grand);
         bool was = GUI.enabled;
         GUI.enabled = was && enabled;
@@ -283,67 +289,73 @@ public partial class AscendantRealmsPlugin
         return pressed;
     }
 
-    private void DrawSealShop(Rect view, Item.SlotType slot)
+    // Everything the shop sells on one page, two to a row: a piece for every slot, every stat scroll, then the rest.
+    private void DrawSealShop(Rect view)
     {
         var player = GameData.PlayerStats;
-        float inner = view.width - 18;
-        int tier = HeroicRewards.ActiveTier;
+        const float entry = 52f;
+        float inner = view.width - 18, column = inner / 2;
+        int tier = DungeonContracts.ContractTier;
         string dungeon = DungeonContracts.BestDungeon(player);
-        var rows = new[]
-        {
-            (What: DungeonContracts.Purchase.Piece, Title: $"Gear piece: {DungeonContracts.SlotName(slot)}",
-                Note: tier >= 1 && dungeon != null
-                    ? $"A Tier {tier} piece from {DungeonContracts.ZoneName(dungeon)}, the tiered dungeon nearest your level."
-                    : "An ordinary Erenshor item for your level and class. On Heroic Tiers: a tiered dungeon piece."),
-            (What: DungeonContracts.Purchase.Scroll, Title: $"Stat scroll: {FusionGameplay.StatScrollStatName(contractStat)}",
-                Note: $"Permanently raises {FusionGameplay.StatScrollStatName(contractStat)} at Heroic Tier {tier} strength. Pick the stat above."),
-            (What: DungeonContracts.Purchase.Essence, Title: "Essence bundle",
-                Note: $"{DungeonContracts.ShopEssenceCount} Enchanting Essence and 1 {EquipmentEnchantments.GemName(EquipmentEnchantments.ContractMaterial(tier))}.")
-        };
-        GUI.BeginScrollView(view, Vector2.zero, new Rect(0, 0, inner, rows.Length * RowHeight + 30));
+        var slots = DungeonContracts.RewardSlots;
+        int stats = FusionGameplay.StatScrollStats;
+        shopBuilt = false;
+        float content = 3 * 32 + entry * ((slots.Length + 1) / 2 + (stats + 1) / 2 + 1) + 8;
+        contractScroll = GUI.BeginScrollView(view, contractScroll, new Rect(0, 0, inner, content));
         try
         {
             float y = 0;
-            Text(new Rect(3, y, inner, 22), $"You have {DungeonContracts.Seals} Contract Seals", detail, AtlasBoardSkin.Light);
-            y += 30;
-            foreach (var row in rows)
-            {
-                int price = DungeonContracts.Price(row.What);
-                Text(new Rect(3, y, inner - 130, 22), $"{row.Title} — {price} seals", detail, AtlasBoardSkin.Light);
-                Text(new Rect(3, y + 21, inner - 130, 22), row.Note, detail, AtlasBoardSkin.Muted);
-                if (row.What == DungeonContracts.Purchase.Essence)
-                {
-                    RewardCell(3, y + 47, EquipmentEnchantments.Essence(), DungeonContracts.ShopEssenceCount.ToString());
-                    RewardCell(3 + Cell + 6, y + 47, EquipmentEnchantments.Material(EquipmentEnchantments.ContractMaterial(tier)), "1");
-                }
-                else
-                {
-                    var item = CachedShopItem(row.What, player, slot);
-                    RewardCell(3, y + 47, item, null);
-                    Text(new Rect(3 + Cell + 10, y + 47, inner - 190, Cell), item?.ItemName ?? "Nothing for this slot yet", detail, AtlasBoardSkin.Gold);
-                }
-                bool was = GUI.enabled;
-                GUI.enabled = was && DungeonContracts.Seals >= price;
-                if (GUI.Button(new Rect(inner - 112, y + 40, 104, 28), "Buy", theme.Action))
-                {
-                    DungeonContracts.Buy(row.What, slot, contractStat, out contractMessage);
-                    shopCacheKey = null;
-                }
-                GUI.enabled = was;
-                y += RowHeight;
-            }
+            void Header(string text) { Text(new Rect(3, y + 4, inner, 22), text, detail, AtlasBoardSkin.Light); y += 32; }
+            Header(tier >= 1 && dungeon != null
+                ? $"Equipment · Tier {tier} pieces from {DungeonContracts.ZoneName(dungeon)}. New stock when the contracts change."
+                : "Equipment · for your level and class. New stock when the contracts change. Heroic Tiers sell tiered dungeon pieces.");
+            for (int i = 0; i < slots.Length; i++)
+                ShopEntry(i % 2 * column, y + i / 2 * entry, column, DungeonContracts.Purchase.Piece, slots[i], 0, DungeonContracts.SlotName(slots[i]), null, player);
+            y += (slots.Length + 1) / 2 * entry;
+            Header(tier >= 1 ? $"Stat scrolls · permanent, at Heroic Tier {tier} strength" : "Stat scrolls · permanent, stronger on Heroic Tiers");
+            for (int i = 0; i < stats; i++)
+                ShopEntry(i % 2 * column, y + i / 2 * entry, column, DungeonContracts.Purchase.Scroll, slots[0], i, FusionGameplay.StatScrollStatName(i), null, player);
+            y += (stats + 1) / 2 * entry;
+            Header("Other");
+            ShopEntry(0, y, column, DungeonContracts.Purchase.Essence, slots[0], 0, "Essence bundle", DungeonContracts.ShopEssenceCount.ToString(), player,
+                $"With 1 {EquipmentEnchantments.GemName(EquipmentEnchantments.ContractMaterial(tier))}");
+            ShopEntry(column, y, column, DungeonContracts.Purchase.Rebirth, slots[0], 0, "Rebirth Scroll", null, player, "Rebirths a skill below level 50");
         }
         finally { GUI.EndScrollView(); }
     }
 
-    private string shopCacheKey;
-    private readonly Dictionary<DungeonContracts.Purchase, Item> shopCache = new Dictionary<DungeonContracts.Purchase, Item>();
-
-    private Item CachedShopItem(DungeonContracts.Purchase what, Stats player, Item.SlotType slot)
+    // One thing for sale: icon, what it is, the item's name and a button with its price.
+    private void ShopEntry(float x, float y, float width, DungeonContracts.Purchase what, Item.SlotType slot, int stat, string title, string corner,
+        Stats player, string note = null)
     {
-        string key = $"{slot}|{contractStat}|{HeroicRewards.ActiveTier}|{player?.Level}|{DungeonContracts.Purchases}|{DungeonContracts.CurrentPeriod}";
-        if (key != shopCacheKey) { shopCacheKey = key; shopCache.Clear(); }
-        if (!shopCache.TryGetValue(what, out var item)) shopCache[what] = item = DungeonContracts.ShopItem(what, player, slot, contractStat);
-        return item;
+        var item = ShopStock(what, player, slot, stat);
+        int price = DungeonContracts.Price(what);
+        RewardCell(x + 3, y, item, corner);
+        float left = x + Cell + 11, room = width - Cell - 11 - 92;
+        Text(new Rect(left, y, room, 21), title, detail, AtlasBoardSkin.Light);
+        shopName ??= theme.Label(12, Color.white, TextAnchor.UpperLeft, FontStyle.Normal, wrap: false);
+        Text(new Rect(left, y + 22, room, 20), note ?? item?.ItemName ?? "Nothing for this slot yet", shopName, AtlasBoardSkin.Gold);
+        bool was = GUI.enabled;
+        GUI.enabled = was && item != null && DungeonContracts.Seals >= price;
+        if (GUI.Button(new Rect(x + width - 88, y + 8, 80, 28), $"{price} seals", theme.Action))
+            DungeonContracts.Buy(what, slot, stat, out contractMessage);
+        GUI.enabled = was;
+    }
+
+    private GUIStyle shopName;
+    private string shopStockKey;
+    private bool shopBuilt;
+    private readonly Dictionary<string, Item> shopStock = new Dictionary<string, Item>();
+
+    // Drawing a tiered piece's icon takes a moment, so the stock is made one item at a time instead of all in one frame.
+    private Item ShopStock(DungeonContracts.Purchase what, Stats player, Item.SlotType slot, int stat)
+    {
+        string stock = $"{DungeonContracts.ContractTier}|{player?.Level}|{player?.CharacterClass?.name}|{DungeonContracts.CurrentPeriod}";
+        if (stock != shopStockKey) { shopStockKey = stock; shopStock.Clear(); }
+        string key = $"{what}|{slot}|{stat}";
+        if (shopStock.TryGetValue(key, out var item) && (item != null || (object)item == null)) return item;
+        if (shopBuilt) return null;
+        shopBuilt = true;
+        return shopStock[key] = DungeonContracts.ShopItem(what, player, slot, stat);
     }
 }

@@ -76,7 +76,7 @@ namespace AscendantRealms
                     + $" · normal mode: {plain?.ItemName ?? "none"} (level {plain?.ItemLevel})");
                 check(fits(piece), $"{slot}: a Heroic reward the class can wear");
                 check(fits(plain), $"{slot}: a normal-mode reward the class can wear");
-                check(!DungeonLoot.HasTable(scene) || slot == Item.SlotType.Aura || slot == Item.SlotType.Charm || DungeonLoot.IsDungeonGear(piece),
+                check(tier == 0 || !DungeonLoot.HasTable(scene) || slot == Item.SlotType.Aura || slot == Item.SlotType.Charm || DungeonLoot.IsDungeonGear(piece),
                     $"{slot}: the Heroic reward is the dungeon's tiered piece");
             }
 
@@ -110,6 +110,50 @@ namespace AscendantRealms
             var rolled = Enumerable.Range(0, 60).Select(_ => DungeonContracts.RandomScrollStat()).Distinct().Count();
             check(rolled >= Math.Min(4, FusionGameplay.StatScrollStats), $"stat scrolls roll random stats ({rolled} different in 60 rolls)");
 
+            // Harder contracts pay better items: averaged over the slots, each grade beats the one before.
+            float Worth(Item item, int quality) => item == null ? 0 : item.CalcACHPMC(item.HP, quality) + item.CalcACHPMC(item.Mana, quality) + 4 * item.CalcAC(item.AC, quality)
+                + 10 * item.CalcDmg(item.WeaponDmg, quality) + 10 * new[] { item.Str, item.End, item.Dex, item.Agi, item.Int, item.Wis, item.Cha }.Sum(value => item.CalcStat(value, quality));
+            float last = 0;
+            foreach (var grade in new[] { DungeonContracts.Grade.Easy, DungeonContracts.Grade.Medium, DungeonContracts.Grade.Veteran, DungeonContracts.Grade.Elite, DungeonContracts.Grade.Impossible })
+            {
+                float total = 0; bool wearable = true; var names = new List<string>();
+                foreach (var slot in slots)
+                    for (int seed = 1; seed <= 3; seed++)
+                    {
+                        var paid = DungeonContracts.RewardOf(new DungeonContracts.Contract { Id = seed * 31, Kind = DungeonContracts.Kind.Cull, Grade = grade, Scene = scene, Needed = 1, Slot = slot }, player);
+                        total += Worth(paid.Item, paid.Quality);
+                        wearable &= paid.Item != null && DungeonLoot.SlotFits(paid.Item.RequiredSlot, slot)
+                            && (paid.Item.Classes == null || paid.Item.Classes.Count == 0 || paid.Item.Classes.Contains(player.CharacterClass));
+                        if (seed == 1) names.Add(DungeonContracts.RankedName(paid.Item, paid.Quality));
+                    }
+                log($"  {grade} items, average worth {total / slots.Length / 3:0}: {string.Join("; ", names)}");
+                check(wearable, $"{grade}: every slot pays an item the class can wear");
+                check(total > last, $"{grade} items are better than the grade before");
+                last = total;
+            }
+            // Boss kills count beside the main goal, and dying starts an Impossible contract over.
+            {
+                var hard = new DungeonContracts.Contract { Id = 77, Kind = DungeonContracts.Kind.Cull, Grade = DungeonContracts.Grade.Impossible, Scene = scene, Needed = 3, Bosses = 1, Deathless = true };
+                ((List<DungeonContracts.Contract>)AccessTools.Field(typeof(DungeonContracts), "active").GetValue(null)).Add(hard);
+                var kill = AccessTools.Method(typeof(DungeonContracts), "Kill");
+                int count = 0;
+                void Slay(bool boss) => kill.Invoke(null, new object[] { scene, "Contract test " + count++, 99, boss });
+                Slay(false); Slay(false);
+                check(hard.Progress == 2 && hard.BossKills == 0, "two kills: " + hard.State);
+                DungeonContracts.PlayerDied(scene);
+                check(hard.Progress == 0, "dying starts it over: " + hard.State);
+                for (int i = 0; i < 4; i++) Slay(false);
+                check(hard.Progress == 3 && !hard.Done, "kills alone do not finish it: " + hard.State);
+                Slay(true);
+                check(hard.Done, "the boss kill finishes it: " + hard.State);
+                DungeonContracts.PlayerDied(scene);
+                check(hard.Done, "dying after it is done costs nothing");
+                AccessTools.Method(typeof(DungeonContracts), "Load").Invoke(null, null);
+                var loaded = DungeonContracts.Active.FirstOrDefault(entry => entry.Id == 77);
+                check(loaded != null && loaded.Bosses == 1 && loaded.BossKills == 1 && loaded.Deathless, "boss kills are saved");
+                if (loaded != null) DungeonContracts.Abandon(loaded);
+            }
+
             // Room for the rewards.
             foreach (var spare in inventory.StoredSlots.Where(entry => entry != null && !entry.TrashSlot && entry.MyItem != inventory.Empty).Reverse().Take(10))
                 spare.MyItem = inventory.Empty;
@@ -125,6 +169,7 @@ namespace AscendantRealms
             check(DungeonContracts.Accept(offer1, Item.SlotType.Head, out string message), "accepted " + message);
             var contract = DungeonContracts.Active.Last();
             contract.Progress = contract.Needed;
+            contract.BossKills = contract.Bosses;
             var reward = DungeonContracts.RewardOf(contract, player);
             int gold = inventory.Gold, sealsBefore = DungeonContracts.Seals, essence = EquipmentEnchantments.CountEssence(inventory);
             int items = Count(reward.Item);
@@ -138,7 +183,7 @@ namespace AscendantRealms
             check(reward.Item?.RequiredSlot == Item.SlotType.Head, "the item is for the chosen slot");
 
             var grand = DungeonContracts.GrandOffer;
-            check(grand != null, "a Grand Contract is offered");
+            check(grand != null == player.Level >= 10, "a Grand Contract is offered from level 10");
             if (grand != null && DungeonContracts.Accept(grand, Item.SlotType.Ring, out message))
             {
                 var held = DungeonContracts.Active.First(entry => entry.Kind == DungeonContracts.Kind.Grand);
@@ -164,6 +209,12 @@ namespace AscendantRealms
             check(EquipmentEnchantments.CountEssence(inventory) == essence + DungeonContracts.ShopEssenceCount, "essence bundle arrived");
             check(DungeonContracts.Seals == 30 - DungeonContracts.ShopPiece - DungeonContracts.ShopScroll - DungeonContracts.ShopEssence, "seals spent");
             check(!DungeonContracts.Buy(DungeonContracts.Purchase.Piece, Item.SlotType.Head, 0, out message), "refused without seals: " + message);
+            seals.SetValue(null, DungeonContracts.ShopRebirth - 1);
+            check(!DungeonContracts.Buy(DungeonContracts.Purchase.Rebirth, Item.SlotType.Head, 0, out message), "refused a Rebirth Scroll one seal short: " + message);
+            seals.SetValue(null, DungeonContracts.ShopRebirth);
+            int rebirths = FusionGameplay.RebirthScrollCount(inventory);
+            check(DungeonContracts.Buy(DungeonContracts.Purchase.Rebirth, Item.SlotType.Head, 0, out message), "bought: " + message);
+            check(FusionGameplay.RebirthScrollCount(inventory) == rebirths + 1 && DungeonContracts.Seals == 0, "the Rebirth Scroll arrived and cost every seal");
             seals.SetValue(null, 17);
 
             // The board, beside the dungeon's well.
@@ -190,6 +241,10 @@ namespace AscendantRealms
             AccessTools.Field(type, "sealShop").SetValue(plugin, true);
             yield return new WaitForSecondsRealtime(1.5f);
             ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-contracts-{wantedClass}-shop.png"));
+            yield return new WaitForSecondsRealtime(1f);
+            AccessTools.Field(type, "contractScroll").SetValue(plugin, new Vector2(0, 2000));
+            yield return new WaitForSecondsRealtime(1f);
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-contracts-{wantedClass}-shop2.png"));
             yield return new WaitForSecondsRealtime(1f);
             // The game's item window where hovering a reward opens it: right of the board.
             AccessTools.Field(type, "sealShop").SetValue(plugin, false);

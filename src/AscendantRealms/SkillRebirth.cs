@@ -272,6 +272,9 @@ namespace AscendantRealms
             return message;
         }
 
+        // For the seal shop.
+        internal static Item ShopRebirthScroll() => active?.SkillRebirthScroll();
+
         private Item SkillRebirthScroll()
         {
             if (rebirthScroll != null) return rebirthScroll;

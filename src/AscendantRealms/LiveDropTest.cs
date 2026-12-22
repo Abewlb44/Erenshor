@@ -663,14 +663,70 @@ namespace AscendantRealms
                 }
                 log("Reaver looks: " + (missing.Count == 0 ? "all 40 complete" : string.Join("; ", missing)));
                 Check(missing.Count == 0, "Every Reaver art has its own complete vanilla look and sound");
+
+                // The drawn forms: Void Lance's spear, Mutual Torment's chain, Devour's maw. Frame the target and
+                // save a picture of each mid-animation.
+                var shapeTarget = new[] { foe, second }.FirstOrDefault(c => c != null && c.Alive)
+                    ?? UnityEngine.Object.FindObjectsOfType<NPC>().Select(npc => npc.GetComponent<Character>())
+                        .Where(c => c != null && c.Alive && c.MyNPC != null && !c.MyNPC.SimPlayer && !c.MyNPC.MiningNode && !c.MyNPC.TreasureChest && c.Master == null && c.MyFaction != Character.Faction.Player)
+                        .OrderBy(c => Vector3.Distance(c.transform.position, caster.transform.position)).FirstOrDefault();
+                var camera = Camera.main ?? UnityEngine.Object.FindObjectsOfType<Camera>().FirstOrDefault(c => c.enabled);
+                log($"Shape setup: target {(shapeTarget ? shapeTarget.MyStats.MyName : "none")}, camera {(camera ? camera.name : "none")}");
+                if (shapeTarget != null)
+                {
+                    float settle = Time.realtimeSinceStartup + 3f;
+                    while (Time.realtimeSinceStartup < settle) { Place(shapeTarget, 3.5f); shapeTarget.MyStats.CurrentHP = 1000000; yield return null; }
+                }
+                if (shapeTarget != null && camera != null)
+                {
+                    var side = Vector3.Cross(shapeTarget.transform.position - caster.transform.position, Vector3.up).normalized;
+                    var mid = (caster.transform.position + shapeTarget.transform.position) * .5f;
+                    string shots = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "ascendant-shape-");
+                    IEnumerator<object> Shoot(string name, float after)
+                    {
+                        float until = Time.realtimeSinceStartup + after;
+                        while (Time.realtimeSinceStartup < until)
+                        {
+                            Pin(shapeTarget, 3.5f);
+                            shapeTarget.MyStats.CurrentHP = 1000000;
+                            yield return null;
+                        }
+                        ScreenCapture.CaptureScreenshot(shots + name + ".png");
+                        shapeTarget.MyStats.CurrentHP = 1000000;
+                        yield return null;
+                    }
+                    var lance = KeystoneVisuals.ReaverLance(caster.transform.position + Vector3.up * 1.05f, shapeTarget.transform, .5f, new Color(.62f, .36f, 1f));
+                    var e = Shoot("lance", .3f); while (e.MoveNext()) yield return e.Current;
+                    int lanceLines = lance ? lance.GetComponentsInChildren<LineRenderer>().Count(l => l.positionCount >= 2) : 0;
+                    var chain = KeystoneVisuals.ReaverChain(caster.transform, shapeTarget.transform, 3f, new Color(.62f, .36f, 1f));
+                    e = Shoot("chain", .8f); while (e.MoveNext()) yield return e.Current;
+                    int chainLinks = chain ? chain.GetComponentsInChildren<LineRenderer>().Count(l => l.enabled && l.loop && l.positionCount > 4) : 0;
+                    var maw = KeystoneVisuals.ReaverMaw(shapeTarget.transform, new Color(.86f, .18f, .32f));
+                    e = Shoot("maw-open", .17f); while (e.MoveNext()) yield return e.Current;
+                    e = Shoot("maw-bite", .2f); while (e.MoveNext()) yield return e.Current;
+                    int mawLines = maw ? maw.GetComponentsInChildren<LineRenderer>().Count(l => l.positionCount >= 2) : 0;
+                    float wait = Time.realtimeSinceStartup + 3.5f;
+                    while (Time.realtimeSinceStartup < wait) { shapeTarget.MyStats.CurrentHP = 1000000; yield return null; }
+                    shapeTarget.MyStats.CurrentHP = shapeTarget.MyStats.CurrentMaxHP;
+                    bool cleared = !lance && !chain && !maw;
+                    log($"Shapes: lance lines {lanceLines}, chain links {chainLinks}, maw lines {mawLines}, cleared {cleared}");
+                    Check(lanceLines >= 5 && chainLinks >= 12 && mawLines >= 8 && cleared, "Void Lance, Mutual Torment and Devour draw their spear, chain and maw, then clear");
+                }
+                else Check(false, "Shape test setup");
             }
             // Vanilla physical skills gain Strength and weapon damage on their hit.
             {
                 var kick = GameData.SkillDatabase.SkillDatabase.FirstOrDefault(skill => skill != null && skill.SkillName == "Kick");
-                var skillTarget = new[] { foe, second }.FirstOrDefault(c => c != null && c.Alive);
+                var skillTarget = new[] { foe, second }.FirstOrDefault(c => c != null && c.Alive)
+                    ?? UnityEngine.Object.FindObjectsOfType<NPC>().Select(npc => npc.GetComponent<Character>())
+                        .Where(c => c != null && c.Alive && c.MyNPC != null && !c.MyNPC.SimPlayer && !c.MyNPC.MiningNode && !c.MyNPC.TreasureChest && c.Master == null && c.MyFaction != Character.Faction.Player)
+                        .OrderBy(c => Vector3.Distance(c.transform.position, caster.transform.position)).FirstOrDefault();
                 var user = caster.GetComponent<UseSkill>();
                 if (kick != null && skillTarget != null && user != null)
                 {
+                    Place(skillTarget, 0f);
+                    Physics.SyncTransforms();
+                    yield return new WaitForSecondsRealtime(.3f);
                     skillTarget.MyStats.CurrentHP = skillTarget.MyStats.CurrentMaxHP;
                     FusionGameplay.LastSkillStrengthBonus = 0;
                     float expected = FusionGameplay.SkillStrengthBonus(player, kick);

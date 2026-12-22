@@ -1113,6 +1113,7 @@ namespace AscendantRealms
                     GainSouls(1);
                     int ticks = T(art, 8) ? 8 : 6;
                     Afflict(target, art, 2f * ticks);
+                    KeystoneVisuals.ReaverChain(caster.transform, target.transform, 2f * ticks + .2f, FamilyTint(art));
                     for (int i = 1; i <= ticks; i++)
                     {
                         int index = i;

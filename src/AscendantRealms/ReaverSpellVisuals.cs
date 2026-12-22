@@ -49,6 +49,16 @@ namespace AscendantRealms
                     travel = TravelTime(self, target.transform);
                     Tint(FlyPaladinEffect(PaladinNativePrefab(look.Missile), Chest(self), target.transform, travel, .35f, .5f), tint, amount);
                 }
+                if (target && look.Shape == ReaverShapeKind.Lance)
+                {
+                    travel = TravelTime(self, target.transform) + .12f;
+                    ReaverLance(Chest(self) + self.forward * .4f, target.transform, travel, tint);
+                }
+                else if (target && look.Shape == ReaverShapeKind.Maw)
+                {
+                    ReaverMaw(target.transform, tint);
+                    travel = global::AscendantRealms.ReaverMaw.Open + global::AscendantRealms.ReaverMaw.Snap;
+                }
                 if (look.Drain != null && target)
                     Tint(FlyPaladinEffect(PaladinNativePrefab(look.Drain), Chest(target.transform), self, TravelTime(target.transform, self),
                         .3f, .45f, delay: travel + .2f), tint, amount);

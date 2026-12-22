@@ -7,8 +7,11 @@ namespace AscendantRealms
     // Each is chosen for what the spell is called and does, and no two arts share the same impact sound.
     internal static partial class KeystoneVisuals
     {
+        internal enum ReaverShapeKind { None, Lance, Chain, Maw }
+
         internal sealed class ReaverLook
         {
+            internal ReaverShapeKind Shape; // a drawn form: the lance, the torment chain or the demon maw
             internal string Anim;          // animator trigger; "Cast" casts with the hands
             internal string Echo;          // a second swing a moment later (twin and echo strikes)
             internal string WindUp;        // effect on the Reaver while it winds up
@@ -42,7 +45,7 @@ namespace AscendantRealms
                 Impact = new[] { "Debuff 2" }, ChargeSound = "Burning Chains", ImpactSound = "Burning Chains" },
             ReaverArt.Collapse => new ReaverLook { Anim = "Cast", WindUp = "Magic circle 11", Ground = "Magic circle Dark3",
                 Impact = new[] { "FX_PowerDraw_01", "Hit Dark" }, ChargeSound = "Aetherstorm", ImpactSound = "Morbidity's Grasp" },
-            ReaverArt.VoidLance => new ReaverLook { Anim = "Cast", WindUp = "Spell_PurpleCharge", Missile = "MoonBOlt",
+            ReaverArt.VoidLance => new ReaverLook { Anim = "Cast", WindUp = "Spell_PurpleCharge", Shape = ReaverShapeKind.Lance,
                 Impact = new[] { "Hit Magic2", "Spell_BlueBlast" }, ChargeSound = "Mithril Shards", ImpactSound = "Focus Pain" },
             ReaverArt.EventHorizon => new ReaverLook { Anim = "Cast", WindUp = "Aether", Ground = "Magic circle Dark2", GroundScale = 1.8f,
                 Impact = new[] { "Aether" }, ChargeSound = "Aetherstorm", ImpactSound = "Moonburst" },
@@ -79,14 +82,14 @@ namespace AscendantRealms
             ReaverArt.ReapersAscension => new ReaverLook { Anim = "StanceChange", WindUp = "SummonSpell FX", Ground = "Magic circle Electric",
                 Aura = "Fire_Swirls_FX Blue", Impact = new[] { "FX_Sparkle_Orbit_01_Big" }, ChargeSound = "Vithean Frenzy",
                 ImpactSound = "Summon: Decayed Fawn", TintAmount = .5f },
-            ReaverArt.Devour => new ReaverLook { Anim = "Special1", WindUp = "Fire_Swirls_FX Blue", Ground = "Magic circle Dark3", Drain = "FX_Absorb",
+            ReaverArt.Devour => new ReaverLook { Anim = "Special1", WindUp = "Fire_Swirls_FX Blue", Shape = ReaverShapeKind.Maw, Drain = "FX_Absorb",
                 Impact = new[] { "Hit Dark" }, ChargeSound = "Devour", ImpactSound = "Devour" },
             ReaverArt.BloodPact => new ReaverLook { Anim = "SkillBuff", WindUp = "HeartFX", Ground = "Magic circle Blood", Aura = "RedOrbit",
                 Impact = new[] { "HeartCast" }, ChargeSound = "Dark Pact", ImpactSound = "Dark Pact", TintAmount = .3f },
             ReaverArt.Undying => new ReaverLook { Anim = "SkillBuff", WindUp = "RedOrbit", Aura = "Magic shield Pink",
                 Impact = new[] { "FX_Sparkle_Orbit_01" }, ChargeSound = "Repel Darkness", ImpactSound = "Lava Coat", TintAmount = .5f },
-            ReaverArt.MutualTorment => new ReaverLook { Anim = "Cast", WindUp = "HeartFX", Missile = "Spell_RedCharge",
-                Impact = new[] { "HeartCast", "Hit Pink" }, ChargeSound = "Mutual Ache", ImpactSound = "Mutual Ache", TintAmount = .45f },
+            ReaverArt.MutualTorment => new ReaverLook { Anim = "Cast", WindUp = "HeartFX", Shape = ReaverShapeKind.Chain,
+                Impact = new[] { "Hit Pink" }, ChargeSound = "Mutual Ache", ImpactSound = "Mutual Ache", TintAmount = .45f },
             ReaverArt.DarkRitual => new ReaverLook { Anim = "SkillBuff", WindUp = "DarkCircleFX", Ground = "Magic circle 10",
                 Impact = new[] { "FX_PowerDraw_01" }, ChargeSound = "Mana Charge", ImpactSound = "Mana Charge" },
             ReaverArt.EmitVitae => new ReaverLook { Anim = "SkillBuff", WindUp = "HeartFX", Ground = "Magic circle Red", GroundScale = 1.6f,

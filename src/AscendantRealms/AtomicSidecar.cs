@@ -13,8 +13,15 @@ namespace AscendantRealms
             {
                 const int replaceExisting = 1;
                 const int writeThrough = 8;
-                if (!MoveFileEx(pending, destination, replaceExisting | writeThrough))
-                    throw new IOException("Could not replace the mod's progress file.", new Win32Exception(Marshal.GetLastWin32Error()));
+                // Another program, such as a virus scanner, can hold the file for a moment: like SaveFile, try a few times more.
+                const int accessDenied = 5, sharingViolation = 32, lockViolation = 33;
+                for (int attempt = 0; !MoveFileEx(pending, destination, replaceExisting | writeThrough); attempt++)
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    if (attempt >= 5 || error != accessDenied && error != sharingViolation && error != lockViolation)
+                        throw new IOException("Could not replace the mod's progress file.", new Win32Exception(error));
+                    System.Threading.Thread.Sleep(10 + 15 * attempt);
+                }
             }
             else if (File.Exists(destination)) File.Replace(pending, destination, null);
             else File.Move(pending, destination);

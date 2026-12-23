@@ -238,7 +238,7 @@ public partial class AscendantRealmsPlugin
             return;
         }
 
-        Text(new Rect(panelWidth - 479, 82, 462, 29), "Resets your character and spells to level 1. Deletes gear and ordinary backpack items.",
+        Text(new Rect(panelWidth - 479, 82, 462, 29), "Character to level 1, spells to level 0. Deletes gear and ordinary backpack items.",
             detail, AtlasBoardSkin.Light);
         if (GUI.Button(new Rect(panelWidth - 259, 50, 156, 27), "Confirm Reset All", theme.Action))
         {

@@ -195,7 +195,7 @@ namespace AscendantRealms
             }
             currentMastery.FinishCharacterReset();
             player.CalcStats();
-            LogSpellProgress($"Character and spells reset to level 1. Banked {SpellMasteryBook.RebirthRetention}% of regular mastery gains. Summons kept their flat damage and gained original-base pet stats.");
+            LogSpellProgress($"Character reset to level 1 and spells to level 0. Banked {SpellMasteryBook.RebirthRetention}% of regular mastery gains. Summons kept their flat damage and gained original-base pet stats.");
         }
 
         private static void AddMasteryExperience(Character caster, string key, int successfulEvents = 1)

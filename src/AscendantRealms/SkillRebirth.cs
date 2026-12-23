@@ -275,7 +275,7 @@ namespace AscendantRealms
         {
             RefreshSummonMastery(player);
             RefreshSpellbookMastery();
-            string message = $"{MasterySpellName(key) ?? "Skill"} rebirthed to mastery level 1. Gains banked at this spell’s retention rates.";
+            string message = $"{MasterySpellName(key) ?? "Skill"} rebirthed to mastery level 0. Gains banked at this spell’s retention rates.";
             LogSpellProgress(message);
             return message;
         }

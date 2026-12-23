@@ -15,7 +15,9 @@ namespace AscendantRealms
         private const int BankPrecision = 1000;
         internal const int RebirthRetention = 50;
         internal const int CompanionStatRetention = 10;
-        private const string Header = "AscendantRealms spell mastery v15";
+        private const string Header = "AscendantRealms spell mastery v16";
+        // Up to v15 a rebirthed spell started at level 1, and its saved experience left that level out.
+        private const string LevelOneStartHeader = "AscendantRealms spell mastery v15";
         private const string LinearBankHeader = "AscendantRealms spell mastery v14";
         private const string ArmorBankHeader = "AscendantRealms spell mastery v13";
         private const string SkillRebirthHeader = "AscendantRealms spell mastery v12";
@@ -126,18 +128,13 @@ namespace AscendantRealms
                 : (index + firstLevel, xp - thresholds[index], thresholds[index + 1] - thresholds[index]);
         }
 
-        private static int StartExperience(long resets, long skillRebirths = 0) =>
-            resets == 0 && skillRebirths == 0 ? 0 : Thresholds[1] * ExperiencePrecision;
-
         internal long SkillRebirths(string key) => key != null && earned.TryGetValue(key, out var saved) ? saved.SkillRebirths : 0;
 
-        private bool StartsAtLevelOne(string key) => Resets != 0 || SkillRebirths(key) != 0;
-
         internal (int Level, int Progress, int Next) Progress(string key) =>
-            ProgressAt((StartExperience(Resets, SkillRebirths(key)) + Experience(key)) / ExperiencePrecision);
+            ProgressAt(Experience(key) / ExperiencePrecision);
 
         internal int ExperienceToNextLevel(string key, int level) =>
-            Thresholds[level + 1] * ExperiencePrecision - StartExperience(Resets, SkillRebirths(key)) - Experience(key);
+            Thresholds[level + 1] * ExperiencePrecision - Experience(key);
 
         private int Experience(string key) => key == null ? 0
             : (earned.TryGetValue(key, out var saved) ? saved.Experience : 0)
@@ -150,7 +147,7 @@ namespace AscendantRealms
             ? saved.Utility / (float)BankPrecision : 0f;
 
         internal (float Current, float Permanent) SummonStatBonuses(string key) =>
-            (2f * EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)), 2f * BankedLinearPower(key));
+            (2f * Progress(key).Level, 2f * BankedLinearPower(key));
 
         internal (int Rank, bool NodeOwned)? OriginalSummonRank(string key)
         {
@@ -163,28 +160,23 @@ namespace AscendantRealms
             ? saved.Linear / (float)BankPrecision : 0f;
 
         internal float EquipmentEffectPower(string key) =>
-            EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)) + BankedLinearPower(key);
+            Progress(key).Level + BankedLinearPower(key);
 
-        internal int RunPower(string key) => LevelPower(EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)), milestones);
-        internal int UtilityRunPower(string key) => LevelPower(EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)), utilityMilestones);
-        internal int DefensiveRunShield(string key) => 5 * EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key));
+        internal int RunPower(string key) => LevelPower(Progress(key).Level, milestones);
+        internal int UtilityRunPower(string key) => LevelPower(Progress(key).Level, utilityMilestones);
+        internal int DefensiveRunShield(string key) => 5 * Progress(key).Level;
         internal float DefensiveBankedShield(string key) => 5f * BankedLinearPower(key);
 
         internal (int Current, float Permanent) CosmicManaBonuses()
         {
             const string key = FusionGameplay.CosmicBalanceMasteryKey;
-            int current = CosmicManaLevels(Progress(key).Level, StartsAtLevelOne(key));
-            return (current, BankedLinearPower(key));
+            return (Progress(key).Level, BankedLinearPower(key));
         }
 
-        private static int CosmicManaLevels(int level, bool startsAtLevelOne) => Math.Max(0, level - (startsAtLevelOne ? 1 : 0));
-
-        internal int ArmorRunBonus(string key) => ArmorAtLevel(key, EarnedRunLevel(Progress(key).Level, StartsAtLevelOne(key)));
+        internal int ArmorRunBonus(string key) => ArmorAtLevel(key, Progress(key).Level);
         internal float ArmorBankedBonus(string key) => key != null && earned.TryGetValue(key, out var saved)
             ? saved.Armor / (float)BankPrecision : 0f;
         private static int ArmorAtLevel(string key, int level) => key == FusionGameplay.VeilMasteryKey ? level : level / 10 * 10;
-
-        private static int EarnedRunLevel(int level, bool startsAtLevelOne) => level == 1 && startsAtLevelOne ? 0 : level;
 
         private static int LevelPower(int level, (int Level, int Multiplier)[] milestonesForSpell)
         {
@@ -203,7 +195,7 @@ namespace AscendantRealms
         internal bool AwardPrecise(string key, int amount)
         {
             if (key == null || amount <= 0 || !ValidId(key)) return false;
-            int before = StartExperience(Resets, SkillRebirths(key)) + Experience(key);
+            int before = Experience(key);
             int gained = Math.Min(Thresholds[MaxLevel] * ExperiencePrecision - before, amount);
             if (gained <= 0) return false;
             pending.TryGetValue(key, out var previous);
@@ -256,8 +248,7 @@ namespace AscendantRealms
                 foreach (var progress in pending)
                 {
                     latest.TryGetValue(progress.Key, out var saved);
-                    int start = StartExperience(resets, saved.SkillRebirths);
-                    latest[progress.Key] = (Math.Min(Thresholds[MaxLevel] * ExperiencePrecision - start,
+                    latest[progress.Key] = (Math.Min(Thresholds[MaxLevel] * ExperiencePrecision,
                         saved.Experience + progress.Value), saved.Banked, saved.OriginalSummonRankCode, saved.Utility, saved.SkillRebirths, saved.Armor, saved.Linear);
                 }
 
@@ -267,7 +258,7 @@ namespace AscendantRealms
                     foreach (string key in latest.Keys.ToArray())
                     {
                         var spell = latest[key];
-                        var reborn = BankRun(key, spell, resets, skillRebirth: false);
+                        var reborn = BankRun(key, spell, skillRebirth: false);
                         if (reborn.Banked == 0 && reborn.OriginalSummonRankCode == 0 && reborn.Utility == 0 && reborn.SkillRebirths == 0 && reborn.Armor == 0 && reborn.Linear == 0)
                             latest.Remove(key);
                         else latest[key] = reborn;
@@ -278,9 +269,9 @@ namespace AscendantRealms
                 else if (operation == Operation.ResetSkill)
                 {
                     latest.TryGetValue(skill, out var spell);
-                    int level = ProgressAt((StartExperience(resets, spell.SkillRebirths) + spell.Experience) / ExperiencePrecision).Level;
+                    int level = ProgressAt(spell.Experience / ExperiencePrecision).Level;
                     if (level != MaxLevel && !useScroll) return false;
-                    latest[skill] = BankRun(skill, spell, resets, skillRebirth: true);
+                    latest[skill] = BankRun(skill, spell, skillRebirth: true);
                 }
                 else if (operation == Operation.Unlock) eligible = true;
                 else if (operation == Operation.FinishReset) unfinished = false;
@@ -322,16 +313,13 @@ namespace AscendantRealms
 
         private static (int Experience, long Banked, long OriginalSummonRankCode, long Utility, long SkillRebirths, long Armor, long Linear) BankRun(
             string key, (int Experience, long Banked, long OriginalSummonRankCode, long Utility, long SkillRebirths, long Armor, long Linear) spell,
-            long resets, bool skillRebirth)
+            bool skillRebirth)
         {
-            int start = StartExperience(resets, spell.SkillRebirths);
-            int masteryLevel = ProgressAt((start + spell.Experience) / ExperiencePrecision).Level;
-            int level = EarnedRunLevel(masteryLevel, start > 0);
-            int bankableLevels = key == FusionGameplay.CosmicBalanceMasteryKey ? CosmicManaLevels(masteryLevel, start > 0) : level;
+            int level = ProgressAt(spell.Experience / ExperiencePrecision).Level;
             const int bankPerPoint = BankPrecision * RebirthRetention / 100;
             var summon = FusionGameplay.SummonRebirthBaseline(key);
             long originalRank = spell.OriginalSummonRankCode;
-            long linear = checked(spell.Linear + bankableLevels * bankPerPoint);
+            long linear = checked(spell.Linear + level * bankPerPoint);
             if (summon.HasValue)
             {
                 bool banksStats = skillRebirth || level > 0;
@@ -361,6 +349,7 @@ namespace AscendantRealms
                 switch (header)
                 {
                     case Header:
+                    case LevelOneStartHeader:
                     case LinearBankHeader:
                     case ArmorBankHeader:
                     case SkillRebirthHeader:
@@ -377,7 +366,7 @@ namespace AscendantRealms
                     case OriginalHeader: storedThresholds = OriginalThresholds; break;
                     default: throw new InvalidDataException("Unrecognized spell mastery file.");
                 }
-                bool hasOriginalSummonRank = header == Header;
+                bool hasOriginalSummonRank = header == Header || header == LevelOneStartHeader;
                 bool hasLinearBank = hasOriginalSummonRank || header == LinearBankHeader;
                 bool hasArmorBank = hasLinearBank || header == ArmorBankHeader;
                 bool hasSkillRebirths = hasArmorBank || header == SkillRebirthHeader;
@@ -421,13 +410,15 @@ namespace AscendantRealms
                             || rebirths > 3))
                         || !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out int xp)
                         || (xp == 0 && rebirths == 0 && bank == 0 && summonLevels == 0 && utility == 0 && skillRebirths == 0 && armor == 0 && linear == 0)
-                        || xp > (storedThresholds[storedThresholds.Length - 1] - (resets > 0 || skillRebirths > 0 ? Thresholds[1] : 0)) * precision
+                        || xp > (storedThresholds[storedThresholds.Length - 1] - (header != Header && (resets > 0 || skillRebirths > 0) ? Thresholds[1] : 0)) * precision
                         || result.ContainsKey(fields[0]))
                         throw new InvalidDataException("Invalid spell mastery entry.");
-                    int startingXp = resets > 0 || skillRebirths > 0 ? Thresholds[1] : 0;
+                    int startingXp = header != Header && (resets > 0 || skillRebirths > 0) ? Thresholds[1] : 0;
                     int experience = storedThresholds == PreviousEndgameThresholds
                         ? Math.Min(xp, (Thresholds[MaxLevel] - startingXp) * precision)
                         : TranslateExperience(xp, storedThresholds);
+                    // Counted from level 0 now: a rebirthed spell that has progressed keeps the level it had.
+                    if (xp > 0) experience += startingXp * precision;
                     for (int i = 0; i < rebirths; i++)
                         bank += (LevelPower(MaxLevel, utilityMilestones) * BankPrecision + bank) / 10;
                     if (!hasLinearBank)

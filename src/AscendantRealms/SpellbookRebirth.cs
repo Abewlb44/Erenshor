@@ -83,7 +83,7 @@ namespace AscendantRealms
                 else
                 {
                     confirmingResetFor = player;
-                    LogSpellProgress("Confirm to reset your character and spells to level 1 and delete gear and ordinary backpack items.");
+                    LogSpellProgress("Confirm to reset your character to level 1 and spells to level 0, and delete gear and ordinary backpack items.");
                 }
                 UpdateRebirthAction(book);
             });

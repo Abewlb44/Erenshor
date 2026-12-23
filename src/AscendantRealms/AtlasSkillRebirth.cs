@@ -19,7 +19,7 @@ public partial class AscendantRealmsPlugin
             PanelHeading("Skill Rebirth", area.width);
             var player = GameData.PlayerStats;
             int scrolls = FusionGameplay.RebirthScrollCount(GameData.PlayerInv);
-            Text(new Rect(22, 46, 850, 27), $"Reset mastery to level 1. Bank {SpellMasteryBook.RebirthRetention}% of this run’s gains. Summons bank flat damage and {SpellMasteryBook.CompanionStatRetention}% of original stats.",
+            Text(new Rect(22, 46, 850, 27), $"Reset mastery to level 0. Bank {SpellMasteryBook.RebirthRetention}% of this run’s gains. Summons bank flat damage and {SpellMasteryBook.CompanionStatRetention}% of original stats.",
                 detail, AtlasBoardSkin.Light);
             Text(new Rect(894, 46, 245, 27), $"Rebirth Scrolls · {scrolls:N0}", theme.ResourceAmount, AtlasBoardSkin.Gold);
             Text(new Rect(22, 75, 1100, 27), "Level 50 skills rebirth for free. Earlier rebirths use one scroll.",

@@ -9,6 +9,45 @@ namespace AscendantRealms
     // keystone, and see that each earns spell XP and can be rebirthed.
     internal sealed partial class FusionGameplay
     {
+        // Saves from when a rebirth began at level 1 keep every level they had, and new rebirths begin at 0.
+        private static void SavedRebirths(Action<string> log, Action<bool, string> Check)
+        {
+            string file = System.IO.Path.Combine(Application.temporaryCachePath, "ascendant-rebirth-check.txt");
+            const string old = "AscendantRealms spell mastery v15", max = "spell_max", none = "spell_none", some = "spell_some", mid = "spell_mid", plain = "spell_plain";
+            const int full = 144675000, start = 20000;
+            try
+            {
+                foreach (var (state, times) in new[] { ("0\t0\t0", 1), ("2\t1\t0", 0), ("1\t1\t0", 3) })
+                {
+                    string tail = $"\t37500\t0\t30000\t{times}\t0\t25000", which = $"{state.Split('\t')[0]} character and {times} spell rebirths";
+                    System.IO.File.WriteAllLines(file, new[] { old, state, $"{max}\t{full - start}{tail}", $"{none}\t0{tail}", $"{some}\t1000{tail}", $"{mid}\t114015000{tail}" });
+                    var book = new SpellMasteryBook(file);
+                    string Read() => $"{book.Progress(max).Level}/{book.Progress(none).Level}/{book.Progress(some).Level}, {book.ExperienceToNextLevel(mid, 49)} left";
+                    string expected = $"50/0/1, {full - start - 114015000} left";
+                    Check(Read() == expected && book.BankedPower(none) == 37.5f, $"old save, {which}: {Read()}");
+                    book.AwardPrecise(none, 5000);
+                    for (int i = 0; i < 2; i++) { book.Flush(); book = new SpellMasteryBook(file); }
+                    Check(System.IO.File.ReadAllLines(file)[0].EndsWith("v16") && Read() == expected && book.ExperienceToNextLevel(none, 49) == full - 5000, $"converted once only: {Read()}");
+                }
+                System.IO.File.WriteAllLines(file, new[] { old, "0\t0\t0", $"{plain}\t114015000\t0\t0\t0\t0\t0\t0" });
+                var fresh = new SpellMasteryBook(file);
+                Check(fresh.ExperienceToNextLevel(plain, 49) == full - 114015000, "a spell never rebirthed is unchanged");
+                fresh.AwardPrecise(plain, full);
+                int power = fresh.RunPower(plain);
+                Check(fresh.RebirthSkill(plain, useScroll: false) && fresh.Progress(plain).Level == 0 && fresh.RunPower(plain) == 0 && fresh.BankedPower(plain) == power / 2f, "a rebirth starts at level 0 and banks half");
+                Check(!fresh.AwardPrecise(plain, start - 1) && fresh.Progress(plain).Level == 0 && fresh.AwardPrecise(plain, 1) && fresh.Progress(plain).Level == 1 && fresh.RunPower(plain) == 1, "level 1 is earned and counts");
+                fresh.AwardPrecise(plain, full);
+                fresh.Flush();
+                fresh = new SpellMasteryBook(file);
+                Check(fresh.Progress(plain).Level == 50, "and it reaches 50 again");
+                bool reset = fresh.BeginCharacterReset();
+                fresh.FinishCharacterReset();
+                fresh = new SpellMasteryBook(file);
+                Check(reset && fresh.Progress(plain).Level == 0 && fresh.Progress("spell_new").Level == 0, "a character rebirth starts every spell at 0");
+            }
+            finally { foreach (string left in new[] { file, file + ".lock" }) if (System.IO.File.Exists(left)) System.IO.File.Delete(left); }
+        }
+
         internal static IEnumerable<object> SpellExperienceSteps(Stats player, string scene, Action<string> log, Action<bool, string> Check)
         {
             var game = active;
@@ -17,6 +56,7 @@ namespace AscendantRealms
                 .Where(one => one != null && one.Alive && !one.Invulnerable && one.MyStats.CurrentMaxHP > 0).OrderBy(one => Vector3.Distance(one.transform.position, caster.transform.position)).FirstOrDefault();
             Check(foe != null && game?.currentMastery != null, "an enemy and spell XP to test with");
             if (foe == null || game?.currentMastery == null) yield break;
+            SavedRebirths(log, Check);
             var agent = foe.GetComponent<UnityEngine.AI.NavMeshAgent>();
             int Left(string key) => game.currentMastery.ExperienceToNextLevel(key, SpellMasteryBook.MaxLevel - 1);
             void Ready(bool full = false)
@@ -153,7 +193,7 @@ namespace AscendantRealms
             Check(ReadyForSkillRebirth(player), "out of combat with an empty cursor");
             bool reborn = game.RebirthSkill(player, horizonKey, times, out string answer);
             log($"  {answer} Bank {bankBefore} -> {game.currentMastery.BankedPower(horizonKey)}; {string.Join(" · ", MasteryBreakdown(game.ReaverSpell(horizon), player).Banked)}");
-            Check(reborn && game.MasteryLevel(horizonKey) == 1 && game.currentMastery.SkillRebirths(horizonKey) == times + 1 && game.currentMastery.BankedPower(horizonKey) > bankBefore + 10f, "Event Horizon rebirths to level 1 and keeps its bank");
+            Check(reborn && game.MasteryLevel(horizonKey) == 0 && game.currentMastery.RunPower(horizonKey) == 0 && game.currentMastery.SkillRebirths(horizonKey) == times + 1 && game.currentMastery.BankedPower(horizonKey) > bankBefore + 10f, "Event Horizon rebirths to level 0 and keeps its bank");
             game.worldroot.CurrentAtlas.Owned[spot.Branch, spot.Node] = learned;
         }
     }

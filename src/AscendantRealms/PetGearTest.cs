@@ -121,10 +121,11 @@ namespace AscendantRealms
                 player.CurrentHP = Math.Max(1, player.CurrentMaxHP / 2);
                 pet.MyStats.CurrentHP = Math.Max(1, pet.MyStats.CurrentMaxHP / 2);
             }
-            int Strike(Character from, Character to)
+            int Strike(Character from, Character to, int power = 100)
             {
                 int before = to.MyStats.CurrentHP;
-                to.DamageMe(100, true, GameData.DamageType.Physical, from, false, false, 0);
+                // The game refuses hits by the player on a pet, so the enemy's are its own.
+                to.DamageMe(power, to != pet, GameData.DamageType.Physical, from, false, false, 0);
                 return before - to.MyStats.CurrentHP;
             }
             float Average(int hits)
@@ -186,11 +187,14 @@ namespace AscendantRealms
             // Enemy hits on the pet, for Ironhide.
             // Its own ward soaks up hits for six seconds, and a soaked hit cannot trigger it, so keep hitting past that.
             until = Time.time + 15f;
+            int struck = 0, felt = 0;
+            float started = Time.time;
             while (Time.time < until && FusionGameplay.PetProcCounts[(int)DungeonLoot.PetProc.Ironhide] == 0)
             {
-                for (int i = 0; i < 20; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; Strike(foes[0], pet); }
+                for (int i = 0; i < 20; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; struck++; if (Strike(foes[0], pet, 3000) > 0) felt++; }
                 yield return null;
             }
+            log($"  Enemy hits on the pet: {felt} of {struck} felt in {Time.time - started:0.0} s; ward {pet.MyStats.SpellShield}, invulnerable {pet.Invulnerable}, enemy alive {foes[0] != null && foes[0].Alive}, chance {DungeonLoot.PetProcChance(DungeonLoot.PetProc.Ironhide)}, cooldown {FusionGameplay.PetProcCooldownNow}");
             // Frenzy may have run out meanwhile.
             for (int i = 0; i < 100; i++) { Place(); Strike(pet, foes[0]); }
             log("Procs: " + string.Join(", ", Enum.GetValues(typeof(DungeonLoot.PetProc)).Cast<DungeonLoot.PetProc>().Select(proc => $"{proc} {FusionGameplay.PetProcCounts[(int)proc]}")));
@@ -205,7 +209,7 @@ namespace AscendantRealms
                 Place();
                 for (int i = 0; i < 30; i++) Strike(pet, foes[0]);
                 pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP;
-                for (int i = 0; i < 100; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; Strike(foes[0], pet); }
+                for (int i = 0; i < 100; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; Strike(foes[0], pet, 3000); }
                 Place();
                 until = Time.time + .4f;
                 while (Time.time < until) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; yield return null; }

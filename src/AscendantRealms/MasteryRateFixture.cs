@@ -316,9 +316,9 @@ namespace AscendantRealms
                     }
                     RequirePaladinTest(RebirthScrollCount(GameData.PlayerInv) == scrolls, "Neither level-50 rebirth spent a scroll");
                 }
-                RequirePaladinTest(new[] { poisonKey, fawnKey }.All(key => MasteryLevel(key) == 1
+                RequirePaladinTest(new[] { poisonKey, fawnKey }.All(key => MasteryLevel(key) == 0
                     && currentMastery.SkillRebirths(key) == 1 && currentMastery.RunPower(key) == 0),
-                    "Both rebirths are recorded at level 1 with fresh current-run mastery");
+                    "Both rebirths are recorded at level 0 with fresh current-run mastery");
                 RequirePaladinTest(MasteryEffects(poison, false, -1, -1).Item2
                     && MasteryBonus(MasteryPower(poisonKey), healing: false, periodic: true) == 37.5f,
                     "Weak Poison kept +37.5 flat damage per tick before multipliers (50% of +75)");
@@ -395,9 +395,9 @@ namespace AscendantRealms
                 int runPower = currentMastery.RunPower(key);
                 RequirePaladinTest(RebirthSkill(player, key, 0, out string message), "Atlas skill rebirth succeeded: " + message);
                 var reloaded = new SpellMasteryBook(path);
-                RequirePaladinTest(reloaded.Progress(key).Level == 1 && reloaded.SkillRebirths(key) == 1
+                RequirePaladinTest(reloaded.Progress(key).Level == 0 && reloaded.SkillRebirths(key) == 1
                     && reloaded.BankedPower(key) == runPower * .5f && RebirthScrollCount(GameData.PlayerInv) == scrolls,
-                    $"Rebirth persisted at level 1 with {reloaded.BankedPower(key):0.##} banked power and no scroll spent");
+                    $"Rebirth persisted at level 0 with {reloaded.BankedPower(key):0.##} banked power and no scroll spent");
             }
             finally
             {

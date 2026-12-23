@@ -375,10 +375,16 @@ namespace AscendantRealms
                 var (opening, first, second, third, rupture) = BlightDamage(rank, player, againstTarget);
                 headline = $"Opening {opening} · Ticks {first}/{second}/{third} · Rupture {rupture}";
                 element = "";
+                shownDamage.Clear();
+                shownDamage.AddRange(new[] { (opening, false), (rupture, false), (first, true), (second, true), (third, true) });
             }
             if (againstTarget && offensive && role != Ability.Summon && companion != CompanionStyle.Alpha
                 && spell.MyDamageType == GameData.DamageType.Physical)
                 element += " · before armor rolls";
+            if (player != null && shownDamage.Count > 0)
+                element += "\n" + (IsStonebreak(branch, node) ? "Its impact cannot strike critically" : CritLine(player, shownDamage));
+            else if (player != null && companion is CompanionStyle.Avatar or CompanionStyle.Sovereign || role == Ability.Summon) element += "\nPet hits cannot crit";
+            else if (player != null && IsTotalEclipse(branch, node)) element += "\nThe counter cannot crit";
             spell.SpellDesc = KeystoneHoverText(spell, player, headline + element,
                 IsRebirthRescue(branch, node) ? $"Automatic · {recharge:0}s recharge" + locked
                     : $"{spell.ManaCost} mana · {castTime} · {recharge:0}s recharge" + range + locked, againstTarget);

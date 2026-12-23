@@ -85,6 +85,7 @@ namespace AscendantRealms
                 gameplay.InstallWardBubbles();
                 gameplay.InstallReaverStatus();
                 gameplay.InstallPhysicalSkillScaling();
+                gameplay.InstallWeaponTimer();
                 var hotbar = AccessTools.DeclaredMethod(typeof(Hotkeys), nameof(Hotkeys.OnPointerEnter));
                 if (hotbar == null) throw new MissingMethodException(nameof(Hotkeys.OnPointerEnter));
                 gameplay.harmony.Patch(hotbar, prefix: PatchMethod(nameof(ResetSpellHover)), postfix: PatchMethod(nameof(TrackHotbarHover)));
@@ -465,6 +466,17 @@ namespace AscendantRealms
                 FitSpellHover();
                 return;
             }
+            if (active != null && ___AssignedSpell != null && DecodeReaver(___AssignedSpell.Id, out var reaverArt)
+                && GameData.Misc != null && GameData.PlayerStats != null)
+            {
+                active.UpdateReaverCard(___AssignedSpell, reaverArt, GameData.PlayerStats);
+                int reaverRank = active.ReaverRank(reaverArt);
+                GameData.Misc.SpellName.text = ReaverArtName(reaverArt) + (reaverRank > 0 ? $" +{reaverRank}" : "");
+                GameData.Misc.SpellLvl.text = "Reaver Atlas keystone";
+                GameData.Misc.SpellDesc.text = string.Join("\n", new[] { ___AssignedSpell.SpellDesc }.Concat(MasteryHoverLines(___AssignedSpell, GameData.PlayerStats)));
+                FitSpellHover();
+                return;
+            }
             if (___thisHK != Hotkeys.HKType.Spell || ___AssignedSpell == null
                 || string.IsNullOrEmpty(___HKName) || GameData.Misc == null) return;
             var stats = GameData.PlayerStats;
@@ -474,7 +486,7 @@ namespace AscendantRealms
             var mastery = MasteryHoverLines(___AssignedSpell, stats).ToArray();
             bool physicalSpell = IsDamageSpell(___AssignedSpell) && (___AssignedSpell.MyDamageType == GameData.DamageType.Physical
                 || AttachedEffect(___AssignedSpell)?.MyDamageType == GameData.DamageType.Physical);
-            if (rank == 0 && spellBonus == 0 && mastery.Length == 0 && !physicalSpell
+            if (!damaging && rank == 0 && spellBonus == 0 && mastery.Length == 0 && !physicalSpell
                 && !IsSingleTargetNativeDamage(___AssignedSpell)
                 && !(IsPaladin(stats) && (IsGlareOfSoluna(___AssignedSpell) || IsSolarWinds(___AssignedSpell)))) return;
             var tooltip = GameData.Misc;
@@ -483,7 +495,7 @@ namespace AscendantRealms
             string details = string.Join(" · ", NativeSpellValues(___AssignedSpell, rank, stats, compact: true).Take(3));
             string last = active?.LastSpellResult(___AssignedSpell) ?? "";
             tooltip.SpellDesc.text = string.Join("\n", new[] { details, last }.Concat(mastery)
-                .Concat(details.Length == 0 ? AtlasTextSection.LinesOf(___AssignedSpell.SpellDesc).Take(1) : Array.Empty<string>())
+                .Concat(details.Length == 0 ? AtlasTextSection.LinesOf(___AssignedSpell.SpellDesc ?? "").Take(1) : Array.Empty<string>())
                 .Where(line => line.Length > 0));
             FitSpellHover();
         }
@@ -503,6 +515,12 @@ namespace AscendantRealms
                 if (periodic && active != null && IsThunderSpell(spell)) scaled *= active.ThunderDamageMultiplier(target);
                 return Scale(Mathf.RoundToInt(scaled), RebirthBonuses.DamagePercent(caster));
             }
+            void TickCrit(Spell source, int snapshot, Spell effect)
+            {
+                if (!compact || caster == null) return;
+                float critical = RebirthBonuses.CriticalMultiplier(CriticalTickMultiplier, caster);
+                amounts.Add($"Crit: {PreviewNativeTick(source, snapshot, target, amount => Mathf.RoundToInt(Damage(amount, true, effect: effect) * critical))} / tick{ChanceText(caster, true)}");
+            }
             var applied = AttachedEffect(spell);
             int nativeDamage = NativeDamageBeforeAtlas(spell, caster);
             int effectBonus = IsNativeAreaDamage(spell) ? nativeDamage - Mathf.Max(0, spell.TargetDamage) : nativeDamage;
@@ -519,16 +537,19 @@ namespace AscendantRealms
                             DamageCeiling(spell.TargetDamage * 15, caster.Myself));
                     }
                     amounts.Add($"Damage: {LandedHit(nativeDamage)}" + (target != null ? " vs target" : ""));
-                    if (compact && CanCritNativeBlast(spell, caster))
+                    if (compact && caster != null && spell.Type == Spell.SpellType.Damage)
                         amounts.Add($"Crit: {LandedHit(NativeDamageBeforeAtlas(spell, caster, RebirthBonuses.CriticalMultiplier(1.1f, caster)))}–"
-                            + $"{LandedHit(NativeDamageBeforeAtlas(spell, caster, RebirthBonuses.CriticalMultiplier(1.3f, caster)))}");
+                            + $"{LandedHit(NativeDamageBeforeAtlas(spell, caster, RebirthBonuses.CriticalMultiplier(1.3f, caster)))}{ChanceText(caster, false)}");
+                    else if (compact && caster != null) amounts.Add(IsNativeAreaDamage(spell) ? "Area damage cannot crit" : "Cannot crit");
                 }
                 if (TargetDamageTicks(spell))
                     amounts.Add($"Damage: {PreviewNativeTick(spell, spell.TargetDamage + effectBonus, target, amount => Damage(amount, true))} / tick");
+                if (TargetDamageTicks(spell)) TickCrit(spell, spell.TargetDamage + effectBonus, null);
             }
             if (applied?.TargetDamage > 0 && applied.SpellDurationInTicks > 0)
             {
                 amounts.Add($"Damage: {PreviewNativeTick(applied, applied.TargetDamage + effectBonus, target, amount => Damage(amount, true, effect: applied))} / tick");
+                TickCrit(applied, applied.TargetDamage + effectBonus, applied);
             }
             if (spell.BleedDamagePercent > 0 || applied?.BleedDamagePercent > 0)
             {
@@ -1420,8 +1441,10 @@ namespace AscendantRealms
 
         internal string CurrentKeystoneHeadline(int branch, int node, int rank, Stats player, bool againstTarget = false)
         {
+            shownDamage.Clear();
             string support = KeystoneSupportValues(branch, node, rank, player);
             if (support != null) return support;
+            int Shown(int amount, bool tick) { shownDamage.Add((amount, tick)); return amount; }
             int power = KeystoneDamageForRecharge(branch, node, player.Level, 0);
             var target = againstTarget ? DamagePreviewTarget(player) : null;
             var element = KeystoneElement(branch, node);
@@ -1429,7 +1452,7 @@ namespace AscendantRealms
             {
                 int impact = KeystoneHitDamage(Pct(power, PhoenixImpact), branch, node, rank, player, periodic: false);
                 int burn = KeystoneHitDamage(PhoenixBurnBase(player.Level), branch, node, rank, player, periodic: true);
-                return $"{PreviewKeystoneDamage(impact, target, element)} homing impact damage · {PreviewKeystoneDamage(burn, target, element)} per burn tick";
+                return $"{Shown(PreviewKeystoneDamage(impact, target, element), false)} homing impact damage · {Shown(PreviewKeystoneDamage(burn, target, element), true)} per burn tick";
             }
             int Damage(int percent, bool periodic)
             {
@@ -1440,8 +1463,8 @@ namespace AscendantRealms
                 if (IsStonebreak(branch, node)) amount = StonebreakImpactAgainst(amount, target, rank);
                 return PreviewKeystoneDamage(amount, target, element);
             }
-            int Hit(int percent) => Damage(percent, periodic: false);
-            int Tick(int percent) => Damage(percent, periodic: true);
+            int Hit(int percent) => Shown(Damage(percent, periodic: false), false);
+            int Tick(int percent) => Shown(Damage(percent, periodic: true), true);
             var pet = AsCharacter(player.Myself?.MyCharmedNPC);
             bool hasPet = CurrentCompanion(pet, player.Myself) && pet.MyNPC != null;
             float petOffense = hasPet ? CompanionOffense(player, pet) : 0f;
@@ -2101,7 +2124,8 @@ namespace AscendantRealms
 #endif
             if (pierceArmor && keystoneRankSource is { Branch: 14, Node: 19 } stonebreak)
                 amount = StonebreakImpactAgainst(amount, target, stonebreak.Rank);
-            float critical = !pierceArmor && masteryScaled && keystoneRankSource.HasValue && source == GameData.PlayerStats?.Myself
+            // Every keystone can strike critically, the Reaver's included.
+            float critical = !pierceArmor && masteryScaled && (keystoneRankSource.HasValue || spellSource != null && DecodeReaver(spellSource.Id, out _)) && source == GameData.PlayerStats?.Myself
                 ? RollKeystoneDamageCritical(source, periodic) : 1f;
             if (critical > 1f) amount = Mathf.RoundToInt(amount * critical);
             if (keystoneRankSource?.Branch == 1 || owner != null && GroveState(source)?.Guardian == false

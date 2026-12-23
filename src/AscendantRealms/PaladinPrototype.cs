@@ -961,6 +961,8 @@ namespace AscendantRealms
             spell.Cooldown = PaladinRecharge(art, player);
             string description = PaladinDescription(art, rank, player, AsCharacter(GameData.PlayerControl?.CurrentTarget));
             string headline = AtlasTextSection.LinesOf(description).FirstOrDefault() ?? PaladinArtName(art);
+            var (damageLine, critical) = PaladinCritLine(art, description, player);
+            if (critical.Length > 0) headline += (headline.Contains(damageLine) ? "" : "\n" + damageLine) + "\n" + critical;
             string castTime = seconds <= 0f ? "Instant" : $"{seconds:0.##}s cast";
             string range = spell.SpellRange > 0f ? $" · {spell.SpellRange:0.#}m" : "";
             string locked = OwnPaladinArt(art) ? "" : " · Atlas node locked";

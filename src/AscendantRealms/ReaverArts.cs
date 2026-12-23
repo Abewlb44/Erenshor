@@ -205,7 +205,8 @@ namespace AscendantRealms
             string range = info.Range > 0f ? $" · {info.Range:0}m" : info.Range == 0f ? $" · {ReaverRadius(art):0}m around you" : " · Self";
             string cost = info.Mana > 0 ? $"{spell.ManaCost} mana" : art == ReaverArt.BloodPact ? "10% of current health" : "No mana";
             int rank = ReaverRank(art);
-            spell.SpellDesc = ReaverDescription(art, player)
+            string damage = ReaverDamageLine(art, player);
+            spell.SpellDesc = (damage.Length > 0 ? damage + "\n" : "") + ReaverDescription(art, player)
                 + $"\n{cost} · Instant · {ReaverRecharge(art):0.#}s recharge{range}" + (rank > 0 ? $" · Rank +{rank}" : "");
         }
 
@@ -500,10 +501,10 @@ namespace AscendantRealms
         internal string ReaverDescription(ReaverArt art, Stats player)
         {
             var info = ReaverArts[(int)art];
-            int Dmg(float power) => player == null ? Mathf.RoundToInt(power) : ReaverDamage(player, art, power);
-            int damage = Dmg(info.Power);
+            int Dmg(float power, bool tick = false) => player == null ? Mathf.RoundToInt(power) : ReaverDamage(player, art, power, tick);
+            int damage = Dmg(info.Power, art is ReaverArt.WeaveOfRuin or ReaverArt.MutualTorment);
             int per = info.PerStack == 0 ? 0 : player == null ? info.PerStack : Dmg(info.Power + info.PerStack) - damage;
-            int tickPer = player == null ? info.PerStack : Dmg(info.PerStack);
+            int tickPer = player == null ? info.PerStack : Dmg(info.PerStack, true);
             string s = info.School == PhysicalSchool ? "physical" : info.School == PoisonSchool ? "poison" : "void";
             float r = ReaverRadius(art);
             string text = art switch

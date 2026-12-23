@@ -122,7 +122,10 @@ namespace AscendantRealms
         }
 
         internal static float CharacterExperienceMultiplier() =>
-            (1f + CharacterXpPerTier * (activeTier?.Invoke() ?? 0)) * RebirthBonuses.XpMultiplier(GameData.PlayerStats)
+            (1f + CharacterXpPerTier * (activeTier?.Invoke() ?? 0)) * AwardMultiplier;
+
+        // Rebirths, enchantments and a zone whose journal is finished.
+        private static float AwardMultiplier => RebirthBonuses.XpMultiplier(GameData.PlayerStats)
             * (ZoneJournal.Mastered(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name) ? 1f + ZoneJournal.MasteryExperience : 1f);
 
         internal static float SpellExperienceMultiplier(int tier, Stats player) =>
@@ -214,7 +217,7 @@ namespace AscendantRealms
         private static void ScaleAwardedExperience(ref int __0)
         {
             if (__0 > 0) __0 = (int)Math.Min(int.MaxValue,
-                Math.Round(__0 * (double)RebirthBonuses.XpMultiplier(GameData.PlayerStats)));
+                Math.Round(__0 * (double)AwardMultiplier));
         }
 
         private static IEnumerable<CodeInstruction> PatchRebirthCoin(IEnumerable<CodeInstruction> instructions)

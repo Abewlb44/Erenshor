@@ -183,7 +183,7 @@ namespace AscendantRealms
                 Check(foe == null || !foe.Alive, $"{trait}: can be killed");
                 yield return new WaitForSecondsRealtime(.5f);
                 log($"  experience awarded {string.Join(",", Awards)} (an ordinary one gives {normalXp})");
-                Check(Awards.Any(amount => amount >= normalXp * 2.3f && amount <= normalXp * 2.7f), $"{trait}: two and a half times the experience");
+                Check(Awards.Any(amount => amount >= normalXp * 2.4f && amount <= normalXp * 2.6f), $"{trait}: two and a half times the experience");
                 if (trait != Champions.Trait.Splitting) continue;
                 until = Time.realtimeSinceStartup + 6f;
                 NPC[] Halves() => UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => Champions.IsSplit(npc)).ToArray();

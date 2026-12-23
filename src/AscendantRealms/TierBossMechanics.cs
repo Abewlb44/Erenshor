@@ -170,7 +170,7 @@ namespace AscendantRealms
             internal bool LastStand;
         }
 
-        private enum Shape { Circle, Donut, Mark, Soak }
+        internal enum Shape { Circle, Donut, Mark, Soak }
 
         private sealed class Telegraph
         {
@@ -416,7 +416,7 @@ namespace AscendantRealms
                 && character.Master == null && character.MyStats != null && character.MyStats.MyName == name);
         }
 
-        private static Character FindBoss(string name) => UnityEngine.Object.FindObjectsOfType<NPC>()
+        internal static Character FindBoss(string name) => UnityEngine.Object.FindObjectsOfType<NPC>()
             .Where(npc => npc != null && npc.gameObject.scene.name == zone && NameOf(npc) == name)
             .Select(npc => npc.GetComponent<Character>()).FirstOrDefault(character => character != null && character.Alive);
 
@@ -445,6 +445,7 @@ namespace AscendantRealms
                 Resolve = Time.time + delay, Percent = percent, Others = others, Marked = marked, Id = id
             });
             BlowStarted?.Invoke(boss);
+            KeystoneVisuals.BossWarning(shape, FindBoss(boss), boss, name, center, radius, inner, delay, shape == Shape.Mark ? FindPlayer(marked) : null);
             string me = GameData.PlayerStats?.MyName;
             string advice = shape switch
             {
@@ -475,6 +476,7 @@ namespace AscendantRealms
                 Telegraphs.RemoveAt(i);
                 var color = hazard.Shape == Shape.Soak ? Gold : Danger;
                 KeystoneVisuals.GroundPulse(hazard.Center, color, hazard.Radius, KeystoneParticles.Motion.Impact);
+                KeystoneVisuals.BossLanded(hazard.Shape, hazard.Boss, hazard.Name, hazard.Center, hazard.Radius, hazard.Inner);
                 if (me == null || !me.Alive) continue;
                 float distance = Flat(me.transform.position - hazard.Center);
                 switch (hazard.Shape)
@@ -549,6 +551,7 @@ namespace AscendantRealms
             Pools.Add(new Pool { Boss = boss, Name = name, Center = center, Radius = radius, Percent = percent,
                 Starts = Time.time + 1.5f, Ends = Time.time + 11.5f });
             BlowStarted?.Invoke(boss);
+            KeystoneVisuals.BossPool(boss, name, center, radius, 11.5f);
             ShowBanner($"{boss}: {name} — don't stand in the pool!", 2.5f, Venom);
         }
 
@@ -642,7 +645,7 @@ namespace AscendantRealms
                         ally.MyStats.HealMe(ally.MyStats.CurrentMaxHP);
                         Empowered[ally] = Time.time + EmpowerSeconds;
                         if (target != null) npc.ForceAggroOn(target);
-                        KeystoneVisuals.GroundPulse(ally.transform.position, Arcane, 1.6f, KeystoneParticles.Motion.Wisps);
+                        KeystoneVisuals.BossAlly(ally);
                         rallied++;
                     }
                     Empowered[boss] = Time.time + EmpowerSeconds;
@@ -671,6 +674,7 @@ namespace AscendantRealms
         private static void ChannelEnded(Stats player, string boss, string name, Move move, bool broken, bool gentle)
         {
             shownChannel = default;
+            KeystoneVisuals.BossChannelEnd(FindBoss(boss), boss, name, move, broken, player?.Myself);
             if (broken)
             {
                 ShowBanner($"{name} is broken!", 2f, Safe);
@@ -701,6 +705,7 @@ namespace AscendantRealms
         private static void ShowChannel(string boss, string name, Move move, float seconds)
         {
             shownChannel = (name, Time.time + seconds);
+            KeystoneVisuals.BossChannelStart(FindBoss(boss), boss, name, move, seconds);
             string how = move == Move.Ward ? "hit through the ward or stun it" : "hit it hard or stun it";
             ShowBanner($"{boss} begins {name} — {how} to break it!", seconds, Arcane);
         }

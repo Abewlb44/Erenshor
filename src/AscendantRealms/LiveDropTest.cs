@@ -1412,6 +1412,12 @@ namespace AscendantRealms
             }
 
             // world=1: zone events outdoors, the day's twists in a dungeon, then stop.
+            if (settings.TryGetValue("bossfx", out var bossSetting) && bossSetting == "1")
+            {
+                foreach (var step in BossLooksTest.Steps(scene, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             if (settings.TryGetValue("halloween", out var halloweenSetting) && halloweenSetting == "1")
             {
                 foreach (var step in HalloweenTest.Steps(home, log, Check)) yield return step;

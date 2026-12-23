@@ -43,6 +43,7 @@ namespace AscendantRealms
             string goal = contract.Kind switch
             {
                 DungeonContracts.Kind.Hunt => contract.Target + " slain",
+                DungeonContracts.Kind.Quarry => contract.Target + " slain",
                 DungeonContracts.Kind.Relics => "Relics recovered",
                 DungeonContracts.Kind.Clear => "Full clears",
                 DungeonContracts.Kind.Swift => "Full clear in time",

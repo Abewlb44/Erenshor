@@ -193,6 +193,15 @@ namespace AscendantRealms
             return (enemies, common, named.ToList());
         }
 
+        // The ordinary enemies that live in many places of a zone, for contracts on them.
+        internal static List<string> Locals(Scene scene)
+        {
+            if (SpawnPointManager.SpawnPointsInScene == null) return new List<string>();
+            return SpawnPointManager.SpawnPointsInScene.Where(spawn => AvailableSpawn(spawn, scene) && !spawn.NightSpawn).Select(spawn => CombatSpawnChoices(spawn, scene.name))
+                .Where(choices => choices.Count > 0 && !Boss(choices[0], scene.name)).GroupBy(choices => BossName(choices[0]), StringComparer.Ordinal)
+                .Where(group => group.Count() >= 4 && !string.IsNullOrWhiteSpace(group.Key)).Select(group => group.Key).OrderBy(name => name, StringComparer.Ordinal).ToList();
+        }
+
         internal static void Tick()
         {
             var scene = SceneManager.GetActiveScene();

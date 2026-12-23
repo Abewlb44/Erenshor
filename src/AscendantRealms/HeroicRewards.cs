@@ -122,7 +122,8 @@ namespace AscendantRealms
         }
 
         internal static float CharacterExperienceMultiplier() =>
-            (1f + CharacterXpPerTier * (activeTier?.Invoke() ?? 0)) * RebirthBonuses.XpMultiplier(GameData.PlayerStats);
+            (1f + CharacterXpPerTier * (activeTier?.Invoke() ?? 0)) * RebirthBonuses.XpMultiplier(GameData.PlayerStats)
+            * (ZoneJournal.Mastered(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name) ? 1f + ZoneJournal.MasteryExperience : 1f);
 
         internal static float SpellExperienceMultiplier(int tier, Stats player) =>
             (1f + SpellXpPerTier * tier) * RebirthBonuses.XpMultiplier(player);

@@ -263,6 +263,17 @@ namespace AscendantRealms
             int gold = inventory.Gold, had = DungeonContracts.Seals;
             bool claimed = ZoneJournal.Claim(area, out string message);
             Check(claimed && inventory.Gold > gold && DungeonContracts.Seals > had, $"the reward: {message}");
+            var keepsake = inventory.StoredSlots.Select(slot => slot?.MyItem).FirstOrDefault(item => item != null && item.ItemName.StartsWith("Keepsake of", StringComparison.Ordinal));
+            var twin = DungeonLoot.SecretRelic(scene, tier);
+            int Sum(Item item) => item.Str + item.End + item.Dex + item.Agi + item.Int + item.Wis + item.Cha;
+            Check(keepsake != null && GameData.ItemDB.GetItemByID(keepsake.Id) == keepsake && DungeonLoot.ItemAffixes(keepsake).Count == 5, $"{keepsake?.ItemName}: loads by its saved name and has five affixes");
+            if (keepsake != null) log($"  {keepsake.ItemName}: attributes {Sum(keepsake)} against the relic's {Sum(twin)}; {string.Join(", ", DungeonLoot.ItemAffixes(keepsake).Select(entry => $"{entry.Affix.Hook} {entry.Amount}"))}");
+            var others = ZoneJournal.Zones("").Select(zone => DungeonLoot.Keepsake(zone.Scene, tier)).ToArray();
+            Check(others.All(item => item != null && item.ItemIcon != null) && others.Select(item => item.ItemName).Distinct().Count() == others.Length, $"{others.Length} zones, each with its own keepsake");
+            Check(ZoneJournal.Mastered(scene), "the zone is mastered");
+            page = ZoneJournal.Of(scene);
+            page.Kept = false;
+            Check(ZoneJournal.Claim(area, out message) && !ZoneJournal.Claim(area, out _), $"a journal finished before keepsakes gives it once: {message}");
             Check(!ZoneJournal.Claim(area, out _), "only once");
             ZoneJournal.Reload();
             Check(ZoneJournal.Of(scene).Claimed && !ZoneJournal.Claim(area, out _), "still only once after loading");

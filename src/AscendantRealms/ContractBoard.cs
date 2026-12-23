@@ -145,7 +145,7 @@ public partial class AscendantRealmsPlugin
         if (reward.ScrollChance > 0f)
         {
             // The Grand Contract pays the stat picked above; the others roll a random stat, so their icon cycles.
-            int shown = grand ? contractStat : (int)(Time.realtimeSinceStartup / 1.2f) % FusionGameplay.StatScrollStats;
+            int turn = (int)(Time.realtimeSinceStartup / 1.2f), shown = grand ? contractStat : reward.Stats != null ? reward.Stats[turn % reward.Stats.Length] : turn % FusionGameplay.StatScrollStats;
             var scroll = FusionGameplay.ContractStatScroll(shown, reward.Tier);
             string odds = reward.ScrollChance >= 1f ? "?" : $"{reward.ScrollChance * 100:0}%";
             RewardCell(x, y, scroll, grand ? null : reward.Scrolls > 1 ? $"{reward.Scrolls}×{odds}" : odds);
@@ -222,7 +222,7 @@ public partial class AscendantRealmsPlugin
         var offers = DungeonContracts.Available.ToArray();
         var grand = DungeonContracts.GrandOffer;
         bool grandHeld = activeList.Any(contract => contract.Kind == DungeonContracts.Kind.Grand);
-        float content = (activeList.Length + offers.Length + (grand != null && !grandHeld ? 1 : 0)) * RowHeight + 130;
+        float content = (activeList.Length + offers.Length + (grand != null && !grandHeld ? 1 : 0)) * RowHeight + 172;
         float inner = view.width - 18;
         contractScroll = GUI.BeginScrollView(view, contractScroll, new Rect(0, 0, inner, content));
         try
@@ -252,7 +252,16 @@ public partial class AscendantRealmsPlugin
                     DungeonContracts.Accept(grand, out contractMessage);
             }
             Text(new Rect(3, y + 4, inner, 22), "Available here", detail, AtlasBoardSkin.Light);
-            y += 30;
+            y += 26;
+            if (offers.Length > 0 && player != null)
+            {
+                string here = DungeonContracts.OfferScene;
+                string dungeons = DungeonContracts.ContractTier < 1 ? "" : LevelSync.Active ? $" Equipment from {DungeonContracts.ZoneName(DungeonContracts.BestDungeon(player))} (level sync)."
+                    : $" Equipment from {AreaRewards.DungeonNames(here, DungeonContracts.RewardLevel(offers[0], player))}.";
+                Text(new Rect(3, y, inner, 42), $"This area pays extra {AreaRewards.ExtraName(here)}; its scrolls are {AreaRewards.StatNames(here)}.{dungeons}", detail, AtlasBoardSkin.Gold);
+                y += 44;
+            }
+            else y += 4;
             if (offers.Length == 0)
                 Text(new Rect(3, y, inner, 40), "No contracts at this well: this area has no enemies to fight. The Grand Contract and seal shop are still open.",
                     detail, AtlasBoardSkin.Muted);
@@ -292,7 +301,7 @@ public partial class AscendantRealmsPlugin
         const float entry = 52f;
         float inner = view.width - 18, column = inner / 2;
         int tier = DungeonContracts.ContractTier;
-        string dungeon = DungeonContracts.BestDungeon(player);
+        string dungeon = player == null ? "" : AreaRewards.DungeonNames(DungeonContracts.OfferScene, player.Level);
         var slots = DungeonContracts.RewardSlots;
         int stats = FusionGameplay.StatScrollStats;
         shopBuilt = false;
@@ -302,8 +311,8 @@ public partial class AscendantRealmsPlugin
         {
             float y = 0;
             void Header(string text) { Text(new Rect(3, y + 4, inner, 22), text, detail, AtlasBoardSkin.Light); y += 32; }
-            Header(tier >= 1 && dungeon != null
-                ? $"Equipment · Tier {tier} pieces from {DungeonContracts.ZoneName(dungeon)}. New stock when the contracts change."
+            Header(tier >= 1 && dungeon.Length > 0
+                ? $"Equipment · Tier {tier}, from {dungeon}"
                 : "Equipment · for your level and class. New stock when the contracts change. Heroic Tiers sell tiered dungeon pieces.");
             Text(new Rect(3, y + 2, 92, 24), "Fusion rank", detail, AtlasBoardSkin.Muted);
             float cell = Mathf.Min(46f, (inner - 250f) / 11f);
@@ -314,7 +323,8 @@ public partial class AscendantRealmsPlugin
             for (int i = 0; i < slots.Length; i++)
                 ShopEntry(i % 2 * column, y + i / 2 * entry, column, DungeonContracts.Purchase.Piece, slots[i], 0, DungeonContracts.SlotName(slots[i]), null, player);
             y += (slots.Length + 1) / 2 * entry;
-            Header(tier >= 1 ? $"Stat scrolls · permanent, at Heroic Tier {tier} strength" : "Stat scrolls · permanent, stronger on Heroic Tiers");
+            Header(tier >= 1 ? $"Stat scrolls · permanent, at Heroic Tier {tier} strength. Cheaper here: {AreaRewards.StatNames(DungeonContracts.OfferScene)}"
+                : $"Stat scrolls · permanent, stronger on Heroic Tiers. Cheaper here: {AreaRewards.StatNames(DungeonContracts.OfferScene)}");
             for (int i = 0; i < stats; i++)
                 ShopEntry(i % 2 * column, y + i / 2 * entry, column, DungeonContracts.Purchase.Scroll, slots[0], i, FusionGameplay.StatScrollStatName(i), null, player);
             y += (stats + 1) / 2 * entry;
@@ -332,7 +342,7 @@ public partial class AscendantRealmsPlugin
     {
         var item = ShopStock(what, player, slot, stat);
         int rank = what == DungeonContracts.Purchase.Piece ? DungeonContracts.ShopRank(item, shopRank) : 0;
-        int price = DungeonContracts.Price(what, rank);
+        int price = DungeonContracts.Price(what, rank, stat);
         RewardCell(x + 3, y, item, rank > 0 ? "+" + rank : corner, EquipmentFusion.StandardQuality(rank));
         float left = x + Cell + 11, room = width - Cell - 11 - 92;
         Text(new Rect(left, y, room, 21), title, detail, AtlasBoardSkin.Light);
@@ -353,7 +363,7 @@ public partial class AscendantRealmsPlugin
     // Drawing a tiered piece's icon takes a moment, so the stock is made one item at a time instead of all in one frame.
     private Item ShopStock(DungeonContracts.Purchase what, Stats player, Item.SlotType slot, int stat)
     {
-        string stock = $"{DungeonContracts.ContractTier}|{player?.Level}|{player?.CharacterClass?.name}|{DungeonContracts.CurrentPeriod}";
+        string stock = $"{DungeonContracts.OfferScene}|{DungeonContracts.ContractTier}|{player?.Level}|{player?.CharacterClass?.name}|{DungeonContracts.CurrentPeriod}";
         if (stock != shopStockKey) { shopStockKey = stock; shopStock.Clear(); }
         string key = $"{what}|{slot}|{stat}";
         if (shopStock.TryGetValue(key, out var item) && (item != null || (object)item == null)) return item;

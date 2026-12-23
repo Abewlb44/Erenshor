@@ -351,6 +351,7 @@ namespace AscendantRealms
 
         internal static void EnrichGold(Character defeated, LootTable loot)
         {
+            if (ZoneJournal.Mastered(defeated.gameObject.scene.name)) loot.MyGold = Mathf.CeilToInt(loot.MyGold * (1f + ZoneJournal.MasteryGold));
             if (IsChampion(defeated)) loot.MyGold = Math.Max(1, loot.MyGold) * (IsSecret(defeated) ? 4 * GoldFactor : GoldFactor);
         }
 

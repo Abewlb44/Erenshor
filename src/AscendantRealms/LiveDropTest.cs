@@ -167,6 +167,32 @@ namespace AscendantRealms
                 check(total > last, $"{grade} items are better than the grade before");
                 last = total;
             }
+            // Every area's own rewards.
+            {
+                var areas = TravelZones.All.Where(entry => DungeonClear.IsDungeon(entry.Scene) || DungeonClear.IsOutdoor(entry.Scene)).ToArray();
+                foreach (var entry in areas)
+                    log($"  {entry.Name}: extra {AreaRewards.ExtraName(entry.Scene)}; {AreaRewards.StatNames(entry.Scene)}; around it {AreaRewards.List(AreaRewards.Around(entry.Scene).Select(DungeonContracts.ZoneName))}; at its level {AreaRewards.DungeonNames(entry.Scene, entry.MaxLevel)}");
+                check(areas.All(entry => AreaRewards.Paying(entry.Scene, entry.MaxLevel).Length > 0), "every area has dungeons to pay from");
+                check(areas.Where(entry => DungeonLoot.HasTable(entry.Scene)).All(entry => AreaRewards.Around(entry.Scene)[0] == entry.Scene), "a dungeon pays its own gear first");
+                check(areas.Select(entry => $"{AreaRewards.ExtraName(entry.Scene)}|{AreaRewards.StatNames(entry.Scene)}|{AreaRewards.DungeonNames(entry.Scene, entry.MaxLevel)}").Distinct().Count() == areas.Length, "no two areas pay the same");
+                check(areas.Select(entry => AreaRewards.Place(entry.Scene)).Distinct().Count() == areas.Length, "no two areas share contract numbers");
+                var locals = DungeonClear.Locals(SceneManager.GetActiveScene());
+                log($"  lives here: {string.Join(", ", locals)}");
+                foreach (var one in offers) log($"  [{one.Grade}] {DungeonContracts.Title(one)}: {DungeonContracts.Describe(one)}");
+                check(locals.Count == 0 || offers.Any(one => one.Kind == DungeonContracts.Kind.Quarry), "contracts on this area's own creatures");
+                if (locals.Count > 0)
+                {
+                    var held = ((List<DungeonContracts.Contract>)AccessTools.Field(typeof(DungeonContracts), "active").GetValue(null));
+                    var quarry = new DungeonContracts.Contract { Id = 78, Kind = DungeonContracts.Kind.Quarry, Grade = DungeonContracts.Grade.Easy, Scene = scene, Target = locals[0], Needed = 2 };
+                    held.Add(quarry);
+                    var kill = AccessTools.Method(typeof(DungeonContracts), "Kill");
+                    kill.Invoke(null, new object[] { scene, locals[0], 1, false });
+                    kill.Invoke(null, new object[] { scene, "Somebody else", 99, false });
+                    check(quarry.Progress == 1, "only its own creature counts: " + quarry.State);
+                    held.Remove(quarry);
+                }
+            }
+
             // Boss kills count beside the main goal, and dying starts an Impossible contract over.
             {
                 var hard = new DungeonContracts.Contract { Id = 77, Kind = DungeonContracts.Kind.Cull, Grade = DungeonContracts.Grade.Impossible, Scene = scene, Needed = 3, Bosses = 1, Deathless = true };
@@ -263,7 +289,7 @@ namespace AscendantRealms
             essence = EquipmentEnchantments.CountEssence(inventory);
             check(DungeonContracts.Buy(DungeonContracts.Purchase.Essence, Item.SlotType.Charm, 0, out message), "bought: " + message);
             check(EquipmentEnchantments.CountEssence(inventory) == essence + DungeonContracts.ShopEssenceCount, "essence bundle arrived");
-            check(DungeonContracts.Seals == 30 - DungeonContracts.ShopPiece - DungeonContracts.ShopScroll - DungeonContracts.ShopEssence, "seals spent");
+            check(DungeonContracts.Seals == 30 - DungeonContracts.ShopPiece - DungeonContracts.Price(DungeonContracts.Purchase.Scroll, 0, 2) - DungeonContracts.ShopEssence, "seals spent");
             check(!DungeonContracts.Buy(DungeonContracts.Purchase.Piece, Item.SlotType.Head, 0, out message), "refused without seals: " + message);
             seals.SetValue(null, DungeonContracts.ShopRebirth - 1);
             check(!DungeonContracts.Buy(DungeonContracts.Purchase.Rebirth, Item.SlotType.Head, 0, out message), "refused a Rebirth Scroll one seal short: " + message);

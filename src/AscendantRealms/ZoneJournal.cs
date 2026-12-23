@@ -11,8 +11,8 @@ using UnityEngine.SceneManagement;
 namespace AscendantRealms
 {
     // The zone journal: a short list of goals for every dungeon and outdoor zone, for each character. The goals are sized from
-    // what lives in the zone the first time the character visits it. Finishing them all pays once: Contract Seals, a stat
-    // scroll, gold and experience. The zone's secret boss is listed too, but is a bonus and not needed for the reward.
+    // what lives in the zone the first time the character visits it. Finishing them all pays once: the zone's keepsake, which
+    // nothing else gives, stat scrolls, enchanting materials, Contract Seals, gold and experience; and masters the zone. The zone's secret boss is listed too, but is a bonus and not needed for the reward.
     internal static class ZoneJournal
     {
         internal enum Goal { Enemies, Named, Champions, Clear, Events }
@@ -20,7 +20,8 @@ namespace AscendantRealms
         internal sealed class Page
         {
             internal string Scene;
-            internal bool Visited, Cleared, Secret, Claimed;
+            // Kept: its keepsake was given, which journals claimed before there were any still can have.
+            internal bool Visited, Cleared, Secret, Claimed, Kept;
             internal int Enemies, Champions, Events;
             // The lowest Heroic Tier its goals were worked on, which the reward is paid at; -1 before any progress.
             internal int Tier = -1;
@@ -65,6 +66,8 @@ namespace AscendantRealms
 
         internal static Page Of(string scene) => scene != null && pages.TryGetValue(scene, out var page) ? page : new Page { Scene = scene };
         internal static bool Found(string scene) => Of(scene).Secret;
+        internal const float MasteryGold = .5f, MasteryExperience = .1f;
+        internal static bool Mastered(string scene) => Of(scene).Claimed;
         internal static int FinishedZones => pages.Values.Count(page => page.Claimed);
 
         private static Page Open(string scene)
@@ -187,8 +190,21 @@ namespace AscendantRealms
         {
             int zone = (area.MinLevel + area.MaxLevel + 1) / 2, level = Math.Max(1, Math.Min(player.Level, zone + 3)), saved = Of(area.Scene).Tier, tier = saved < 0 ? HeroicRewards.ActiveTier : saved;
             float outgrown = (float)level / Math.Max(1, player.Level);
-            return (5 + zone / 5, 150 * zone, Math.Max(1, Mathf.RoundToInt(player.ExperienceToLevelUp / 6f * outgrown * outgrown)), tier);
+            return (10 + zone / 3, 400 * zone, Math.Max(1, Mathf.RoundToInt(player.ExperienceToLevelUp / 3f * outgrown * outgrown)), tier);
         }
+
+        internal static List<(Item Item, int Count)> ItemsOf(TravelZones.Area area, int tier, bool all)
+        {
+            var keepsake = DungeonLoot.Keepsake(area.Scene, tier);
+            var items = new List<(Item, int)> { (keepsake, KeepsakeQuality(keepsake, tier)) };
+            if (!all) return items;
+            items.AddRange(AreaRewards.Stats(area.Scene).Select(stat => (FusionGameplay.ContractStatScroll(stat, tier), 1)));
+            items.Add((EquipmentEnchantments.Essence(), 20 + 4 * tier));
+            items.Add((EquipmentEnchantments.Material(EquipmentEnchantments.ContractMaterial(tier)), 3 + tier / 2));
+            return items;
+        }
+
+        private static int KeepsakeQuality(Item item, int tier) => item == null || !EquipmentFusion.CanFuse(item) ? 1 : EquipmentFusion.StandardQuality(tier > 0 ? 5 : 3);
 
         internal static bool Claim(TravelZones.Area area, out string message)
         {
@@ -196,19 +212,28 @@ namespace AscendantRealms
             var player = GameData.PlayerStats;
             var inventory = GameData.PlayerInv;
             message = null;
-            if (!page.Finished || page.Claimed || player?.Myself == null || inventory == null || path == null) { message = "Finish every goal first."; return false; }
+            if (!(page.Finished || page.Claimed) || page.Claimed && page.Kept || player?.Myself == null || inventory == null || path == null) { message = "Finish every goal first."; return false; }
             var (seals, gold, experience, tier) = RewardOf(area, player);
-            var scroll = FusionGameplay.ContractStatScroll(DungeonContracts.RandomScrollStat(), tier);
-            if (scroll == null) { message = "Your character is still loading. Try again."; return false; }
-            if (!inventory.AddItemToInv(scroll, 1)) { message = "Make room in your bags first."; return false; }
-            page.Claimed = true;
+            bool first = !page.Claimed;
+            var items = ItemsOf(area, tier, first);
+            if (items.Any(entry => entry.Item == null)) { message = "Your character is still loading. Try again."; return false; }
+            if (!DungeonContracts.Give(inventory, items, out message)) return false;
+            string given = string.Join(", ", items.Select(entry => entry.Item.Stackable ? $"{entry.Count} {entry.Item.ItemName}" : DungeonContracts.RankedName(entry.Item, entry.Count)));
+            page.Claimed = page.Kept = true;
             Save();
+            if (!first)
+            {
+                inventory.UpdatePlayerInventory();
+                message = $"{given}.";
+                UpdateSocialLog.LogAdd($"Zone journal: {message}", "yellow");
+                return true;
+            }
             inventory.Gold += gold;
             inventory.UpdatePlayerInventory();
             DungeonContracts.AddSeals(seals, tier);
             player.EarnedXP(experience);
-            message = $"{scroll.ItemName}, {DungeonContracts.SealName(seals, tier)}, {gold:N0} gold and {experience:N0} experience.";
-            UpdateSocialLog.LogAdd($"Zone journal: {area.Name} finished! {message}", "yellow");
+            message = $"{given}, {DungeonContracts.SealName(seals, tier)}, {gold:N0} gold and {experience:N0} experience.";
+            UpdateSocialLog.LogAdd($"Zone journal: {area.Name} finished! {message} You have mastered it: enemies there carry {MasteryGold:P0} more gold and you gain {MasteryExperience:P0} more experience there.", "yellow");
             return true;
         }
 
@@ -251,6 +276,7 @@ namespace AscendantRealms
                     foreach (var name in fields[12].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) page.Known.Add(Uri.UnescapeDataString(name));
                     foreach (var name in fields[13].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) page.Named.Add(Uri.UnescapeDataString(name));
                     if (fields.Length > 14) page.Tier = Number(14);
+                    page.Kept = fields.Length > 15 && fields[15] == "1";
                     pages[page.Scene] = page;
                 }
             }
@@ -272,7 +298,7 @@ namespace AscendantRealms
                 foreach (var page in pages.Values)
                     text.Append(string.Join("|", page.Scene, Flag(page.Visited), Flag(page.Cleared), Flag(page.Secret), Flag(page.Claimed),
                         FormattableString.Invariant($"{page.Enemies}|{page.Champions}|{page.Events}|{page.NeedEnemies}|{page.NeedNamed}|{page.NeedChampions}|{page.NeedEvents}"),
-                        Names(page.Known), Names(page.Named), page.Tier.ToString(CultureInfo.InvariantCulture))).Append('\n');
+                        Names(page.Known), Names(page.Named), page.Tier.ToString(CultureInfo.InvariantCulture), Flag(page.Kept))).Append('\n');
                 SaveFile.Write(path, text.ToString());
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -312,8 +338,8 @@ public partial class AscendantRealmsPlugin
                 var color = area == zoneSelected ? AtlasBoardSkin.Ink : page.Claimed ? AtlasBoardSkin.Muted : AtlasBoardSkin.Light;
                 Text(new Rect(13, y, 330, 38), area.Name, finderRowLabel, color);
                 Text(new Rect(350, y, 150, 38), area.Levels, finderRowLabel, color);
-                string state = !page.Visited ? "Not visited" : page.Claimed ? "Finished" : page.Finished ? "Claim reward" : $"{page.Done}/{page.Total}";
-                Text(new Rect(505, y, 120, 38), state, zoneCount, area == zoneSelected ? AtlasBoardSkin.Ink : page.Finished && !page.Claimed ? AtlasBoardSkin.Gold : color);
+                string state = !page.Visited ? "Not visited" : page.Claimed ? page.Kept ? "Mastered" : "Claim keepsake" : page.Finished ? "Claim reward" : $"{page.Done}/{page.Total}";
+                Text(new Rect(505, y, 120, 38), state, zoneCount, area == zoneSelected ? AtlasBoardSkin.Ink : page.Claimed ? !page.Kept ? AtlasBoardSkin.Gold : color : page.Finished ? AtlasBoardSkin.Gold : color);
             }
             if (areas.Length == 0) Text(new Rect(8, 4, 510, 34), "No areas match your search.", detail, AtlasBoardSkin.Muted);
         }
@@ -351,11 +377,12 @@ public partial class AscendantRealmsPlugin
                     : SecretBosses.Hint(secret.Call), journalText, AtlasBoardSkin.Muted);
             }
             var (seals, gold, experience, tier) = ZoneJournal.RewardOf(zoneSelected, player);
-            Text(new Rect(741, 546, 392, 62), page.Claimed ? zoneMessage ?? "Reward claimed."
-                : zoneMessage ?? $"Reward: a random stat scroll, {DungeonContracts.SealName(seals, tier)}, {gold:N0} gold and {experience:N0} experience.", journalText, AtlasBoardSkin.Gold);
+            string mastery = $"Mastered: {ZoneJournal.MasteryGold:P0} more gold and {ZoneJournal.MasteryExperience:P0} more experience here.";
+            Text(new Rect(741, 516, 392, 112), page.Claimed ? zoneMessage ?? (page.Kept ? mastery : $"{mastery} Its Keepsake of {zoneSelected.Name} is waiting for you.")
+                : zoneMessage ?? $"Reward: the Keepsake of {zoneSelected.Name} +{(tier > 0 ? 5 : 3)} (unique), {AreaRewards.StatNames(zoneSelected.Scene)} scrolls, {DungeonContracts.SealName(seals, tier)}, essence, {EquipmentEnchantments.GemName(EquipmentEnchantments.ContractMaterial(tier))}, {gold:N0} gold, {experience:N0} experience, and for good {ZoneJournal.MasteryGold:P0} more gold and {ZoneJournal.MasteryExperience:P0} more experience here.", journalText, AtlasBoardSkin.Gold);
             bool gui = GUI.enabled;
-            GUI.enabled = gui && page.Finished && !page.Claimed;
-            if (GUI.Button(new Rect(743, 632, 388, 36), page.Claimed ? "Finished" : "Claim reward", theme.Action)) ZoneJournal.Claim(zoneSelected, out zoneMessage);
+            GUI.enabled = gui && (page.Finished && !page.Claimed || page.Claimed && !page.Kept);
+            if (GUI.Button(new Rect(743, 632, 388, 36), page.Claimed ? page.Kept ? "Mastered" : "Claim keepsake" : "Claim reward", theme.Action)) ZoneJournal.Claim(zoneSelected, out zoneMessage);
             GUI.enabled = gui;
         }
     }

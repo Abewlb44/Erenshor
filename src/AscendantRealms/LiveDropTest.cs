@@ -1383,7 +1383,7 @@ namespace AscendantRealms
                 yield break;
             }
 
-            if (settings.TryGetValue("hotbar", out var hotbarSetting) && hotbarSetting == "1")
+            if (settings.TryGetValue("hotbar", out var hotbarSetting) && ((HotbarTest.SkillsOnly = hotbarSetting == "skills") || hotbarSetting == "1"))
             {
                 foreach (var step in HotbarTest.Steps(scene, tier, player, home, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");

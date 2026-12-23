@@ -63,6 +63,7 @@ namespace AscendantRealms
                 : (PreviewResistance(stats, element) - penetration) * .01f;
             if (resistance >= 1f) return 0;
             float stance = stats.CombatStance?.DamageTakenMod ?? 1f;
+            amount = Mathf.RoundToInt(amount * DungeonTwists.Taken(target));
             int afterResistance = Mathf.RoundToInt((amount - amount * resistance) * stance);
             return Mathf.Max(0, Mathf.RoundToInt(Mathf.Min(afterResistance, baseDamageCap) * stats.AmplifyDmg));
         }
@@ -76,7 +77,7 @@ namespace AscendantRealms
         }
 
         private static int AfterNativeSpellShield(int amount, Character target) =>
-            Mathf.Max(0, Mathf.RoundToInt(amount * target.MyStats.AmplifyDmg) - target.MyStats.SpellShield);
+            Mathf.Max(0, Mathf.RoundToInt(amount * DungeonTwists.Taken(target) * target.MyStats.AmplifyDmg) - target.MyStats.SpellShield);
 
         private int PreviewExposure(Character target, Stats caster, int amount)
         {

@@ -136,6 +136,16 @@ namespace AscendantRealms
         private static void BeforePhysical(Character __instance, ref int __0, Character __3, ref int __6) => Change(__instance, __3, ref __0, ref __6);
         private static void BeforeMagic(Character __instance, ref int __0, Character __3, ref int __5) => Change(__instance, __3, ref __0, ref __5);
 
+        // The share of a hit that the twist and the run's curses let through to this enemy.
+        internal static float Taken(Character target)
+        {
+            if (Mask == 0 || target is null || !Foes.TryGetValue(target, out bool boss)) return 1f;
+            float factor = DungeonTrials.EnemyTaken(target);
+            if (Has(Twist.Fortified)) factor *= FortifiedDamage;
+            if (Has(Twist.Tyrannical) && boss) factor *= TyrantGuard;
+            return factor;
+        }
+
         private static void Change(Character target, Character attacker, ref int damage, ref int baseDamage)
         {
             if (Mask == 0 || Foes.Count == 0 || damage <= 0 || !Champions.Owner || TierBossMechanics.Resolving) return;
@@ -151,9 +161,7 @@ namespace AscendantRealms
             }
             else
             {
-                factor *= DungeonTrials.EnemyTaken(target);
-                if (Has(Twist.Fortified)) factor *= FortifiedDamage;
-                if (Has(Twist.Tyrannical) && Foes[target]) factor *= TyrantGuard;
+                factor *= Taken(target);
             }
             if (factor == 1f) return;
             damage = Math.Max(1, Mathf.RoundToInt(damage * factor));

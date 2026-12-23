@@ -17,6 +17,10 @@ namespace AscendantRealms
         {
             if (active != null && ___thisHK == Hotkeys.HKType.Skill)
             {
+                // Kept up to date like a spell: its damage depends on the selected enemy.
+                if (!HasSkillMastery(HotbarSkill(__instance))) return;
+                active.hoveredHotkey = __instance;
+                active.nextHotbarRefresh = Time.unscaledTime + .15f;
                 ShowPaladinSkillHover(HotbarSkill(__instance));
                 return;
             }
@@ -36,13 +40,14 @@ namespace AscendantRealms
             if (hoveredHotkey == null || Time.unscaledTime < nextHotbarRefresh) return;
             if (!hoveredHotkey.isActiveAndEnabled || !FusionTestSession.IsActive(GameData.PlayerStats)
                 || GameData.Misc?.SpellTT == null || !GameData.Misc.SpellTT.activeInHierarchy
-                || HotbarType(hoveredHotkey) != Hotkeys.HKType.Spell)
+                || HotbarType(hoveredHotkey) != Hotkeys.HKType.Spell && HotbarType(hoveredHotkey) != Hotkeys.HKType.Skill)
             {
                 ResetSpellHover();
                 return;
             }
             nextHotbarRefresh = Time.unscaledTime + .15f;
-            AfterHotbarHover(HotbarSpell(hoveredHotkey), HotbarType(hoveredHotkey), HotbarName(hoveredHotkey));
+            if (HotbarType(hoveredHotkey) == Hotkeys.HKType.Skill) ShowPaladinSkillHover(HotbarSkill(hoveredHotkey));
+            else AfterHotbarHover(HotbarSpell(hoveredHotkey), HotbarType(hoveredHotkey), HotbarName(hoveredHotkey));
         }
 
         // The native resolver has different stat formulas for blasts, attached effects, and area spells.

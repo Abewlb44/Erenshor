@@ -229,8 +229,14 @@ namespace AscendantRealms
         private static void ShowPaladinSkillHover(Skill skill)
         {
             if (!HasSkillMastery(skill) || GameData.Misc?.SpellDesc == null) return;
-            GameData.Misc.SpellDesc.text = skill.SkillDesc + "\n\n" + active.PaladinSkillMasteryText(skill);
+            GameData.Misc.SpellDesc.text = SkillText(skill);
             FitSpellHover();
+        }
+
+        private static string SkillText(Skill skill)
+        {
+            string damage = SkillDamageLine(skill, GameData.PlayerStats);
+            return skill.SkillDesc + (damage.Length > 0 ? "\n" + damage : "") + "\n\n" + active.PaladinSkillMasteryText(skill);
         }
 
         // Selecting a skill in the skill book shows its description; add its mastery and tiers underneath.
@@ -238,7 +244,7 @@ namespace AscendantRealms
         {
             if (!HasSkillMastery(___AssignedSkill) || !(SkillbookDesc?.GetValue(__instance) is TMPro.TMP_Text desc)
                 || desc.text != ___AssignedSkill.SkillDesc) return;
-            desc.text = ___AssignedSkill.SkillDesc + "\n\n" + active.PaladinSkillMasteryText(___AssignedSkill);
+            desc.text = SkillText(___AssignedSkill);
         }
 
         private void InstallSkillMasteryTooltips()

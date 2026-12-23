@@ -13,6 +13,7 @@ namespace AscendantRealms
     {
         private static readonly List<(float At, float Delay, bool Casting)> swings = new List<(float, float, bool)>();
         private static readonly AccessTools.FieldRef<Stats, float> Timer = AccessTools.FieldRefAccess<Stats, float>("ActualMHAtkDelay");
+        internal static bool SkillsOnly;
         private static void Swing() => swings.Add((Time.time, Timer(GameData.PlayerStats) / 60f, GameData.PlayerStats.Myself.MySpells.isCasting()));
 
         internal static IEnumerable<object> Steps(string scene, int tier, Stats player, string home, Action<string> log, Action<bool, string> Check)
@@ -27,8 +28,15 @@ namespace AscendantRealms
             // --- Hotbar text ------------------------------------------------------------------------------------------------
             foreach (var line in FusionGameplay.HotbarTextsForTest(player)) log($"  [{line.Kind}] {line.Name} ({line.Id}): {line.Text.Replace("\n", " | ")}");
             var texts = FusionGameplay.HotbarTextsForTest(player);
-            var bare = texts.Where(line => line.Damages && !((line.Text.Contains("rit: ") && line.Text.Contains("% chance") || line.Text.Contains("cannot crit") || line.Text.Contains("cannot strike critically")) && System.Text.RegularExpressions.Regex.IsMatch(line.Text, @"\d{2,}"))).Select(line => line.Name).ToArray();
+            var bare = texts.Where(line => line.Damages && !((line.Text.Contains("rit: ") && line.Text.Contains("% chance") || line.Text.Contains("annot crit") || line.Text.Contains("cannot strike critically")) && System.Text.RegularExpressions.Regex.IsMatch(line.Text, @"\d{2,}"))).Select(line => line.Name).ToArray();
             Check(texts.Any(line => line.Damages) && bare.Length == 0, $"all {texts.Count(line => line.Damages)} damaging spells show damage and crit damage " + string.Join(", ", bare));
+
+            if (SkillsOnly)
+            {
+                foreach (object step in FusionGameplay.SkillHitsForTest(player, foe, home, log, Check)) yield return step;
+                Champions.Paused = ZoneEvents.Paused = false;
+                yield break;
+            }
 
             // --- Weapon timer and casting -----------------------------------------------------------------------------------
             var harmony = new Harmony("ascendant.hotbartest");
@@ -157,12 +165,134 @@ namespace AscendantRealms
             }
             harmony.UnpatchSelf();
             combat.ForceAttackOff();
+            // --- Skills: every real hit lies in the range the text gives. Last, since it can kill the enemy ----------------
+            foreach (object step in FusionGameplay.SkillHitsForTest(player, foe, home, log, Check)) yield return step;
             Champions.Paused = ZoneEvents.Paused = false;
         }
     }
 
     internal sealed partial class FusionGameplay
     {
+        private static int skillHitDepth, skillHit;
+        private static bool skillCrit;
+        private static int skillRaw, skillLast;
+        private static void EnterSkillHit(int __0)
+        {
+            if (skillHitDepth++ == 0 && skillHit < 0) skillRaw = __0;
+        }
+        private static void LastSkillHit(int __0)
+        {
+            if (skillHitDepth == 1 && skillHit < 0) skillLast = __0;
+        }
+        private static void LeaveSkillHit(int __result, Character __3, bool __5)
+        {
+            // Only the skill's own blow, not what it sets off.
+            if (--skillHitDepth == 0 && skillHit < 0 && physicalSkillInUse != null && __3 == GameData.PlayerStats.Myself) (skillHit, skillCrit) = (__result, __5);
+        }
+
+        internal static IEnumerable<object> SkillHitsForTest(Stats player, Character foe, string home, Action<string> log, Action<bool, string> Check)
+        {
+            var user = player.Myself.MySkills;
+            var skills = GameData.SkillDatabase.SkillDatabase.Where(skill => skill != null && (skill.SkillName is "Kick" or "Shield Bash" || WeaponStrikeSkill(skill) || FixedPowerSkill(skill) && user.KnownSkills.Contains(skill))).Distinct().ToArray();
+            log("  fixed-power skills in the game: " + string.Join(", ", GameData.SkillDatabase.SkillDatabase.Where(FixedPowerSkill).Select(skill => $"{skill.SkillName} {skill.SkillPower} {skill.DmgType}{(skill.AESkill ? " area" : "")}")));
+            log("  other damaging skills: " + string.Join(", ", GameData.SkillDatabase.SkillDatabase.Where(skill => skill != null && RebirthableSkill(skill) && !FixedPowerSkill(skill) && !WeaponStrikeSkill(skill)).Select(skill => skill.SkillName)));
+            log("  hooks on a physical hit: " + string.Join(", ", Harmony.GetPatchInfo(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe))).Prefixes.OrderByDescending(one => one.priority).ThenBy(one => one.index).Select(one => one.PatchMethod.Name)));
+            var harmony = new Harmony("ascendant.skillhittest");
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe)), prefix: new HarmonyMethod(typeof(FusionGameplay), nameof(EnterSkillHit)) { priority = Priority.First },
+                postfix: new HarmonyMethod(typeof(FusionGameplay), nameof(LeaveSkillHit)) { priority = Priority.Last });
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe)), prefix: new HarmonyMethod(typeof(FusionGameplay), nameof(LastSkillHit)) { priority = Priority.Last });
+            log($"  twists {DungeonTwists.Mask}, curses {DungeonRuns.Curses}");
+            var shield = AccessTools.Field(typeof(Inventory), "SecondaryShield");
+            object shielded = shield.GetValue(player.MyInv);
+            var agent = foe.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            var seen = new HashSet<Skill>();
+            bool fortified;
+            bool mortal = player.Myself.Invulnerable;
+            player.Myself.Invulnerable = true;
+            var twistBefore = DungeonTwists.Forced;
+            // Kick once more where enemies take 20% less damage.
+            foreach (var skill in skills.Concat(skills.Where(one => one.SkillName == "Kick")).ToArray())
+            {
+                if (fortified = seen.Contains(skill))
+                {
+                    DungeonTwists.Force(DungeonTwists.Twist.Fortified);
+                    yield return new WaitForSecondsRealtime(4f);
+                }
+                seen.Add(skill);
+                bool learned = !user.KnownSkills.Contains(skill);
+                if (learned) user.KnownSkills.Add(skill);
+                bool strike = WeaponStrikeSkill(skill);
+                int tries = skill.SkillName == "Stunning Strike" ? 500 : 220, crits = 0;
+                int hits = 0, outside = 0, least = int.MaxValue, most = 0;
+                float bottom = 1f, top = 0f;
+                string worst = "", shown = "";
+                for (int i = 0; i < tries; i++)
+                {
+                    if (!foe.Alive || !player.Myself.Alive)
+                    {
+                        log($"  {skill.SkillName} after {i} tries: enemy alive {foe.Alive}, player alive {player.Myself.Alive}");
+                        foe = UnityEngine.Object.FindObjectsOfType<NPC>().Where(DungeonClear.Combatant).Select(npc => npc.GetComponent<Character>()).Where(one => one.Alive && one.MyStats.CurrentMaxHP > 0 && !one.Invulnerable)
+                            .OrderBy(one => Vector3.Distance(one.transform.position, player.transform.position)).First();
+                        agent = foe.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                    }
+                    var at = player.transform.position + player.transform.forward * 1.6f;
+                    if (Vector3.Distance(foe.transform.position, at) > .7f && (agent == null || !agent.enabled || !agent.Warp(at))) foe.transform.position = at;
+                    foe.MyStats.CurrentHP = foe.MyStats.CurrentMaxHP;
+                    player.CurrentHP = player.CurrentMaxHP;
+                    GameData.PlayerControl.CurrentTarget = foe;
+                    shield.SetValue(player.MyInv, true);
+                    shown = SkillDamageLine(skill, player);
+                    var normal = SkillDamageRange(skill, player, foe);
+                    var strong = strike ? SkillDamageRange(skill, player, foe, critical: true) : normal;
+                    skillHit = -1;
+                    skillHitDepth = 0;
+                    user.DoSkill(skill, foe);
+                    if (skillHit > 0)
+                    {
+                        var (low, high) = skillCrit ? strong : normal;
+                        hits++;
+                        if (skillCrit) crits++;
+                        least = Math.Min(least, skillHit);
+                        most = Math.Max(most, skillHit);
+                        float slack = 1.5f + high * .01f, where = (skillHit - low) / (float)Math.Max(1, high - low);
+                        if (skillHit < low - slack || skillHit > high + slack) { outside++; worst = $"; {skillHit} was outside {low}-{high} (raw {skillRaw}, after the bonuses {skillLast}, {skill.DmgType}, bare {player.MyInv.MHDmg}, enemy {foe.name} level {foe.MyStats.Level}, taking x{DungeonTrials.EnemyTaken(foe):0.00}, amplified {foe.MyStats.AmplifyDmg:0.00}, champion {Champions.TraitsOf(foe)})"; if (outside <= 4) log("    " + skill.SkillName + worst); }
+                        bottom = Math.Min(bottom, where);
+                        top = Math.Max(top, where);
+                    }
+                    if (i % 20 == 19) yield return null;
+                }
+                float chance = CriticalChanceSheet.Melee(player), rate = 100f * crits / Math.Max(1, hits);
+                if (strike) Check(Mathf.Abs(rate - chance) < (tries > 300 ? 6f : 10f), $"{skill.SkillName}: {rate:0.0}% crits (shown {chance:0.0}%)");
+                else Check(crits == 0, $"{skill.SkillName} never crits");
+                if (fortified) Check(Mathf.Approximately(DungeonTwists.Taken(foe), DungeonTwists.FortifiedDamage), $"the twist is in force (x{DungeonTwists.Taken(foe):0.00})");
+                Check(hits > 60 && outside <= hits / 100 && bottom < .2f && top > .8f, $"{skill.SkillName}: {hits} hits of {least}-{most}, text [{shown}], {outside} outside, from {bottom:0%} to {top:0%} of the range{worst}");
+                if (skill.SkillName == "Kick" || skill.SkillName == "Shield Bash" || skill.SkillName == "Stunning Strike")
+                {
+                    var slot = UnityEngine.Object.FindObjectsOfType<Hotkeys>().First();
+                    var was = (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot));
+                    HotbarSpell(slot) = null; HotbarSkill(slot) = skill; HotbarType(slot) = Hotkeys.HKType.Skill; HotbarName(slot) = skill.SkillName;
+                    GameData.PlayerControl.CurrentTarget = null;
+                    slot.OnPointerEnter(null);
+                    string alone = GameData.Misc.SpellDesc.text;
+                    GameData.PlayerControl.CurrentTarget = foe;
+                    float until = Time.realtimeSinceStartup + .5f;
+                    while (Time.realtimeSinceStartup < until) { GameData.PlayerControl.CurrentTarget = foe; yield return null; }
+                    string against = GameData.Misc.SpellDesc.text;
+                    Check(alone.Contains("Damage: ") && !alone.Contains("vs target") && against.Contains("vs target"), $"{skill.SkillName}: the open text follows the selected enemy");
+                    Check(!GameData.Misc.SpellDesc.isTextOverflowing, $"{skill.SkillName}: the whole text fits the box");
+                    ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(home, $"ascendant-hotbar-{skill.Id}.png"));
+                    yield return new WaitForSecondsRealtime(.4f);
+                    slot.OnPointerExit(null);
+                    (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot)) = was;
+                }
+                if (learned) user.KnownSkills.Remove(skill);
+            }
+            DungeonTwists.Force(twistBefore);
+            player.Myself.Invulnerable = mortal;
+            shield.SetValue(player.MyInv, shielded);
+            harmony.UnpatchSelf();
+        }
+
         internal static float OutOfReachForTest(Stats player)
         {
             var weapon = player.MyInv.MH?.MyItem;
@@ -193,7 +323,7 @@ namespace AscendantRealms
                 int hit = active.ReaverStrike(player, ReaverArt.VoidLance, foe, ReaverArts[(int)ReaverArt.VoidLance].Power * .05f, periodic: periodic);
                 if (hit > 0) dealt.Add(hit);
             }
-            if (dealt.Count == 0) return (-1f, 0f, 0f, $"no hits: seen {Visible(foe)}, open {CanOpenAgainst(foe, player.Myself)}, busy {active.addedDamage}, alive {foe.Alive}, invulnerable {foe.Invulnerable}, health {foe.MyStats.CurrentHP}/{foe.MyStats.CurrentMaxHP}, faction {foe.MyFaction}, distance {Vector3.Distance(foe.transform.position, player.transform.position):0.0}");
+            if (dealt.Count == 0) return (-1f, 0f, 0f, $"no hits: void resistance {foe.MyStats.GetCurrentVR()}, 1000 would do {PreviewKeystoneDamage(1000, foe, VoidSchool)} seen {Visible(foe)}, open {CanOpenAgainst(foe, player.Myself)}, busy {active.addedDamage}, alive {foe.Alive}, invulnerable {foe.Invulnerable}, health {foe.MyStats.CurrentHP}/{foe.MyStats.CurrentMaxHP}, faction {foe.MyFaction}, distance {Vector3.Distance(foe.transform.position, player.transform.position):0.0}");
             float usual = dealt.GroupBy(hit => hit).OrderByDescending(group => group.Count()).First().Key;
             var strong = dealt.Where(hit => hit > usual * 1.05f).ToArray();
             return (100f * strong.Length / dealt.Count, strong.Length == 0 ? 0f : strong.Min() / usual, strong.Length == 0 ? 0f : strong.Max() / usual, active.ReaverDamageLine(ReaverArt.VoidLance, player).Replace("\n", " | "));
@@ -241,7 +371,7 @@ namespace AscendantRealms
                 foreach (var skill in player.Myself.MySkills.KnownSkills.Where(one => one != null && one.TypeOfSkill != Skill.SkillType.Innate).Distinct())
                 {
                     HotbarSpell(slot) = null; HotbarSkill(slot) = skill; HotbarType(slot) = Hotkeys.HKType.Skill; HotbarName(slot) = skill.SkillName;
-                    found.Add((RebirthableSkill(skill) ? "skill damage" : "skill", skill.Id, skill.SkillName, Hover(), false));
+                    found.Add((RebirthableSkill(skill) ? "skill damage" : "skill", skill.Id, skill.SkillName, Hover(), FixedPowerSkill(skill) || WeaponStrikeSkill(skill)));
                 }
             }
             finally { (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot)) = was; }

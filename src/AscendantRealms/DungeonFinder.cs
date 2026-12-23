@@ -214,11 +214,66 @@ public partial class AscendantRealmsPlugin
         finderSelected = area;
     }
 
+    internal string FinderTierBlockedForTest(Stats player, int step) => activeAtlas.heroic == null ? "not connected" : activeAtlas.FinderTierBlocked(player, activeAtlas.heroic.Difficulty + step);
+    internal bool ChangeFinderTierForTest(Stats player, int step) => activeAtlas.ChangeFinderTier(player, step);
+
     internal void ShowZoneJournalForTest(TravelZones.Area area)
     {
         ShowFinderForTest(area);
         finderZones = true;
         zoneSelected = area;
+    }
+
+    private GUIStyle finderTierLabel, finderTierHint;
+    private float nextFinderTier;
+
+    // Why the difficulty cannot go to this tier now, or null when it can.
+    internal string FinderTierBlocked(Stats player, int tier)
+    {
+        if (heroic?.Active != true || !heroic.ProfileReady(player)) return "The difficulty cannot be changed yet.";
+        if (tier < 0 || tier > heroic.MaximumDifficulty) return "";
+        if (DungeonRuns.Stage == DungeonRuns.Phase.Countdown || DungeonRuns.Stage == DungeonRuns.Phase.Running) return "Finish or give up the run to change this.";
+        if (heroic.InTrial) return "This trial uses its own difficulty.";
+        if (tier > heroic.Difficulty && !TierLadder.Allowed(tier)) return $"{TierLadder.TierName(tier)} is locked: finish the goals on {TierLadder.TierName(tier - 1)}.";
+        return heroic.CanChangeTier(player, tier) ? null : "";
+    }
+
+    internal bool ChangeFinderTier(Stats player, int step) =>
+        heroic != null && FinderTierBlocked(player, heroic.Difficulty + step) == null && heroic.ChangeTier(player, heroic.Difficulty + step);
+
+    // The same choice as on the Heroic tab.
+    private void DrawFinderDifficulty(Stats player)
+    {
+        finderTierLabel ??= new GUIStyle(detail) { alignment = TextAnchor.MiddleCenter };
+        finderTierHint ??= new GUIStyle(detail) { alignment = TextAnchor.MiddleRight };
+        int shown = DungeonContracts.ContractTier;
+        Text(new Rect(836, 76, 206, 32), shown == 0 ? "Normal difficulty" : $"Heroic Tier {shown}", finderTierLabel, AtlasBoardSkin.Gold);
+        try
+        {
+            if (Time.unscaledTime >= nextFinderTier)
+            {
+                nextFinderTier = Time.unscaledTime + 1f;
+                heroic = HeroicProgression.Connect(out heroicConnection);
+                heroic?.EnsureProfile(player);
+            }
+            if (heroic?.Active != true) return;
+            int tier = heroic.Difficulty;
+            string down = FinderTierBlocked(player, tier - 1), up = FinderTierBlocked(player, tier + 1);
+            string hint = shown != tier ? $"You chose {TierLadder.TierName(tier)}; this area is on {TierLadder.TierName(shown)}." : !string.IsNullOrEmpty(up) ? up : down;
+            if (!string.IsNullOrEmpty(hint)) Text(new Rect(300, 76, 412, 32), hint, finderTierHint, AtlasBoardSkin.Muted);
+            int step = 0;
+            if (HeroicButton(new Rect(726, 77, 104, 29), "Lower", down == null)) step = -1;
+            if (HeroicButton(new Rect(1048, 77, 104, 29), "Raise", up == null)) step = 1;
+            if (step == 0) return;
+            heroicDifficultyFeedback = "";
+            if (ChangeFinderTier(player, step)) finderMessage = trialMessage = zoneMessage = null;
+        }
+        catch (Exception exception) when (exception is System.Reflection.TargetInvocationException || exception is ArgumentException
+            || exception is InvalidCastException || exception is InvalidOperationException)
+        {
+            if (heroicFeedback != exception.Message) Debug.LogWarning("[AscendantRealms] Finder difficulty: " + exception);
+            heroicFeedback = exception.Message;
+        }
     }
 
     private void DrawDungeonFinder()
@@ -229,9 +284,7 @@ public partial class AscendantRealmsPlugin
         AtlasBoardSkin.Header(new Rect(21, 71, 1158, 41));
         Text(new Rect(40, 73, 600, 37), "Dungeon Finder", heading, AtlasBoardSkin.Light);
 
-        var difficulty = DungeonContracts.ContractTier;
-        Text(new Rect(862, 75, 292, 32), difficulty == 0 ? "Normal difficulty" : $"Heroic Tier {difficulty}",
-            detail, AtlasBoardSkin.Gold);
+        DrawFinderDifficulty(player);
 
         int tab = theme.Tabs(new Rect(41, 126, 400, 30), finderTrials ? 3 : finderZones ? 2 : finderRaids ? 1 : 0, FinderTabs);
         bool raids = tab == 1;
@@ -318,7 +371,7 @@ public partial class AscendantRealmsPlugin
             {
                 finderJournal = !journal;
                 finderRuns = false;
-                finderJournalTier = Math.Max(0, difficulty);
+                finderJournalTier = Math.Max(0, DungeonContracts.ContractTier);
                 journalScroll = Vector2.zero;
             }
             GUI.enabled = gui && !finderRaids && DungeonRuns.Runnable(finderSelected.Scene);

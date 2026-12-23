@@ -17,6 +17,7 @@ namespace AscendantRealms
     //   Meeting at least one on days in a row pays more, up to half again.
     //   Weekly: a gauntlet of five runs, each harder than the last, on one pool of lives. A death, a missed medal or a run
     //   given up costs one. Out of lives, it starts over from the first run; what was paid stays paid.
+    // Normal and every Heroic Tier have their own three and their own gauntlet, played and paid only there.
     internal static class DungeonTrials
     {
         [Flags]
@@ -39,6 +40,8 @@ namespace AscendantRealms
             // The day it belongs to, or the gauntlet and its place in it.
             internal long Day;
             internal bool Done;
+            // The difficulty it belongs to.
+            internal int Tier;
             internal Gauntlet Of;
             internal int Stage;
             internal bool Daily => Of == null;
@@ -47,8 +50,8 @@ namespace AscendantRealms
         internal sealed class Gauntlet
         {
             internal long Week;
-            // Runs won, runs already paid for, lives left, and the tier it was begun on (-1: not begun).
-            internal int Won, Paid, Left = Lives, Tier = -1;
+            // Runs won, runs already paid for, lives left, and the tier it belongs to.
+            internal int Won, Paid, Left = Lives, Tier;
             internal readonly List<Trial> Runs = new List<Trial>();
             internal bool Finished => Runs.Count > 0 && Won >= Runs.Count;
             internal bool Begun => Won > 0 || Left < Lives;
@@ -63,14 +66,23 @@ namespace AscendantRealms
             internal DungeonContracts.Grade Grade;
         }
 
-        private static readonly List<Trial> dailies = new List<Trial>();
-        private static Gauntlet gauntlet = new Gauntlet();
+        private sealed class Offer
+        {
+            internal readonly List<Trial> Dailies = new List<Trial>();
+            internal Gauntlet Weekly = new Gauntlet();
+        }
+
+        // By tier.
+        private static readonly Offer[] offers = Enumerable.Range(0, TierLadder.Highest + 1).Select(_ => new Offer()).ToArray();
+        private static Offer At(int tier) => offers[Mathf.Clamp(tier, 0, TierLadder.Highest)];
         private static long day = -1, streakDay = -1;
         private static int streak;
         private static string path;
 
-        internal static IReadOnlyList<Trial> Dailies => dailies;
-        internal static Gauntlet Weekly => gauntlet;
+        internal static IReadOnlyList<Trial> Dailies => DailiesAt(DungeonContracts.ContractTier);
+        internal static Gauntlet Weekly => WeeklyAt(DungeonContracts.ContractTier);
+        internal static IReadOnlyList<Trial> DailiesAt(int tier) => At(tier).Dailies;
+        internal static Gauntlet WeeklyAt(int tier) => At(tier).Weekly;
         internal static bool Ready => path != null;
         internal static float DaySecondsLeft => (float)(DateTime.UtcNow.Date.AddDays(1) - DateTime.UtcNow).TotalSeconds;
 
@@ -84,17 +96,22 @@ namespace AscendantRealms
             string file = profile + ".dungeon-contracts-v1";
             if (path != file) { path = file; Load(); }
             // Chosen for the character's level when the day or week begins, and then kept.
-            bool changed = false;
-            if (day != DungeonTwists.Today || dailies.Count == 0)
+            bool changed = day != DungeonTwists.Today;
+            if (changed)
             {
                 day = DungeonTwists.Today;
-                dailies.Clear();
-                dailies.AddRange(MakeDailies(day, player.Level));
-                changed = true;
+                foreach (var offer in offers) offer.Dailies.Clear();
             }
-            if (gauntlet.Week != DungeonContracts.CurrentWeek || gauntlet.Runs.Count == 0)
+            for (int tier = 0; tier < offers.Length; tier++)
             {
-                gauntlet = MakeGauntlet(DungeonContracts.CurrentWeek, player.Level);
+                var offer = offers[tier];
+                if (offer.Dailies.Count == 0)
+                {
+                    offer.Dailies.AddRange(MakeDailies(day, player.Level, tier));
+                    changed = true;
+                }
+                if (offer.Weekly.Week == DungeonContracts.CurrentWeek && offer.Weekly.Runs.Count > 0) continue;
+                offer.Weekly = MakeGauntlet(DungeonContracts.CurrentWeek, player.Level, tier);
                 changed = true;
             }
             if (changed) Save();
@@ -109,12 +126,20 @@ namespace AscendantRealms
             return all.Take(Math.Max(3, near)).Select(area => area.Scene).ToArray();
         }
 
-        internal static List<Trial> MakeDailies(long when, int level)
+        // The dungeons of the day in one order for all, each tier starting one further on: neighbouring tiers never share a place.
+        private static string[] PlacesFor(int seed, int level, int tier)
         {
-            var random = new System.Random(unchecked((int)(when * 7919 + 17)));
-            var places = Shuffled(Places(level), random);
+            var places = Shuffled(Places(level), new System.Random(seed));
+            return places.Select((_, i) => places[(i + tier) % places.Length]).ToArray();
+        }
+
+        internal static List<Trial> MakeDailies(long when, int level, int tier)
+        {
+            int seed = unchecked((int)(when * 7919 + 17));
+            var random = new System.Random(unchecked(seed + 15485863 * (tier + 1)));
+            var places = PlacesFor(seed, level, tier);
             Trial One(int place, DungeonContracts.Grade grade, int twists, int curses, DungeonRuns.Medal medal, int deaths, bool rush) =>
-                Make(places[place % places.Length], grade, twists, curses, medal, deaths, rush, random, when);
+                Make(places[place % places.Length], grade, twists, curses, medal, deaths, rush, random, when, tier);
             bool rushElite = random.Next(2) == 0;
             return new List<Trial>
             {
@@ -124,15 +149,16 @@ namespace AscendantRealms
             };
         }
 
-        internal static Gauntlet MakeGauntlet(long week, int level)
+        internal static Gauntlet MakeGauntlet(long week, int level, int tier)
         {
-            var random = new System.Random(unchecked((int)(week * 104729 + 31)));
-            var places = Shuffled(Places(level), random);
-            var made = new Gauntlet { Week = week };
+            int seed = unchecked((int)(week * 104729 + 31));
+            var random = new System.Random(unchecked(seed + 15485863 * (tier + 1)));
+            var places = PlacesFor(seed, level, tier);
+            var made = new Gauntlet { Week = week, Tier = tier };
             for (int i = 0; i < Stages; i++)
             {
                 var stage = Make(places[i % places.Length], i < 2 ? DungeonContracts.Grade.Veteran : i < 4 ? DungeonContracts.Grade.Elite : DungeonContracts.Grade.Impossible,
-                    i + 1, i < 2 ? 0 : i < 4 ? 1 : 2, i == Stages - 1 ? DungeonRuns.Medal.Gold : DungeonRuns.Medal.Silver, Lives, i % 2 == 1 || i == Stages - 1, random, week);
+                    i + 1, i < 2 ? 0 : i < 4 ? 1 : 2, i == Stages - 1 ? DungeonRuns.Medal.Gold : DungeonRuns.Medal.Silver, Lives, i % 2 == 1 || i == Stages - 1, random, week, tier);
                 stage.Of = made;
                 stage.Stage = i;
                 made.Runs.Add(stage);
@@ -142,14 +168,14 @@ namespace AscendantRealms
 
         private static T[] Shuffled<T>(IEnumerable<T> all, System.Random random) => all.Select(one => (one, random.Next())).ToArray().OrderBy(pair => pair.Item2).Select(pair => pair.one).ToArray();
 
-        private static Trial Make(string scene, DungeonContracts.Grade grade, int twists, int curses, DungeonRuns.Medal medal, int deaths, bool rush, System.Random random, long when)
+        private static Trial Make(string scene, DungeonContracts.Grade grade, int twists, int curses, DungeonRuns.Medal medal, int deaths, bool rush, System.Random random, long when, int tier)
         {
             // Only where several bosses are known.
             rush &= TierBossMechanics.Bosses(scene).Count() > 1;
             int mask = Shuffled(DungeonTwists.Choices(scene), random).Take(twists).Sum(DungeonTwists.Bit);
             // Nobody is left to be healed by a death in a boss rush.
             var curse = Shuffled(AllCurses.Where(one => !rush || one != Curse.Vengeful), random).Take(curses).Aggregate(Curse.None, (all, one) => all | one);
-            return new Trial { Scene = scene, Grade = grade, Kind = rush ? DungeonRuns.Kind.Rush : DungeonRuns.Kind.Timed, Twists = mask, Curses = curse, Medal = medal, Deaths = deaths, Day = when };
+            return new Trial { Scene = scene, Grade = grade, Kind = rush ? DungeonRuns.Kind.Rush : DungeonRuns.Kind.Timed, Twists = mask, Curses = curse, Medal = medal, Deaths = deaths, Day = when, Tier = tier };
         }
 
         // --- Rewards --------------------------------------------------------------------------------------------------------
@@ -222,10 +248,10 @@ namespace AscendantRealms
         internal static string Block(Trial trial, int tier)
         {
             if (path == null || trial == null) return "Your character is still loading.";
+            if (tier != trial.Tier) return $"This one belongs to {TierLadder.TierName(trial.Tier)}, and you are on {TierLadder.TierName(tier)}.";
             if (trial.Daily) return trial.Done ? "Done. New contracts at midnight UTC." : null;
             if (trial.Of.Finished) return "Finished. A new gauntlet begins next week.";
-            if (trial != trial.Of.Next) return "Win the earlier runs first.";
-            return tier < trial.Of.Tier ? $"This gauntlet was begun on {TierLadder.TierName(trial.Of.Tier)}: go on there or higher." : null;
+            return trial != trial.Of.Next ? "Win the earlier runs first." : null;
         }
 
         private static void Say(string text) => UpdateSocialLog.LogAdd("Dungeon contract: " + text, "yellow");
@@ -255,7 +281,7 @@ namespace AscendantRealms
             if (of.Finished || trial.Stage != of.Won) return true;
             of.Left--;
             bool over = of.Left <= 0;
-            if (over) { of.Won = 0; of.Left = Lives; of.Tier = -1; }
+            if (over) { of.Won = 0; of.Left = Lives; }
             Say(over ? $"{why}: no lives left. The gauntlet starts over from the first run." : $"{why}: {of.Left} {(of.Left == 1 ? "life" : "lives")} left.");
             Save();
             return over;
@@ -290,8 +316,7 @@ namespace AscendantRealms
             {
                 var of = trial.Of;
                 if (of.Finished || trial.Stage != of.Won) return null;
-                // Paid at the lowest tier any of it was done on.
-                of.Tier = of.Tier < 0 ? tier : Math.Min(of.Tier, tier);
+                // It can only be played on its own tier.
                 of.Won++;
                 if (of.Won > of.Paid) { of.Paid = of.Won; pay = Pay(trial, scene, of.Tier); }
                 else pay = "This run was already paid this week";
@@ -316,7 +341,7 @@ namespace AscendantRealms
         // A guest of the host's run: their own contract of the same grade counts as met with it.
         internal static void GuestMet(int grade, string scene, int tier)
         {
-            var mine = dailies.FirstOrDefault(trial => (int)trial.Grade == grade && !trial.Done);
+            var mine = At(tier).Dailies.FirstOrDefault(trial => (int)trial.Grade == grade && !trial.Done);
             if (mine != null) Met(mine, scene, tier);
         }
 
@@ -364,17 +389,19 @@ namespace AscendantRealms
 
         // --- Saving ---------------------------------------------------------------------------------------------------------
 
-        // day|number|streak|its last day    week|number|won|paid|lives|tier
+        // day|number|streak|its last day, then for each tier: tier|number    week|number|won|paid|lives|tier
         // daily and stage|scene|kind|medal|grade|twists|deaths|curses|done
         private static void Load()
         {
-            dailies.Clear();
-            gauntlet = new Gauntlet();
+            foreach (var offer in offers) { offer.Dailies.Clear(); offer.Weekly = new Gauntlet(); }
             day = streakDay = -1;
             streak = 0;
             try
             {
                 if (!File.Exists(path)) return;
+                // Files from before had one set for all tiers: it stays with the tier its gauntlet was begun on, or Normal.
+                int tier = 0;
+                bool byTier = false;
                 foreach (string line in File.ReadAllLines(path))
                 {
                     var fields = line.Split('|');
@@ -382,20 +409,24 @@ namespace AscendantRealms
                     try
                     {
                         if (fields[0] == "day" && fields.Length >= 4) { day = Number(1); streak = Number(2); streakDay = Number(3); }
+                        else if (fields[0] == "tier" && fields.Length >= 2) { tier = Mathf.Clamp(Number(1), 0, TierLadder.Highest); byTier = true; }
                         else if (fields[0] == "week" && fields.Length >= 6)
                         {
+                            if (!byTier) tier = Mathf.Clamp(Number(5), 0, TierLadder.Highest);
+                            var gauntlet = At(tier).Weekly;
                             gauntlet.Week = Number(1);
                             gauntlet.Won = Number(2);
                             gauntlet.Paid = Number(3);
                             gauntlet.Left = Mathf.Clamp(Number(4), 1, Lives);
-                            gauntlet.Tier = Number(5);
+                            gauntlet.Tier = tier;
                         }
                         else if ((fields[0] == "daily" || fields[0] == "stage") && fields.Length >= 9 && TravelZones.Find(fields[1]) != null)
                         {
                             bool daily = fields[0] == "daily";
+                            var gauntlet = At(tier).Weekly;
                             var trial = new Trial { Scene = fields[1], Kind = (DungeonRuns.Kind)Number(2), Medal = (DungeonRuns.Medal)Number(3), Grade = (DungeonContracts.Grade)Number(4),
-                                Twists = Number(5), Deaths = Number(6), Curses = (Curse)Number(7), Done = Number(8) == 1, Day = daily ? day : gauntlet.Week };
-                            if (daily) { dailies.Add(trial); continue; }
+                                Twists = Number(5), Deaths = Number(6), Curses = (Curse)Number(7), Done = Number(8) == 1, Day = daily ? day : gauntlet.Week, Tier = tier };
+                            if (daily) { At(tier).Dailies.Add(trial); continue; }
                             trial.Of = gauntlet;
                             trial.Stage = gauntlet.Runs.Count;
                             gauntlet.Runs.Add(trial);
@@ -404,8 +435,11 @@ namespace AscendantRealms
                     catch (Exception ex) when (ex is FormatException || ex is OverflowException) { Debug.LogWarning("[AscendantRealms] Dungeon contract. " + line); }
                 }
                 // A damaged file gives new ones instead of part of the old.
-                if (dailies.Count != 3) dailies.Clear();
-                if (gauntlet.Runs.Count != Stages) gauntlet = new Gauntlet();
+                foreach (var offer in offers)
+                {
+                    if (offer.Dailies.Count != 3) offer.Dailies.Clear();
+                    if (offer.Weekly.Runs.Count != Stages) offer.Weekly = new Gauntlet();
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Debug.LogWarning("[AscendantRealms] Dungeon contracts. " + ex); }
         }
@@ -414,9 +448,14 @@ namespace AscendantRealms
         {
             if (path == null) return;
             var text = new StringBuilder();
-            text.Append(FormattableString.Invariant($"day|{day}|{streak}|{streakDay}\nweek|{gauntlet.Week}|{gauntlet.Won}|{gauntlet.Paid}|{gauntlet.Left}|{gauntlet.Tier}\n"));
-            foreach (var trial in dailies.Concat(gauntlet.Runs))
-                text.Append(FormattableString.Invariant($"{(trial.Daily ? "daily" : "stage")}|{trial.Scene}|{(int)trial.Kind}|{(int)trial.Medal}|{(int)trial.Grade}|{trial.Twists}|{trial.Deaths}|{(int)trial.Curses}|{(trial.Done ? 1 : 0)}\n"));
+            text.Append(FormattableString.Invariant($"day|{day}|{streak}|{streakDay}\n"));
+            for (int tier = 0; tier < offers.Length; tier++)
+            {
+                var gauntlet = offers[tier].Weekly;
+                text.Append(FormattableString.Invariant($"tier|{tier}\nweek|{gauntlet.Week}|{gauntlet.Won}|{gauntlet.Paid}|{gauntlet.Left}|{tier}\n"));
+                foreach (var trial in offers[tier].Dailies.Concat(gauntlet.Runs))
+                    text.Append(FormattableString.Invariant($"{(trial.Daily ? "daily" : "stage")}|{trial.Scene}|{(int)trial.Kind}|{(int)trial.Medal}|{(int)trial.Grade}|{trial.Twists}|{trial.Deaths}|{(int)trial.Curses}|{(trial.Done ? 1 : 0)}\n"));
+            }
             try { SaveFile.Write(path, text.ToString()); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Debug.LogWarning("[AscendantRealms] Dungeon contracts. " + ex); }
         }
@@ -465,7 +504,7 @@ public partial class AscendantRealmsPlugin
         var weekly = DungeonTrials.Weekly;
         skin.Panel(new Rect(719, 126, 437, 560));
         Text(new Rect(737, 134, 400, 30), "Weekly gauntlet", heading, AtlasBoardSkin.Gold);
-        Text(new Rect(737, 166, 402, 22), $"New in {ContractTracker.Clock(DungeonContracts.GrandSecondsLeft)} · {weekly.Left} of {DungeonTrials.Lives} lives{(weekly.Tier >= 0 ? " · " + TierLadder.TierName(weekly.Tier) : "")}", detail, AtlasBoardSkin.Light);
+        Text(new Rect(737, 166, 402, 22), $"New in {ContractTracker.Clock(DungeonContracts.GrandSecondsLeft)} · {TierLadder.TierName(weekly.Tier)} · {weekly.Left} of {DungeonTrials.Lives} lives", detail, AtlasBoardSkin.Light);
         Text(new Rect(737, 190, 402, 58), "Five runs in order, each harder. A death, a missed medal or giving up costs a life. Out of lives, it starts over.", journalText, AtlasBoardSkin.Muted);
         y = 230;
         for (int i = 0; i < weekly.Runs.Count; i++)
@@ -479,7 +518,7 @@ public partial class AscendantRealmsPlugin
             y += 40;
         }
         var current = weekly.Next;
-        int payTier = weekly.Tier >= 0 ? Math.Min(weekly.Tier, tier) : tier;
+        int payTier = weekly.Tier;
         if (current != null)
         {
             Text(new Rect(737, 432, 402, 102), "Next: " + DungeonTwists.Names(current.Twists) + "." + string.Concat(DungeonTrials.Each(current.Curses).Select(one => $"\n{one}: {DungeonTrials.Describe(one)}")), journalText, AtlasBoardSkin.Light);

@@ -150,7 +150,7 @@ namespace AscendantRealms
                 {
                     var weekly = DungeonTrials.Weekly;
                     GUI.contentColor = AscendantRealmsPlugin.GradeColor(DungeonContracts.Grade.Grand);
-                    GUI.Label(new Rect(x, y, width, 21f), "Weekly gauntlet", title);
+                    GUI.Label(new Rect(x, y, width, 21f), $"Weekly gauntlet · {TierLadder.TierName(weekly.Tier)}", title);
                     GUI.contentColor = weekly.Left == 1 ? new Color(1f, .45f, .4f) : AtlasBoardSkin.Muted;
                     GUI.Label(new Rect(x, y + 20f, width, 18f), $"{weekly.Left} {(weekly.Left == 1 ? "life" : "lives")} left · ends in {Clock(DungeonContracts.GrandSecondsLeft)}", line);
                     y += 40f;

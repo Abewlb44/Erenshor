@@ -126,7 +126,7 @@ namespace AscendantRealms
 
         // Rebirths, enchantments and a zone whose journal is finished.
         private static float AwardMultiplier => RebirthBonuses.XpMultiplier(GameData.PlayerStats)
-            * (ZoneJournal.Mastered(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name) ? 1f + ZoneJournal.MasteryExperience : 1f);
+            * (1f + ZoneJournal.MasteryExperience(ZoneJournal.Masteries(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name)));
 
         internal static float SpellExperienceMultiplier(int tier, Stats player) =>
             (1f + SpellXpPerTier * tier) * RebirthBonuses.XpMultiplier(player);

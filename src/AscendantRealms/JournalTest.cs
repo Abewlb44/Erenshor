@@ -55,6 +55,19 @@ namespace AscendantRealms
             foreach (var (goal, _, needed) in page.Goals) log($"  goal: {ZoneJournal.Describe(goal, needed)}");
             log("  named: " + string.Join(", ", page.Known));
             Check(!ZoneJournal.Claim(area, out _), "no reward before the goals are done");
+            // Every tier asks more than the one before and pays more.
+            bool harder = true, richer = true;
+            for (int at = 0; at <= TierLadder.Highest; at++)
+            {
+                var (mine, pay) = (ZoneJournal.Of(scene, at), ZoneJournal.RewardOf(area, player, at));
+                log($"  {TierLadder.TierName(at)}: {string.Join(", ", mine.Goals.Select(goal => ZoneJournal.Describe(mine, goal.Goal, goal.Needed)))}; keepsake +{ZoneJournal.KeepsakeRank(at)}, {pay.Seals} seals, {pay.Gold} gold");
+                if (at == 0) continue;
+                var (less, paid) = (ZoneJournal.Of(scene, at - 1), ZoneJournal.RewardOf(area, player, at - 1));
+                harder &= mine.Visited && mine.NeedEnemies > less.NeedEnemies && less.Goals.All(goal => mine.Goals.Any(one => one.Goal == goal.Goal && one.Needed >= goal.Needed)) && mine.NeedMedal >= less.NeedMedal;
+                richer &= pay.Seals > paid.Seals && pay.Gold > paid.Gold && DungeonLoot.Keepsake(scene, at).Id != DungeonLoot.Keepsake(scene, at - 1).Id && ZoneJournal.KeepsakeRank(at) >= ZoneJournal.KeepsakeRank(at - 1);
+            }
+            Check(harder, "each tier asks for more than the one before");
+            Check(richer, "and pays more, with a keepsake of its own");
             IEnumerable<object> Shot(string name)
             {
                 plugin.ShowZoneJournalForTest(area);
@@ -282,7 +295,21 @@ namespace AscendantRealms
             page.Kept = false;
             Check(ZoneJournal.Claim(area, out message) && !ZoneJournal.Claim(area, out _), $"a journal finished before keepsakes gives it once: {message}");
             Check(!ZoneJournal.Claim(area, out _), "only once");
+            int next = tier == TierLadder.Highest ? tier - 1 : tier + 1;
+            var fresh = ZoneJournal.Of(scene, next);
+            Check(fresh.Visited && !fresh.Claimed && fresh.Done == 0 && !fresh.Secret && !ZoneJournal.Claim(area, next, out _), $"{TierLadder.TierName(next)} starts from nothing ({fresh.Done}/{fresh.Total})");
+            Check(ZoneJournal.Masteries(scene) == 1 && Mathf.Abs(ZoneJournal.MasteryGold(1) - .5f) < .001f && Mathf.Abs(ZoneJournal.MasteryGold(2) - .55f) < .001f, "a second mastery adds to the first");
+            // A journal from before, finished on this tier with the goals of then but not claimed.
+            string saved = FusionTestSession.StoragePath(player) + ".zone-journal-v1";
             ZoneJournal.Reload();
+            var kept = File.ReadAllLines(saved);
+            File.WriteAllLines(saved, kept.Where(line => !line.StartsWith(scene + "|")).Concat(new[] { $"{scene}|1|1|0|0|50|3|2|50|0|3|2|||{tier}|0" }));
+            ZoneJournal.Reload();
+            page = ZoneJournal.Of(scene);
+            Check(page.Finished && !page.Claimed && page.NeedEnemies == 50 && ZoneJournal.Of(scene, next).NeedEnemies != 50, "progress from before is kept with the goals it had");
+            ZoneJournal.Forget(scene);
+            File.WriteAllLines(saved, kept);
+            ZoneJournal.LoadForTest();
             Check(ZoneJournal.Of(scene).Claimed && !ZoneJournal.Claim(area, out _), "still only once after loading");
             foreach (var step in Shot("claimed")) yield return step;
         }

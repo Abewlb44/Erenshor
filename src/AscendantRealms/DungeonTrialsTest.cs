@@ -27,29 +27,38 @@ namespace AscendantRealms
             // --- What is offered ----------------------------------------------------------------------------------------------
             foreach (int level in new[] { 1, 5, 12, 20, 35, 50 })
             {
-                bool good = true;
+                bool good = true, differ = true;
                 for (long when = 0; when < 60; when++)
                 {
-                    var three = DungeonTrials.MakeDailies(when, level);
-                    var week = DungeonTrials.MakeGauntlet(when, level);
+                    int on = (int)(when % (TierLadder.Highest + 1));
+                    var three = DungeonTrials.MakeDailies(when, level, on);
+                    var week = DungeonTrials.MakeGauntlet(when, level, on);
                     good &= three.Count == 3 && three.Select(one => one.Scene).Distinct().Count() == 3 && week.Runs.Count == DungeonTrials.Stages;
                     foreach (var one in three.Concat(week.Runs))
                         good &= DungeonRuns.Runnable(one.Scene) && (one.Kind == DungeonRuns.Kind.Timed || TierBossMechanics.Bosses(one.Scene).Count() > 1) && one.Twists != 0
                             && (one.Twists & ~DungeonTwists.MaskFor(one.Scene)) == 0 && !(one.Kind == DungeonRuns.Kind.Rush && (one.Curses & DungeonTrials.Curse.Vengeful) != 0);
                     good &= DungeonTrials.Each(three[2].Curses).Count() == 2 && DungeonTrials.Each(three[1].Curses).Count() == 1 && three[2].Medal == DungeonRuns.Medal.Gold && three[2].Deaths == 0;
-                    good &= string.Join("|", three.Select(DungeonTrials.Title)) == string.Join("|", DungeonTrials.MakeDailies(when, level).Select(DungeonTrials.Title));
+                    good &= string.Join("|", three.Select(DungeonTrials.Title)) == string.Join("|", DungeonTrials.MakeDailies(when, level, on).Select(DungeonTrials.Title));
+                    // Every tier has its own.
+                    var days = Enumerable.Range(0, TierLadder.Highest + 1).Select(one => DungeonTrials.MakeDailies(when, level, one)).ToArray();
+                    var weeks = Enumerable.Range(0, TierLadder.Highest + 1).Select(one => DungeonTrials.MakeGauntlet(when, level, one).Runs).ToArray();
+                    string Of(DungeonTrials.Trial one) => one.Scene + one.Kind + one.Twists + one.Curses;
+                    differ &= days.Select(set => string.Join("|", set.Select(Of))).Distinct().Count() == days.Length && weeks.Select(set => string.Join("|", set.Select(Of))).Distinct().Count() == weeks.Length;
+                    for (int one = 1; one < days.Length; one++)
+                        differ &= Enumerable.Range(0, 3).All(i => days[one][i].Scene != days[one - 1][i].Scene) && Enumerable.Range(0, DungeonTrials.Stages).All(i => weeks[one][i].Scene != weeks[one - 1][i].Scene);
                     for (int i = 1; i < week.Runs.Count; i++) good &= DungeonTrials.Each(week.Runs[i].Curses).Count() >= DungeonTrials.Each(week.Runs[i - 1].Curses).Count();
                 }
                 log($"  level {level}: {string.Join(", ", DungeonTrials.Places(level))}");
                 Check(good, $"60 days and weeks of sound contracts at level {level}");
+                Check(differ, "and on every one of them each tier has its own, with neighbouring tiers in different dungeons");
                 yield return null;
             }
             bool rises = true;
             foreach (int at in new[] { 0, 1, 5, 10 })
             {
-                var pays = DungeonTrials.MakeDailies(3, 35).Select(one => DungeonTrials.RewardOf(one, at, 35)).ToArray();
+                var pays = DungeonTrials.MakeDailies(3, 35, at).Select(one => DungeonTrials.RewardOf(one, at, 35)).ToArray();
                 for (int i = 1; i < 3; i++) rises &= pays[i].Seals > pays[i - 1].Seals && pays[i].Essence > pays[i - 1].Essence && pays[i].Rank > pays[i - 1].Rank && pays[i].Gold > pays[i - 1].Gold;
-                var stages = DungeonTrials.MakeGauntlet(3, 35).Runs;
+                var stages = DungeonTrials.MakeGauntlet(3, 35, at).Runs;
                 rises &= DungeonTrials.RewardOf(stages[4], at, 35).Seals > pays[2].Seals && DungeonTrials.RewardOf(stages[4], at, 35).Rebirths == 1;
                 log($"  tier {at}: {string.Join(" / ", pays.Select(pay => DungeonTrials.Describe(pay, at)))} / last run: {DungeonTrials.Describe(DungeonTrials.RewardOf(stages[4], at, 35), at)}");
             }
@@ -208,6 +217,9 @@ namespace AscendantRealms
             var other = DungeonTrials.Dailies[0];
             DungeonTrials.GuestMet((int)other.Grade, scene, tier);
             Check(other.Done && DungeonTrials.Streak == 4, "a guest's own contract counts with the host's");
+            int elsewhere = tier == 0 ? 1 : tier - 1;
+            Check(DungeonTrials.DailiesAt(tier).Count(one => one.Done) == 2 && DungeonTrials.DailiesAt(elsewhere).All(one => !one.Done), "the ones of other tiers are still open");
+            Check(DungeonTrials.Block(DungeonTrials.DailiesAt(elsewhere)[0], tier) != null && DungeonTrials.Block(DungeonTrials.DailiesAt(elsewhere)[0], elsewhere) == null, "and are met only there: " + DungeonTrials.Block(DungeonTrials.DailiesAt(elsewhere)[0], tier));
 
             // --- The gauntlet ---------------------------------------------------------------------------------------------------
             var weekly = DungeonTrials.Weekly;
@@ -230,7 +242,7 @@ namespace AscendantRealms
             seals = DungeonContracts.SealsAt(tier);
             foreach (var step in Win()) yield return step;
             Check(weekly.Won == 1 && weekly.Paid == 1 && weekly.Tier == tier && DungeonContracts.SealsAt(tier) > seals, "the first run is won and paid");
-            if (tier > 0) Check(DungeonTrials.Block(weekly.Next, tier - 1) != null, "it cannot go on at a lower tier");
+            Check(DungeonTrials.Block(weekly.Next, elsewhere) != null && !DungeonTrials.WeeklyAt(elsewhere).Begun, "it goes on only on its tier, and the others are not begun");
             yield return new WaitForSecondsRealtime(.5f);
             ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-trials-tracker.png"));
             yield return new WaitForSecondsRealtime(.7f);
@@ -248,7 +260,7 @@ namespace AscendantRealms
             Check(weekly.Won == 1 && weekly.Left == 2 && weekly.Tier == tier && weekly.Runs.Count == DungeonTrials.Stages, "the gauntlet is saved");
             DungeonTrials.GivenUp(weekly.Next, false);
             DungeonTrials.GivenUp(weekly.Next, false);
-            Check(weekly.Won == 0 && weekly.Left == DungeonTrials.Lives && weekly.Paid == 1 && weekly.Tier == -1, "out of lives, it starts over");
+            Check(weekly.Won == 0 && weekly.Left == DungeonTrials.Lives && weekly.Paid == 1 && weekly.Tier == tier, "out of lives, it starts over");
             for (int i = 0; i < DungeonTrials.Stages; i++)
             {
                 seals = DungeonContracts.SealsAt(tier);
@@ -267,6 +279,15 @@ namespace AscendantRealms
             ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-trials-done.png"));
             yield return new WaitForSecondsRealtime(.7f);
             plugin.ShowTrialsForTest(false);
+
+            // A file from before, with one set for every tier.
+            string saved = FusionTestSession.StoragePath(player) + ".dungeon-contracts-v1";
+            var lines = File.ReadAllLines(saved);
+            int from = Array.IndexOf(lines, $"tier|{tier}");
+            File.WriteAllLines(saved, lines.Take(1).Concat(lines.Skip(from + 1).Take(9)));
+            DungeonTrials.Reload();
+            Check(DungeonTrials.WeeklyAt(tier).Finished && DungeonTrials.DailiesAt(tier).Count(one => one.Done) == 2 && DungeonTrials.Streak == 4 && Enumerable.Range(0, TierLadder.Highest + 1).Where(one => one != tier)
+                .All(one => !DungeonTrials.WeeklyAt(one).Begun && DungeonTrials.WeeklyAt(one).Runs.Count == DungeonTrials.Stages && DungeonTrials.DailiesAt(one).Count == 3 && DungeonTrials.DailiesAt(one).All(trial => !trial.Done)), "progress from before is kept on its tier, and the others get their own");
 
             // --- From a town ----------------------------------------------------------------------------------------------------
             var town = TravelZones.Find("Azure");

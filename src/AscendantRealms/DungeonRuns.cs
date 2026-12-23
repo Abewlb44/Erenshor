@@ -409,6 +409,7 @@ namespace AscendantRealms
                 pay = $"{ClearanceCoffer.Names[grade]}: {DungeonContracts.SealName(seals, run.Tier)}, {gold:N0} gold, {essence} essence and {items.Count} piece{(items.Count == 1 ? "" : "s")} of gear.";
             }
             Save();
+            ZoneJournal.RunFinished(run.Scene, run.Tier, medal);
             if (run.Trial != null) run.Met = DungeonTrials.Finished(run.Trial, run.Scene, run.Tier, medal, run.Lost, counts) != null;
             else if (run.Host != null && counts && run.Told != null && run.Told.Length == 3 && run.Told[0] == 'D' && run.Told[2] == '1') DungeonTrials.GuestMet(run.Told[1] - '0', run.Scene, run.Tier);
             result = $"{medal}! {ContractTracker.Clock(time)}{(run.Trial != null ? run.Met ? " · contract met" : " · contract not met" : record ? " · new record" : "")}";

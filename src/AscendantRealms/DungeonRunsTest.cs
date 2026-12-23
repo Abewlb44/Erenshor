@@ -144,6 +144,11 @@ namespace AscendantRealms
             ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-runs-panel.png"));
             yield return new WaitForSecondsRealtime(.7f);
 
+            var page = UnityEngine.Object.FindObjectOfType<AscendantRealmsPlugin>();
+            page.ShowTrialsForTest(true);
+            yield return new WaitForSecondsRealtime(1.2f);
+            Check(page.FinderTierBlockedForTest(player, -1)?.StartsWith("Finish or give up") == true && !page.ChangeFinderTierForTest(player, -1) && HeroicRewards.ActiveTier == tier, "the finder does not change the difficulty during a run");
+            page.ShowTrialsForTest(false);
             int seals = DungeonContracts.SealsAt(tier), levelBefore = player.Level;
             var due = DungeonRuns.Pay(scene, DungeonRuns.Kind.Timed, tier, DungeonRuns.Medal.Gold, DungeonRuns.Count(all));
             limit = Time.realtimeSinceStartup + 60f;

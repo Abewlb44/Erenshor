@@ -108,6 +108,25 @@ namespace AscendantRealms
             yield return new WaitForSecondsRealtime(.6f);
             plugin.ShowHeroicForTest(false);
 
+            string awards = string.Join(" ", Enumerable.Range(0, TierLadder.Highest + 1).Select(FusionGameplay.StatScrollAward));
+            Check(awards == "8 8 10 10 12 12 14 14 16 16 18" && FusionGameplay.ContractStatScroll(0, 0).ItemName == "Stat Scroll: Strength +8" && FusionGameplay.ContractStatScroll(6, 10).ItemName == "Stat Scroll: Charisma +18 (T10)", "stat scrolls give " + awards);
+            // The same choice in the header of the dungeon finder.
+            plugin.ShowTrialsForTest(true);
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check(plugin.FinderTierBlockedForTest(player, 1)?.Contains("Tier 3 is locked") == true && !plugin.ChangeFinderTierForTest(player, 1) && heroic.Difficulty == 2, $"the finder keeps Tier 3 locked: {plugin.FinderTierBlockedForTest(player, 1)}");
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-ladder-finder-1.png"));
+            yield return new WaitForSecondsRealtime(.6f);
+            Check(plugin.ChangeFinderTierForTest(player, -1) && heroic.Difficulty == 1, "the finder lowers the difficulty");
+            Check(plugin.ChangeFinderTierForTest(player, -1) && heroic.Difficulty == 0, "down to Normal");
+            yield return new WaitForSecondsRealtime(1f);
+            Check(DungeonContracts.ContractTier == 0 && plugin.FinderTierBlockedForTest(player, -1) != null && !plugin.ChangeFinderTierForTest(player, -1), "and no further");
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-ladder-finder-2.png"));
+            yield return new WaitForSecondsRealtime(.6f);
+            Check(plugin.ChangeFinderTierForTest(player, 1) && plugin.ChangeFinderTierForTest(player, 1) && heroic.Difficulty == 2, "and raises it again");
+            yield return new WaitForSecondsRealtime(1f);
+            Check(DungeonContracts.ContractTier == 2, "the contracts follow");
+            plugin.ShowTrialsForTest(false);
+
             for (int i = 0; i < TierLadder.Needed(TierLadder.Goal.Contracts, 2); i++) TierLadder.ContractClaimed(null, 2, false);
             var count = AccessTools.Method(typeof(TierLadder), "Count");
             for (int i = 0; i < TierLadder.Needed(TierLadder.Goal.Clears, 2); i++) count.Invoke(null, new object[] { TierLadder.Goal.Clears, 2 });

@@ -97,8 +97,11 @@ public partial class AscendantRealmsPlugin
             bool ready = FusionGameplay.ReadyForSkillRebirth(player);
             bool confirming = rebirthConfirmation == (selected.Key, selected.Rebirths, selected.Level);
             string cost = free ? "Free at mastery level 50" : "Costs 1 Rebirth Scroll";
-            Text(new Rect(578, 523, 551, 27), ready ? cost : "Available outside combat with an empty cursor.",
-                detail, AtlasBoardSkin.Muted);
+            // A grey button always says what it is waiting for.
+            string waiting = !ready ? "Available outside combat with an empty cursor."
+                : !free && scrolls == 0 ? $"Needs a Rebirth Scroll now, or mastery level 50 for a free rebirth (it is {selected.Level})."
+                : gains.Length == 0 ? "Gain at least one mastery level first." : null;
+            Text(new Rect(578, 523, 551, 27), waiting ?? cost, detail, waiting == null ? AtlasBoardSkin.Muted : AtlasBoardSkin.Gold);
             bool enabled = GUI.enabled;
             GUI.enabled = enabled && ready && (free || scrolls > 0) && gains.Length > 0;
             if (GUI.Button(new Rect(578, 559, 252, 32), confirming ? "Confirm skill rebirth" : "Rebirth skill", theme.Action))

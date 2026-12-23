@@ -70,8 +70,7 @@ namespace AscendantRealms
         {
             string prefix = includeSlot ? "Tertiary · " : "";
             if (string.IsNullOrEmpty(spellId)) return prefix + "Unrolled";
-            var spell = GameData.SpellDatabase?.GetSpellByID(spellId);
-            string name = spell != null && spell.Id == spellId ? spell.SpellName : spellId;
+            string name = FusionGameplay.SpellNameFromId(spellId);
             return $"{prefix}+{TertiaryAmount(tier) * hands * EquipmentFusion.Power(rank):0.#}% {name} damage";
         }
 

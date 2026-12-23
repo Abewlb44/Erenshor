@@ -130,13 +130,21 @@ namespace AscendantRealms
                 return;
             }
             string gem = enchanted && !replace ? EquipmentEnchantments.UpgradeGem(targetTier) : null;
-            bool affordable = CanSpend(inventory, essence, targetTier)
+            string[] gems = replace ? EquipmentEnchantments.ReplaceGems(tier) : Array.Empty<string>();
+            bool affordable = (replace ? essence >= EquipmentEnchantments.ReplaceEssence(tier) && inventory.Gold >= EquipmentEnchantments.ReplaceGold(tier)
+                    && EquipmentEnchantments.OwnsGems(inventory, gems) : CanSpend(inventory, essence, targetTier))
                 && (gem == null || EquipmentEnchantments.CountMaterial(inventory, gem) > 0);
             string preview = EquipmentEnchantments.Description(choice, targetTier, hands: EquipmentEnchantments.Hands(item));
             if (gem != null) preview += $"\n{EquipmentEnchantments.GemName(gem)} · {EquipmentEnchantments.CountMaterial(inventory, gem)}/1";
+            if (gems.Length > 0)
+            {
+                string[] missing = gems.Where(one => EquipmentEnchantments.CountMaterial(inventory, one) == 0).Select(EquipmentEnchantments.GemName).ToArray();
+                preview += missing.Length == 0 ? $"\nAlso uses this tier's {(gems.Length == 1 ? "upgrade gem" : gems.Length + " upgrade gems")}"
+                    : $"\nMissing: {string.Join(", ", missing.Take(2))}{(missing.Length > 2 ? $" and {missing.Length - 2} more" : "")}";
+            }
             GUI.Label(new Rect(417, 479, 302, 38), preview, theme.EnchantDetail);
             string action = !enchanted ? "Apply" : replace ? "Replace" : "Upgrade";
-            if (EnchantButton(new Rect(727, 482, 219, 28), $"{action} · {EnchantCost(targetTier)}",
+            if (EnchantButton(new Rect(727, 482, 219, 28), replace ? $"Replace · {EquipmentEnchantments.ReplaceEssence(tier)} essence + {EquipmentEnchantments.ReplaceGold(tier):N0}g" : $"{action} · {EnchantCost(targetTier)}",
                 !locked && affordable, theme.Action) &&
                 EquipmentEnchantments.Change(inventory, enchantTarget, choice, targetTier, out status))
                 chosenEnchant = choice;
@@ -158,7 +166,7 @@ namespace AscendantRealms
             if (EnchantButton(new Rect(596, 568, 170, 25), "Reroll secondary", canAct && alternatives.Length > 0, theme.Tab))
             {
                 var rolled = alternatives[UnityEngine.Random.Range(0, alternatives.Length)];
-                if (EquipmentEnchantments.Change(inventory, enchantTarget, rolled, tier, out status)) chosenEnchant = rolled;
+                if (EquipmentEnchantments.Change(inventory, enchantTarget, rolled, tier, out status, random: true)) chosenEnchant = rolled;
             }
             if (EnchantButton(new Rect(775, 568, 170, 25), tertiaryLabel, canAct && canRollSpell, theme.Tab))
                 EquipmentEnchantments.Reroll(inventory, enchantTarget, tertiary: true, out status);

@@ -504,7 +504,7 @@ namespace AscendantRealms
             {
                 if (__3)
                 {
-                    __1 = FusionGameplay.RankedNativeManaRestore(__1, FusionGameplay.CastingRank(__0, __4.MyStats))
+                    __1 = FusionGameplay.RankedNativeManaRestore(FusionGameplay.NativeManaRestore(__0, __instance, __1), FusionGameplay.CastingRank(__0, __4.MyStats))
                         + FusionGameplay.ManaMasteryBonus(__4.MyStats, __0);
                     return;
                 }

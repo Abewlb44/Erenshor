@@ -335,6 +335,12 @@ namespace AscendantRealms
                 : Mathf.RoundToInt(MasteryBonus(game.MasteryPower(MasteryKey(spell)), healing: true, periodic: false));
         }
 
+        // Dark Ritual restores a share of maximum mana, and never less than the game's own amount.
+        internal const int DarkRitualManaPercent = 10;
+        internal static int NativeManaRestore(Spell spell, Stats recipient, int amount) =>
+            spell != null && recipient != null && spell.SpellName == "Dark Ritual" && RestoresMana(spell)
+                ? Math.Max(amount, Pct(recipient.GetCurrentMaxMana(), DarkRitualManaPercent)) : amount;
+
         // What a Reaver keystone gains from this much mastery.
         private static IEnumerable<string> ReaverMasteryLines(ReaverArt art, float power)
         {
@@ -345,7 +351,7 @@ namespace AscendantRealms
                 yield return $"+{MasteryBonus(power, false, true):0.###} damage/tick";
             }
             if (info.Role == ReaverRole.Warden || info.Power == 0)
-                yield return $"+{MasteryBonus(power, true, false):0.###} ward strength";
+                yield return $"+{MasteryBonus(power, true, false):0.###} " + (art == ReaverArt.DarkRitual ? "mana restored" : art == ReaverArt.EmitVitae ? "healing" : "ward strength");
         }
 
         internal static float DirectHealingMasteryBonus(Stats caster, Spell spell)

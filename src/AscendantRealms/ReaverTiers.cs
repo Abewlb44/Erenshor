@@ -119,10 +119,21 @@ namespace AscendantRealms
 
         private int BloodReach(ReaverArt art) => FamilyOf(art) == ReaverFamily.Blood && StyleMatches(art) ? 2 : 0;
 
+        // Ward, healing or mana from the keystone's spell mastery: 2 for each level.
+        private int ReaverMasteryAmount(ReaverArt art) =>
+            Mathf.RoundToInt(MasteryBonus(MasteryPower(ReaverMasteryKey(art)), healing: true, periodic: false));
+
+        // For the keystones whose own effect is a percentage: their levels ward you when you use them.
+        private void MasteryWard(ReaverArt art, Character caster, float seconds, string name)
+        {
+            int amount = ReaverMasteryAmount(art);
+            if (amount > 0) Ward(caster, amount, seconds, scaleBuff: false, spellName: name);
+        }
+
         // Wards gain the style bonus and the keystone's spell mastery.
         private int DreadWard(ReaverArt art, int amount)
         {
-            amount += Mathf.RoundToInt(MasteryBonus(MasteryPower(ReaverMasteryKey(art)), healing: true, periodic: false));
+            amount += ReaverMasteryAmount(art);
             return FamilyOf(art) == ReaverFamily.Dread && StyleMatches(art) ? amount * 5 / 4 : amount;
         }
 
@@ -581,7 +592,7 @@ namespace AscendantRealms
                 {
                     float seconds = T(art, 8) ? 16f : 12f;
                     ReaverEffect(art, self, 1.1f, VoidViolet);
-                    Ward(caster, Pct(player.CurrentMaxHP, (T(art, 2) ? 22 : 18) + (T(art, 6) ? 2 * reaverSouls : 0)), seconds, spellName: name);
+                    Ward(caster, DreadWard(art, Pct(player.CurrentMaxHP, (T(art, 2) ? 22 : 18) + (T(art, 6) ? 2 * reaverSouls : 0))), seconds, spellName: name);
                     FortifyRank(caster, 15, seconds, defenseKey: ReaverKey(art));
                     nullMantleUntil = Time.time + seconds;
                     GainSouls(1);
@@ -760,7 +771,7 @@ namespace AscendantRealms
                 }
                 case ReaverArt.Shroud:
                     ReaverEffect(art, self, 1.1f, VoidViolet);
-                    Ward(caster, Pct(player.CurrentMaxHP, T(art, 4) ? 20 : 15), 8f, spellName: name);
+                    Ward(caster, DreadWard(art, Pct(player.CurrentMaxHP, T(art, 4) ? 20 : 15)), 8f, spellName: name);
                     foreach (var foe in EnemiesNear(caster, self, 15f))
                     {
                         var threat = foe.MyNPC?.GetAggroSlot(caster);
@@ -954,6 +965,7 @@ namespace AscendantRealms
                     int souls = SpendSouls(MaxSouls);
                     float seconds = 4f + (T(art, 6) ? 1.2f : .8f) * souls;
                     ascensionUntil = Time.time + seconds;
+                    MasteryWard(art, caster, seconds, name);
                     ReaverEffect(art, self, 1.6f, Crimson);
                     KeystoneVisuals.Wave(self, 4f, Crimson, .35f, .9f);
                     ReportSpellResult(name, $"spends {souls} Souls: +{(T(art, 8) ? 40 : 30)}% Reaver damage and {(T(art, 4) ? 15 : 10)}% lifesteal for {seconds:0.#}s.");
@@ -1008,6 +1020,7 @@ namespace AscendantRealms
                     player.CurrentHP = Math.Max(1, player.CurrentHP - cost);
                     GainSouls(T(art, 2) ? 4 : 3);
                     bloodPactUntil = Time.time + (T(art, 8) ? 14f : 10f);
+                    MasteryWard(art, caster, 10f, name);
                     ReaverEffect(art, self, 1.1f, Crimson);
                     ReportSpellResult(name, $"costs {cost} health: Souls and +{(T(art, 4) ? 25 : 20)}% Reaver damage.");
                     break;
@@ -1155,7 +1168,7 @@ namespace AscendantRealms
                 {
                     int cost = Pct(player.CurrentMaxHP, T(art, 4) ? 6 : 8);
                     player.CurrentHP = Math.Max(1, player.CurrentHP - cost);
-                    int restored = RestoreMana(player, Pct(player.GetCurrentMaxMana(), T(art, 2) ? 20 : 15), name);
+                    int restored = RestoreMana(player, Pct(player.GetCurrentMaxMana(), T(art, 2) ? 20 : 15) + ReaverMasteryAmount(art), name);
                     GainSouls(T(art, 6) ? 3 : 2);
                     if (T(art, 8)) Ward(caster, DreadWard(art, cost), 10f, spellName: name);
                     if (T(art, 10)) ResetRecharge(ReaverArt.SoulBarrier);
@@ -1175,7 +1188,7 @@ namespace AscendantRealms
                     var allies = Mended();
                     foreach (var ally in allies)
                     {
-                        ally.MyStats.HealMe(Pct(ally.MyStats.CurrentMaxHP, percent));
+                        ally.MyStats.HealMe(Pct(ally.MyStats.CurrentMaxHP, percent) + ReaverMasteryAmount(art));
                         if (T(art, 8)) Ward(ally, DreadWard(art, Pct(ally.MyStats.CurrentMaxHP, 3)), 10f, spellName: name);
                     }
                     if (T(art, 10))

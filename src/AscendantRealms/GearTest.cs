@@ -65,6 +65,17 @@ namespace AscendantRealms
                 string message = "";
                 for (int step = 1; step <= 5 && ok; step++) ok = EquipmentEnchantments.Change(bags, slot, kind, step, out message);
                 Check(ok && EquipmentEnchantments.Decode(slot.MyItem.Id, out string from, out _, out int reached) && from == item.Id && reached == 5 && slot.Quantity == 16, $"enchanted to tier V: {slot.MyItem.ItemName} · {message} ({slot.MyItem.Id} ×{slot.Quantity})");
+                // Another effect costs all that the tier took: 31 essence, 1,875 gold and the two gems.
+                var other = EquipmentEnchantments.Options(item).First(one => one != kind);
+                Stock();
+                int Owned(string id) => EquipmentEnchantments.CountMaterial(bags, id);
+                int hadEssence = Owned(EquipmentEnchantments.EssenceId), runed = Owned(EquipmentEnchantments.RunedGemId), prismatic = Owned(EquipmentEnchantments.PrismaticGemId), hadGold = bags.Gold;
+                bags.Gold = 1874;
+                Check(!EquipmentEnchantments.Change(bags, slot, other, 5, out message) && Owned(EquipmentEnchantments.EssenceId) == hadEssence, "one gold short: " + message);
+                bags.Gold = hadGold;
+                ok = EquipmentEnchantments.Change(bags, slot, other, 5, out message);
+                Check(ok && hadEssence - Owned(EquipmentEnchantments.EssenceId) == 31 && hadGold - bags.Gold == 1875 && runed - Owned(EquipmentEnchantments.RunedGemId) == 1 && prismatic - Owned(EquipmentEnchantments.PrismaticGemId) == 1,
+                    $"replacing costs everything spent so far ({hadEssence - Owned(EquipmentEnchantments.EssenceId)} essence, {hadGold - bags.Gold} gold, {runed - Owned(EquipmentEnchantments.RunedGemId)} and {prismatic - Owned(EquipmentEnchantments.PrismaticGemId)} gems): {message}");
                 ok = EquipmentEnchantments.Change(bags, slot, kind, 0, out message);
                 Check(ok && slot.MyItem.Id == item.Id, "and back: " + message);
             }

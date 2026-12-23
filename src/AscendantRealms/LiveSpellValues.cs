@@ -69,9 +69,12 @@ namespace AscendantRealms
             }
             if (spell.Type == Spell.SpellType.Heal && spell.MyDamageType == GameData.DamageType.Magic && caster != null)
             {
-                int maxMana = PreviewRecipient(caster, EnchantRange(spell.SpellRange, caster)).GetCurrentMaxMana();
+                var filled = PreviewRecipient(caster, EnchantRange(spell.SpellRange, caster));
+                int maxMana = filled.GetCurrentMaxMana();
                 int mana = spell.PercentManaRestoration > 0 ? (int)(spell.PercentManaRestoration / 100f * maxMana) : spell.Mana;
-                if (mana > 0) yield return $"Restores {RankedNativeManaRestore(mana, rank) + ManaMasteryBonus(caster, spell)} mana";
+                bool share = mana > 0 && NativeManaRestore(spell, filled, 0) > 0;
+                mana = NativeManaRestore(spell, filled, mana);
+                if (mana > 0) yield return $"Restores {RankedNativeManaRestore(mana, rank) + ManaMasteryBonus(caster, spell)} mana" + (share ? $" ({DarkRitualManaPercent}% of your maximum, at least {spell.Mana}, plus 2 for each spell level)" : "");
             }
 
             var attached = AttachedEffect(spell);

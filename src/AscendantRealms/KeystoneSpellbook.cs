@@ -88,6 +88,11 @@ namespace AscendantRealms
                 __result = active.PaladinSpell(art);
                 return false;
             }
+            if (DecodeReaver(__0, out var reaverArt))
+            {
+                __result = active.ReaverSpell(reaverArt);
+                return false;
+            }
             if (!Decode(__0, KeystonePrefix, out int branch, out int node)) return true;
             __result = active.KeystoneSpell(branch, node);
             return false;
@@ -304,7 +309,7 @@ namespace AscendantRealms
             }
             if (ReaverActive)
             {
-                foreach (var art in ReaverAvailableArts) yield return game.ReaverSpell(art);
+                foreach (var art in ReaverAvailableArts.Where(art => ReaverArts[(int)art].Power > 0)) yield return game.ReaverSpell(art);
                 yield break;
             }
             foreach (var (branch, node) in AllKeystones())
@@ -312,6 +317,16 @@ namespace AscendantRealms
                 if (OffensiveTier(KeystoneTierStyle(branch, node)) || EndStars[branch, node - 18] == Ability.Summon)
                     yield return game.KeystoneSpell(branch, node);
             }
+        }
+
+        // The name behind a saved spell id. An id itself is never shown.
+        internal static string SpellNameFromId(string id)
+        {
+            if (DecodeReaver(id, out var reaver)) return ReaverArtName(reaver);
+            if (DecodePaladin(id, PaladinSpellPrefix, out var paladin)) return PaladinArtName(paladin);
+            if (Decode(id, KeystonePrefix, out int branch, out int node)) return GrandAtlas.Name(branch, node);
+            var spell = GameData.SpellDatabase?.GetSpellByID(id);
+            return spell != null && spell.Id == id && !string.IsNullOrEmpty(spell.SpellName) ? spell.SpellName : "Forgotten spell";
         }
 
         // Resolves a saved hotbar spell id, including this mod's keystone spells, which the vanilla spell database lacks.

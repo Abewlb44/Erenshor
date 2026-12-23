@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 
 namespace AscendantRealms
@@ -21,6 +22,12 @@ namespace AscendantRealms
 
         internal static string UpgradeGem(int tier) => tier == 3 ? RunedGemId : tier == 5 ? PrismaticGemId
             : tier >= 6 && tier <= MaxTier ? AdvancedEssences[tier - 6].Id : null;
+
+        // Choosing another effect costs all that this tier took to reach, gems included.
+        internal static int ReplaceEssence(int tier) => Enumerable.Range(1, tier).Sum(EssenceCost);
+        internal static int ReplaceGold(int tier) => Enumerable.Range(1, tier).Sum(GoldCost);
+        internal static string[] ReplaceGems(int tier) => Enumerable.Range(1, tier).Select(UpgradeGem).Where(gem => gem != null).ToArray();
+        internal static bool OwnsGems(Inventory inventory, string[] gems) => gems.All(gem => CountMaterial(inventory, gem) > 0);
 
         // The enchanting material contracts pay: the advanced essence of the Heroic Tier's band (Tempered at Tiers 1-2,
         // Imbued at 3-4, Exalted at 5-6, Sovereign at 7-8, Ascendant at 9-10); a Runed Gem in normal mode.

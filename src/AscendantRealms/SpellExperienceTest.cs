@@ -178,7 +178,81 @@ namespace AscendantRealms
             }
             log($"  {page.Length} spells and skills for the Skill Rebirth page");
             Check(stuck.Count == 0, $"each can be rebirthed at level 50 ({string.Join("; ", stuck)})");
+            // Every keystone really rebirths: for free at 50, and with a scroll below it.
+            GameData.InCombat = false;
+            var board = game.worldroot.CurrentAtlas.Owned;
+            var had50 = (bool[,])board.Clone();
+            var spent = (List<(int Branch, int Node)>)HarmonyLib.AccessTools.Field(typeof(GrandAtlas), "allocations").GetValue(game.worldroot.CurrentAtlas);
+            var spentBefore = spent.ToArray();
+            foreach (var one in AllKeystones()) { if (!board[one.Branch, one.Node]) spent.Add((one.Branch, one.Node)); board[one.Branch, one.Node] = true; }
+            int scrolls = RebirthScrollCount(GameData.PlayerInv);
+            var bag = GameData.PlayerInv.StoredSlots.First(one => one != null && one.MyItem == GameData.PlayerInv.Empty);
+            var failed = new List<string>();
+            var keystones = RebirthSkills(player).Where(entry => IsKeystoneSpell(entry.Spell) || IsReaverKeystoneSpell(entry.Spell) || DecodePaladin(entry.Spell.Id, PaladinSpellPrefix, out _)).ToArray();
+            foreach (var entry in keystones)
+                foreach (bool scroll in new[] { false, true })
+                {
+                    while (GameData.InCombat || GameData.Zoning) { GameData.InCombat = false; yield return null; }
+                    long round = game.currentMastery.SkillRebirths(entry.Key);
+                    float bank = game.currentMastery.BankedPower(entry.Key) + game.currentMastery.BankedUtilityPower(entry.Key);
+                    game.currentMastery.AwardPrecise(entry.Key, scroll ? 3000 * SpellMasteryBook.ExperiencePrecision : int.MaxValue / 2);
+                    int at = game.MasteryLevel(entry.Key);
+                    bool offers = SkillRebirthGains(entry.Spell, player).Any();
+                    if (scroll) { scrolls = RebirthScrollCount(GameData.PlayerInv); bag.MyItem = game.SkillRebirthScroll(); bag.Quantity = 1; }
+                    bool done = game.RebirthSkill(player, entry.Key, round, out string told);
+                    float after = game.currentMastery.BankedPower(entry.Key) + game.currentMastery.BankedUtilityPower(entry.Key);
+                    if (!offers || !done || (at == 50) == scroll || at < 5 || game.MasteryLevel(entry.Key) != 0 || after <= bank || scroll && RebirthScrollCount(GameData.PlayerInv) != scrolls)
+                        failed.Add($"{entry.Spell.SpellName} {(scroll ? "scroll" : "free")} from {at}: offers {offers}, done {done}, bank {bank} -> {after}, {told}");
+                    if (scroll && bag.MyItem != GameData.PlayerInv.Empty) { bag.MyItem = GameData.PlayerInv.Empty; bag.Quantity = 1; }
+                }
+            Array.Copy(had50, board, board.Length);
+            spent.Clear();
+            spent.AddRange(spentBefore);
+            Check(keystones.Length == 40 && failed.Count == 0, $"all {keystones.Length} keystones rebirth, free and by scroll ({string.Join("; ", failed.Take(8))})");
+            if (atlas)
+            {
+                // There is no Paladin in the test profile. Only free rebirths here, since a scroll saves the character.
+                var own = player.CharacterClass;
+                var blocked = new List<string>();
+                try
+                {
+                    player.CharacterClass = GameData.ClassDB.Paladin;
+                    // The class has a progress file of its own.
+                    game.GetLedger(player);
+                    foreach (PaladinArt art in PaladinAvailableArts)
+                    {
+                        var spell = game.PaladinSpell(art);
+                        string key = MasteryKey(spell);
+                        game.currentMastery.AwardPrecise(key, int.MaxValue / 2);
+                        bool offers = SkillRebirthGains(spell, player).Any();
+                        float bank = game.currentMastery.BankedPower(key) + game.currentMastery.BankedUtilityPower(key);
+                        bool done = game.currentMastery.RebirthSkill(key, useScroll: false);
+                        if (!offers || !done || game.MasteryLevel(key) != 0 || game.currentMastery.BankedPower(key) + game.currentMastery.BankedUtilityPower(key) <= bank)
+                            blocked.Add($"{PaladinArtName(art)} offers {offers}, done {done}");
+                    }
+                }
+                finally { player.CharacterClass = own; game.GetLedger(player); }
+                Check(blocked.Count == 0, $"all {PaladinAvailableArts.Count()} Paladin keystones rebirth ({string.Join("; ", blocked)})");
+            }
+            // No spell is ever shown by its id, whether or not the game can find it.
+            var raw = EnchantableSpells().Select(spell => spell.Id).Concat(Enum.GetValues(typeof(ReaverArt)).Cast<ReaverArt>().Select(art => ReaverSpellPrefix + (int)art))
+                .Concat(PaladinAvailableArts.Select(art => PaladinSpellPrefix + (int)art)).Concat(AllKeystones().Select(one => KeystoneSpellId(one.Branch, one.Node))).Concat(new[] { "ar_reaver_99", "987654321" })
+                .Select(id => (id, Text: EquipmentEnchantments.DescribeTertiary(id, 5))).Where(one => one.Text.Contains("ar_") || one.Text.Contains(one.id)).ToArray();
+            Check(raw.Length == 0 && EquipmentEnchantments.DescribeTertiary("ar_reaver_21", 5).Contains("Wither"), $"spell names, never ids: {EquipmentEnchantments.DescribeTertiary("ar_reaver_21", 5)} ({string.Join("; ", raw.Take(5).Select(one => one.Text))})");
+            Check(EnchantableSpells().All(spell => !DecodeReaver(spell.Id, out var art) || ReaverArts[(int)art].Power > 0), "only keystones that deal damage can be rolled");
             if (atlas) yield break;
+            // Dark Ritual, the game's own and the keystone.
+            var ritual = GameData.SpellDatabase.SpellDatabase.First(one => one != null && one.SpellName == "Dark Ritual" && RestoresMana(one));
+            int most = player.GetCurrentMaxMana();
+            Check(NativeManaRestore(ritual, player, ritual.Mana) == Math.Max(ritual.Mana, Pct(most, DarkRitualManaPercent)), $"Dark Ritual restores {NativeManaRestore(ritual, player, ritual.Mana)} of {most} mana");
+            string ritualKey = MasteryKey(ritual);
+            int extra = ManaMasteryBonus(player, ritual);
+            game.currentMastery.AwardPrecise(ritualKey, 1);
+            while (game.MasteryLevel(ritualKey) > 0) if (!game.currentMastery.RebirthSkill(ritualKey, useScroll: true)) break;
+            float banked = game.MasteryPower(ritualKey);
+            game.currentMastery.AwardPrecise(ritualKey, 20 * SpellMasteryBook.ExperiencePrecision);
+            Check(Mathf.Abs(MasteryBonus(game.MasteryPower(ritualKey) - banked, true, false) - 2f) < .01f, $"and its first level adds {MasteryBonus(game.MasteryPower(ritualKey) - banked, true, false)} mana (was +{extra})");
+            log("  " + string.Join(" | ", MasteryHoverLines(ritual, player).Concat(NativeSpellValues(ritual, 0, player))));
             // The real thing, on Event Horizon.
             var horizon = ReaverArt.EventHorizon;
             string horizonKey = ReaverMasteryKey(horizon);
@@ -186,6 +260,7 @@ namespace AscendantRealms
             bool learned = game.worldroot.CurrentAtlas.Owned[spot.Branch, spot.Node];
             game.worldroot.CurrentAtlas.Owned[spot.Branch, spot.Node] = true;
             GameData.InCombat = false;
+            game.currentMastery.AwardPrecise(horizonKey, int.MaxValue / 2);
             float bankBefore = game.currentMastery.BankedPower(horizonKey);
             long times = game.currentMastery.SkillRebirths(horizonKey);
             log("  Event Horizon banks: " + string.Join(" · ", SkillRebirthGains(game.ReaverSpell(horizon), player)));

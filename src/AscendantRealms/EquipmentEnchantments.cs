@@ -425,8 +425,8 @@ namespace AscendantRealms
 
         internal static int CountMaterial(Inventory inventory, string id) => MaterialStacks(inventory, id).Sum(slot => slot.Quantity);
 
-        internal static bool Change(Inventory inventory, ItemIcon slot, Kind kind, int tier, out string message)
-            => ChangeAffixes(inventory, slot, kind, tier, Primary.None, false, out message);
+        internal static bool Change(Inventory inventory, ItemIcon slot, Kind kind, int tier, out string message, bool random = false)
+            => ChangeAffixes(inventory, slot, kind, tier, Primary.None, false, out message, random);
 
         internal static bool Reroll(Inventory inventory, ItemIcon slot, bool tertiary, out string message)
         {
@@ -437,7 +437,7 @@ namespace AscendantRealms
         }
 
         private static bool ChangeAffixes(Inventory inventory, ItemIcon slot, Kind kind, int tier,
-            Primary rolledPrimary, bool rerollSpell, out string message)
+            Primary rolledPrimary, bool rerollSpell, out string message, bool random = false)
         {
             message = "Choose an eligible piece of equipment.";
             if (!FusionTestSession.IsActive(GameData.PlayerStats) || inventory == null || inventory != GameData.PlayerInv
@@ -454,13 +454,15 @@ namespace AscendantRealms
             bool reroll = enchanted && tier == oldTier && (kind != current || rolledPrimary != Primary.None || rerollSpell);
             if (!(tier == 0 ? enchanted : tier >= 1 && tier <= MaxTier && CanApply(before, kind)
                 && (upgrade || reroll || (!enchanted && tier == 1)))) return false;
-            int essenceCost = EssenceCost(tier);
-            int goldCost = GoldCost(tier);
-            string gemId = upgrade ? UpgradeGem(tier) : null;
+            bool replace = reroll && kind != current && !random;
+            int essenceCost = replace ? ReplaceEssence(tier) : EssenceCost(tier);
+            int goldCost = replace ? ReplaceGold(tier) : GoldCost(tier);
+            string[] gems = replace ? ReplaceGems(tier) : upgrade && UpgradeGem(tier) is string needed ? new[] { needed } : Array.Empty<string>();
             var stacks = MaterialStacks(inventory, EssenceId).Select(part => (Slot: part, Item: part.MyItem, Before: part.Quantity)).ToArray();
-            var gemSlot = gemId == null ? null : MaterialStacks(inventory, gemId).FirstOrDefault();
-            message = $"Requires {essenceCost} essence and {goldCost} gold" + (gemId == null ? "." : $" plus one {GemName(gemId)}.");
-            if (inventory.Gold < goldCost || stacks.Sum(part => part.Before) < essenceCost || gemId != null && gemSlot == null) return false;
+            var gemStacks = gems.Select(gem => MaterialStacks(inventory, gem).FirstOrDefault()).Where(part => part != null)
+                .Select(part => (Slot: part, Item: part.MyItem, Before: part.Quantity)).ToArray();
+            message = $"Requires {essenceCost:N0} essence and {goldCost:N0} gold" + (gems.Length == 0 ? "." : $" plus one each of {string.Join(", ", gems.Select(GemName))}.");
+            if (inventory.Gold < goldCost || stacks.Sum(part => part.Before) < essenceCost || gemStacks.Length < gems.Length) return false;
             var database = GameData.ItemDB;
             string id = original ?? before.Id;
             if (tier != 0)
@@ -487,8 +489,6 @@ namespace AscendantRealms
             }
 
             int initialGold = inventory.Gold;
-            Item initialGem = gemSlot?.MyItem;
-            int initialGems = gemSlot?.Quantity ?? 0;
             try
             {
                 int remaining = essenceCost;
@@ -501,10 +501,10 @@ namespace AscendantRealms
                     stack.Slot.Quantity = rest == 0 ? 1 : rest;
                     if (rest == 0) stack.Slot.MyItem = inventory.Empty;
                 }
-                if (gemSlot != null)
+                foreach (var gem in gemStacks)
                 {
-                    if (initialGems == 1) gemSlot.MyItem = inventory.Empty;
-                    gemSlot.Quantity = Math.Max(1, initialGems - 1);
+                    if (gem.Before == 1) gem.Slot.MyItem = inventory.Empty;
+                    gem.Slot.Quantity = Math.Max(1, gem.Before - 1);
                 }
                 inventory.Gold -= goldCost;
                 slot.MyItem = after;
@@ -523,10 +523,10 @@ namespace AscendantRealms
                     stack.Slot.MyItem = stack.Item;
                     stack.Slot.Quantity = stack.Before;
                 }
-                if (gemSlot != null)
+                foreach (var gem in gemStacks)
                 {
-                    gemSlot.MyItem = initialGem;
-                    gemSlot.Quantity = initialGems;
+                    gem.Slot.MyItem = gem.Item;
+                    gem.Slot.Quantity = gem.Before;
                 }
                 Invalidate();
                 try { inventory.UpdatePlayerInventory(); }

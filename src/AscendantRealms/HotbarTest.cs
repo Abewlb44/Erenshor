@@ -174,6 +174,10 @@ namespace AscendantRealms
     internal sealed partial class FusionGameplay
     {
         private static int skillHitDepth, skillHit;
+        private static Character skillFoe;
+        // As if the character had half of Backstab's critical ascension.
+        private static bool HaveBackstabCrits(string __0, ref bool __result) { if (__0 != BackstabCriticalAscension) return true; __result = true; return false; }
+        private static bool RankBackstabCrits(string __0, ref int __result) { if (__0 != BackstabCriticalAscension) return true; __result = 4; return false; }
         private static bool skillCrit;
         private static int skillRaw, skillLast;
         private static void EnterSkillHit(int __0)
@@ -184,24 +188,27 @@ namespace AscendantRealms
         {
             if (skillHitDepth == 1 && skillHit < 0) skillLast = __0;
         }
-        private static void LeaveSkillHit(int __result, Character __3, bool __5)
+        private static void LeaveSkillHit(Character __instance, int __result, Character __3, bool __5)
         {
             // Only the skill's own blow, not what it sets off.
-            if (--skillHitDepth == 0 && skillHit < 0 && physicalSkillInUse != null && __3 == GameData.PlayerStats.Myself) (skillHit, skillCrit) = (__result, __5);
+            if (--skillHitDepth == 0 && skillHit < 0 && __instance == skillFoe && physicalSkillInUse != null && __3 == GameData.PlayerStats.Myself) (skillHit, skillCrit) = (__result, __5);
         }
 
         internal static IEnumerable<object> SkillHitsForTest(Stats player, Character foe, string home, Action<string> log, Action<bool, string> Check)
         {
             var user = player.Myself.MySkills;
-            var skills = GameData.SkillDatabase.SkillDatabase.Where(skill => skill != null && (skill.SkillName is "Kick" or "Shield Bash" || WeaponStrikeSkill(skill) || FixedPowerSkill(skill) && user.KnownSkills.Contains(skill))).Distinct().ToArray();
+            var skills = GameData.SkillDatabase.SkillDatabase.Where(skill => skill != null && (skill.SkillName is "Kick" or "Shield Bash" || ShowsSkillDamage(skill) && !FixedPowerSkill(skill) || FixedPowerSkill(skill) && user.KnownSkills.Contains(skill))).Distinct().ToArray();
             log("  fixed-power skills in the game: " + string.Join(", ", GameData.SkillDatabase.SkillDatabase.Where(FixedPowerSkill).Select(skill => $"{skill.SkillName} {skill.SkillPower} {skill.DmgType}{(skill.AESkill ? " area" : "")}")));
-            log("  other damaging skills: " + string.Join(", ", GameData.SkillDatabase.SkillDatabase.Where(skill => skill != null && RebirthableSkill(skill) && !FixedPowerSkill(skill) && !WeaponStrikeSkill(skill)).Select(skill => skill.SkillName)));
+            log("  other damaging skills: " + string.Join(", ", GameData.SkillDatabase.SkillDatabase.Where(skill => skill != null && RebirthableSkill(skill) && !ShowsSkillDamage(skill)).Select(skill => skill.SkillName)));
             log("  hooks on a physical hit: " + string.Join(", ", Harmony.GetPatchInfo(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe))).Prefixes.OrderByDescending(one => one.priority).ThenBy(one => one.index).Select(one => one.PatchMethod.Name)));
             var harmony = new Harmony("ascendant.skillhittest");
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe)), prefix: new HarmonyMethod(typeof(FusionGameplay), nameof(EnterSkillHit)) { priority = Priority.First },
                 postfix: new HarmonyMethod(typeof(FusionGameplay), nameof(LeaveSkillHit)) { priority = Priority.Last });
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe)), prefix: new HarmonyMethod(typeof(FusionGameplay), nameof(LastSkillHit)) { priority = Priority.Last });
             log($"  twists {DungeonTwists.Mask}, curses {DungeonRuns.Curses}");
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(UseSkill), "HasAscension"), prefix: new HarmonyMethod(typeof(FusionGameplay), nameof(HaveBackstabCrits)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(UseSkill), "GetAscensionRank"), prefix: new HarmonyMethod(typeof(FusionGameplay), nameof(RankBackstabCrits)));
+            bool twoHands = player.MyInv.TwoHandPrimary;
             var shield = AccessTools.Field(typeof(Inventory), "SecondaryShield");
             object shielded = shield.GetValue(player.MyInv);
             var agent = foe.GetComponent<UnityEngine.AI.NavMeshAgent>();
@@ -221,8 +228,10 @@ namespace AscendantRealms
                 seen.Add(skill);
                 bool learned = !user.KnownSkills.Contains(skill);
                 if (learned) user.KnownSkills.Add(skill);
-                bool strike = WeaponStrikeSkill(skill);
-                int tries = skill.SkillName == "Stunning Strike" ? 500 : 220, crits = 0;
+                bool strike = SkillCritChance(skill, player) > 0f, backstab = WeaponShareSkill(skill);
+                float total = 0f, wanted = 0f;
+                if (skill.Require2H) player.MyInv.TwoHandPrimary = true;
+                int tries = backstab ? 700 : skill.SkillName is "Stunning Strike" or "Reckless Strike" ? 500 : 220, crits = 0;
                 int hits = 0, outside = 0, least = int.MaxValue, most = 0;
                 float bottom = 1f, top = 0f;
                 string worst = "", shown = "";
@@ -237,6 +246,9 @@ namespace AscendantRealms
                     }
                     var at = player.transform.position + player.transform.forward * 1.6f;
                     if (Vector3.Distance(foe.transform.position, at) > .7f && (agent == null || !agent.enabled || !agent.Warp(at))) foe.transform.position = at;
+                    skillFoe = foe;
+                    if (backstab) foe.transform.rotation = player.transform.rotation;
+                    if (skill.AESkill && !GameData.PlayerControl.Targeting.NearbyTargets.Contains(foe)) GameData.PlayerControl.Targeting.NearbyTargets.Add(foe);
                     foe.MyStats.CurrentHP = foe.MyStats.CurrentMaxHP;
                     player.CurrentHP = player.CurrentMaxHP;
                     GameData.PlayerControl.CurrentTarget = foe;
@@ -249,7 +261,10 @@ namespace AscendantRealms
                     user.DoSkill(skill, foe);
                     if (skillHit > 0)
                     {
+                        // Backstab's critical strikes are not marked as such in the hit itself.
+                        if (backstab) skillCrit = user.CritBackstab;
                         var (low, high) = skillCrit ? strong : normal;
+                        if (backstab && !skillCrit) { total += skillHit; wanted += SkillDamageRange(skill, player, foe, average: true).Low; }
                         hits++;
                         if (skillCrit) crits++;
                         least = Math.Min(least, skillHit);
@@ -261,12 +276,13 @@ namespace AscendantRealms
                     }
                     if (i % 20 == 19) yield return null;
                 }
-                float chance = CriticalChanceSheet.Melee(player), rate = 100f * crits / Math.Max(1, hits);
-                if (strike) Check(Mathf.Abs(rate - chance) < (tries > 300 ? 6f : 10f), $"{skill.SkillName}: {rate:0.0}% crits (shown {chance:0.0}%)");
+                if (backstab) Check(total > 0f && Mathf.Abs(total / wanted - 1f) < .12f, $"{skill.SkillName}: hits average {total / wanted:0.00} of what the text says");
+                float chance = SkillCritChance(skill, player), rate = 100f * crits / Math.Max(1, hits);
+                if (strike) Check(Mathf.Abs(rate - chance) < (backstab ? 7f : tries > 300 ? 6f : 10f), $"{skill.SkillName}: {rate:0.0}% crits (shown {chance:0.0}%)");
                 else Check(crits == 0, $"{skill.SkillName} never crits");
                 if (fortified) Check(Mathf.Approximately(DungeonTwists.Taken(foe), DungeonTwists.FortifiedDamage), $"the twist is in force (x{DungeonTwists.Taken(foe):0.00})");
-                Check(hits > 60 && outside <= hits / 100 && bottom < .2f && top > .8f, $"{skill.SkillName}: {hits} hits of {least}-{most}, text [{shown}], {outside} outside, from {bottom:0%} to {top:0%} of the range{worst}");
-                if (skill.SkillName == "Kick" || skill.SkillName == "Shield Bash" || skill.SkillName == "Stunning Strike")
+                Check(hits > 60 && outside <= hits / 100 && bottom < .2f && top > (backstab ? .5f : .8f), $"{skill.SkillName}: {hits} hits of {least}-{most}, text [{shown}], {outside} outside, from {bottom:0%} to {top:0%} of the range{worst}");
+                if (skill.SkillName == "Kick" || skill.SkillName == "Shield Bash" || skill.SkillName is "Stunning Strike" or "Backstab" or "Cleave" or "Reckless Strike")
                 {
                     var slot = UnityEngine.Object.FindObjectsOfType<Hotkeys>().First();
                     var was = (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot));
@@ -285,6 +301,7 @@ namespace AscendantRealms
                     slot.OnPointerExit(null);
                     (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot)) = was;
                 }
+                player.MyInv.TwoHandPrimary = twoHands;
                 if (learned) user.KnownSkills.Remove(skill);
             }
             DungeonTwists.Force(twistBefore);
@@ -371,7 +388,7 @@ namespace AscendantRealms
                 foreach (var skill in player.Myself.MySkills.KnownSkills.Where(one => one != null && one.TypeOfSkill != Skill.SkillType.Innate).Distinct())
                 {
                     HotbarSpell(slot) = null; HotbarSkill(slot) = skill; HotbarType(slot) = Hotkeys.HKType.Skill; HotbarName(slot) = skill.SkillName;
-                    found.Add((RebirthableSkill(skill) ? "skill damage" : "skill", skill.Id, skill.SkillName, Hover(), FixedPowerSkill(skill) || WeaponStrikeSkill(skill)));
+                    found.Add((RebirthableSkill(skill) ? "skill damage" : "skill", skill.Id, skill.SkillName, Hover(), ShowsSkillDamage(skill)));
                 }
             }
             finally { (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot)) = was; }

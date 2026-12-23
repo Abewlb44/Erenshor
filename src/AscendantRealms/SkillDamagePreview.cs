@@ -5,7 +5,8 @@ using Random = UnityEngine.Random;
 
 namespace AscendantRealms
 {
-    // What a fixed-power skill (Kick, Shield Bash...) or a weapon strike (Stunning Strike...) hits for, for the hotbar and the skill book.
+    // What every damaging combat skill hits for, for the hotbar and the skill book: fixed-power skills (Kick, Shield Bash...), weapon strikes
+    // (Stunning Strike...), and the three with rules of their own: Backstab, Cleave and Reckless Strike.
     internal sealed partial class FusionGameplay
     {
         // The game rolls a quarter to all of such a skill's power times your level, and never a critical strike.
@@ -19,25 +20,50 @@ namespace AscendantRealms
         internal static bool WeaponStrikeSkill(Skill skill) => skill != null && skill.ScaleOffWeapon && skill.PercentDmg == 0f && !skill.AESkill
             && skill.TypeOfSkill == Skill.SkillType.Attack && skill.Id != RecklessStrikeId && !skill.BardSong && !skill.Hum;
 
+        private static bool RecklessSkill(Skill skill) => skill != null && skill.Id == RecklessStrikeId && skill.ScaleOffWeapon && skill.PercentDmg == 0f;
+        // One swing of the weapon's base damage at every enemy near you.
+        private static bool AreaSwingSkill(Skill skill) => skill != null && skill.ScaleOffWeapon && skill.PercentDmg == 0f && skill.AESkill
+            && !skill.BardSong && !skill.Hum && RebirthableSkill(skill);
+        // Backstab. Only its ascension makes it strike critically: an eighth of the time for each rank.
+        private const string BackstabId = "63114341", BackstabCriticalAscension = "31074428";
+        private static bool WeaponShareSkill(Skill skill) => skill != null && skill.PercentDmg != 0f && !skill.AESkill
+            && !skill.BardSong && !skill.Hum && RebirthableSkill(skill);
+        private static bool ShowsSkillDamage(Skill skill) => FixedPowerSkill(skill) || WeaponStrikeSkill(skill) || RecklessSkill(skill)
+            || AreaSwingSkill(skill) || WeaponShareSkill(skill);
+
+        private static float SkillCritChance(Skill skill, Stats player)
+        {
+            if (WeaponStrikeSkill(skill) || RecklessSkill(skill)) return CriticalChanceSheet.Melee(player);
+            var skills = player.Myself?.MySkills;
+            return skill.Id == BackstabId && skills != null && skills.HasAscension(BackstabCriticalAscension)
+                ? Mathf.Clamp(skills.GetAscensionRank(BackstabCriticalAscension), 0, 8) * 12.5f : 0f;
+        }
+
+        private static readonly Func<UseSkill, int, float> NativeSkillScaling =
+            AccessTools.MethodDelegate<Func<UseSkill, int, float>>(AccessTools.DeclaredMethod(typeof(UseSkill), "GetScalingBonus"));
+
         private static readonly Func<Stats, int, int, Stats, int, int> NativeMeleeSwing =
             AccessTools.MethodDelegate<Func<Stats, int, int, Stats, int, int>>(AccessTools.DeclaredMethod(typeof(Stats), "CalcMeleeDamage"));
 
         internal static string SkillDamageLine(Skill skill, Stats player)
         {
-            bool strike = WeaponStrikeSkill(skill);
-            if (active == null || player == null || !strike && !FixedPowerSkill(skill)) return "";
-            if (strike && !((player.MyInv?.MH?.MyItem?.WeaponDmg ?? 0) > 0)) return "Damage: needs a weapon in your main hand";
+            if (active == null || player == null || !ShowsSkillDamage(skill)) return "";
+            if (skill.ScaleOffWeapon && skill.PercentDmg == 0f && !((player.MyInv?.MH?.MyItem?.WeaponDmg ?? 0) > 0)) return "Damage: needs a weapon in your main hand";
             var target = DamagePreviewTarget(player);
             var (low, high) = SkillDamageRange(skill, player, target);
             string Range(int from, int to) => from == to ? from.ToString() : $"{from}–{to}";
-            string line = $"Damage: {Range(low, high)}{(target != null ? " vs target" : "")} · ";
-            if (!strike) return line + "Cannot crit";
+            string line = $"Damage: {Range(low, high)}{(skill.AESkill ? " per enemy" : "")}{(target != null ? skill.AESkill ? ", vs target" : " vs target" : "")}";
+            // Its roll is so wide that the ends alone say little.
+            if (WeaponShareSkill(skill)) line += $", {SkillDamageRange(skill, player, target, average: true).Low} on average";
+            line += " · ";
+            float chance = SkillCritChance(skill, player);
+            if (chance <= 0f) return line + "Cannot crit";
             var (critLow, critHigh) = SkillDamageRange(skill, player, target, critical: true);
-            return line + $"Crit: {Range(critLow, critHigh)} ({CriticalChanceSheet.Melee(player):0.#}% chance)";
+            return line + $"Crit: {Range(critLow, critHigh)} ({chance:0.#}% chance)";
         }
 
         // The bonuses in the order the hit itself takes them: AddSkillStrength, ApplyIncomingHit, ScalePaladinNativeSkillDamage, BoostAuraDamage, armor.
-        internal static (int Low, int High) SkillDamageRange(Skill skill, Stats player, Character target, bool critical = false)
+        internal static (int Low, int High) SkillDamageRange(Skill skill, Stats player, Character target, bool critical = false, bool average = false)
         {
             if (target != null && target.Invulnerable) return (0, 0);
             var game = active;
@@ -54,7 +80,8 @@ namespace AscendantRealms
             float aura = physical || type == GameData.DamageType.Magic || type == GameData.DamageType.Elemental ? AuraStatFor(player, AuraStat.Damage) : 0f;
             var taken = target != null && physical ? ArmorShare(target.MyStats, player) : (Low: 1f, High: 1f);
 
-            var swing = WeaponStrikeSkill(skill) ? WeaponSwing(player, target?.MyStats ?? player) : (Low: 0, High: 0, Missed: false);
+            var swing = !skill.ScaleOffWeapon || skill.PercentDmg != 0f ? (Low: 0, High: 0, Missed: false)
+                : WeaponSwing(player, target?.MyStats ?? player, skill.AESkill ? player.MyInv.MH.MyItem.WeaponDmg : player.MyInv.MHDmg);
 
             int Swing(int dealt)
             {
@@ -66,7 +93,7 @@ namespace AscendantRealms
             {
                 hit += strength;
                 if (signature > 0) hit = Mathf.RoundToInt(hit * (1f + signature / 100f));
-                if (critical && physical) hit = Scale(hit, RebirthBonuses.CriticalDamagePercent(player));
+                if (critical && physical && !WeaponShareSkill(skill)) hit = Scale(hit, RebirthBonuses.CriticalDamagePercent(player));
                 hit = Scale(hit, RebirthBonuses.DamagePercent(player));
                 if (game.HasBoon(player.Myself, Boon.Lucid)) hit = Scale(hit, LucidDamageBonus);
                 if (target != null) hit = game.DreamBondDamage(player.Myself, target, hit);
@@ -87,12 +114,44 @@ namespace AscendantRealms
                 }
                 return (Hit(weakest, taken.Low), Hit(strongest, taken.High));
             }
+            if (RecklessSkill(skill))
+            {
+                // Never less than 21% of your health, before the critical strike and the weapon bonus.
+                int least = Mathf.RoundToInt(player.CurrentMaxHP * .07f * 3f);
+                int Reckless(int dealt)
+                {
+                    dealt = Mathf.Max(dealt, least);
+                    if (critical) dealt = Mathf.RoundToInt(dealt * 1.3f);
+                    dealt = Mathf.RoundToInt(dealt * 1.5f);
+                    return player.MyInv.TwoHandPrimary ? Mathf.RoundToInt(dealt * 1.7f) : dealt;
+                }
+                return (Hit(Reckless(swing.Missed ? 0 : swing.Low), taken.Low), Hit(Reckless(swing.High), taken.High));
+            }
+            if (AreaSwingSkill(skill)) return swing.High == 0 ? (0, 0) : (Hit(swing.Low, taken.Low), Hit(swing.High, taken.High));
+            if (WeaponShareSkill(skill))
+            {
+                float scaling = NativeSkillScaling(player.Myself.MySkills, player.Level);
+                int core = Mathf.RoundToInt(Mathf.RoundToInt(player.MyInv.MHDmg / 2f) + Mathf.Max(player.MyInv.MHLevel / 4, 6)
+                    + Mathf.RoundToInt(Mathf.Max(player.Level / 4f, 6f)) * Mathf.Max(.4f, player.Level / 28f));
+                int half = Mathf.RoundToInt(player.Level / 2f), most = Mathf.Max(half, player.Level - 1);
+                int Stab(float level, float first, float second)
+                {
+                    float dealt = Mathf.Round(Mathf.Round((float)core * core * level * first / 20f) * scaling);
+                    return Mathf.RoundToInt(Mathf.Round(dealt * second / 20f) * (critical ? 1.5f : 1f));
+                }
+                if (average)
+                {
+                    int usual = Hit(Stab((half + most) / 2f, 11.5f, 14.25f), (taken.Low + taken.High) / 2f);
+                    return (usual, usual);
+                }
+                return (Hit(Stab(half, 1f, 10f), taken.Low), Hit(Stab(most, 22f, 20f), taken.High));
+            }
             float full = skill.SkillPower * player.Level;
             return (Hit(Mathf.RoundToInt(SkillRollLow * full), taken.Low), Hit(Mathf.RoundToInt(SkillRollHigh * full), taken.High));
         }
 
         // The weakest and strongest swing that lands; like ArmorShare it asks the game's own calculation.
-        private static (int Low, int High, bool Missed) WeaponSwing(Stats player, Stats defender)
+        private static (int Low, int High, bool Missed) WeaponSwing(Stats player, Stats defender, int weapon)
         {
             const int Rolls = 240;
             var dice = Random.state;
@@ -103,7 +162,7 @@ namespace AscendantRealms
                 bool missed = false;
                 for (int i = 0; i < Rolls; i++)
                 {
-                    int dealt = NativeMeleeSwing(player, player.MyInv.MHDmg, defender.Level, defender, 0);
+                    int dealt = NativeMeleeSwing(player, weapon, defender.Level, defender, 0);
                     missed |= dealt <= 0;
                     if (dealt <= 0) continue;
                     low = Mathf.Min(low, dealt);

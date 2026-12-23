@@ -148,6 +148,8 @@ namespace AscendantRealms
                     ZoneEvents.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("CONTRACT|", StringComparison.Ordinal))
                     DungeonContracts.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
+                else if (zone && text.Substring(ZoneMarker.Length).StartsWith("RUN|", StringComparison.Ordinal))
+                    DungeonRuns.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone) DungeonClear.ReceiveShared(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else Receive(from, text.Substring(Marker.Length).Split('|'));
             }

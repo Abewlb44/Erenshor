@@ -1,0 +1,613 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.SceneManagement;
+
+namespace AscendantRealms
+{
+    // Dungeon runs, started from the Dungeon Finder. A timed run is a full clear against the clock; a boss rush brings the
+    // dungeon's own bosses to the player one after another. The player stacks as many twists as they like, which replace the
+    // day's. Better times and more twists pay better. The best times are kept for each dungeon, kind and Heroic Tier.
+    internal static class DungeonRuns
+    {
+        internal enum Kind { Timed, Rush }
+        internal enum Medal { None, Bronze, Silver, Gold }
+        internal enum Phase { None, Travelling, Countdown, Running, Over }
+
+        internal const float Countdown = 10f, DeathPenalty = 30f, NextBoss = 3f;
+
+        internal sealed class Record
+        {
+            internal float Best, HardTime;
+            internal int BestTwists, HardTwists;
+            internal Medal BestMedal, HardMedal;
+        }
+
+        private sealed class Run
+        {
+            internal int Id, Mask, Tier, Deaths, FromHandle, Handle, Done, Total;
+            internal string Scene, Host;
+            internal Kind Kind;
+            internal Phase Phase;
+            // When this phase began, and how long the run took once it is over.
+            internal float Since, Gold, Silver, Time, Seen;
+            internal bool Won;
+        }
+
+        private static Run run;
+        private static readonly Dictionary<string, Record> records = new Dictionary<string, Record>(StringComparer.Ordinal);
+        private static readonly HashSet<string> paidToday = new HashSet<string>(StringComparer.Ordinal);
+        // Gear with its quality, essence with its amount.
+        private static readonly List<(Item Item, int Quality)> waiting = new List<(Item, int)>();
+        // Reward lines whose item this version does not know are kept as they are.
+        private static readonly List<string> unknown = new List<string>();
+        private static long paidDay;
+        private static string path, result;
+        private static float resultUntil, tellAt, bossAt, checkAt;
+        private static bool wasAlive, confirmEnd;
+        private static readonly Queue<Character> bosses = new Queue<Character>();
+        private static Character boss;
+        private static int finished;
+
+        internal static bool Going => run != null && (run.Phase == Phase.Countdown || run.Phase == Phase.Running);
+        internal static Phase Stage => run?.Phase ?? Phase.None;
+        internal static int Waiting => waiting.Count;
+        internal static float Elapsed => run == null ? 0f : run.Phase == Phase.Over ? run.Time : run.Phase == Phase.Running ? Time.unscaledTime - run.Since + run.Deaths * DeathPenalty : 0f;
+
+        internal static bool Runnable(string scene) => DungeonClear.IsDungeon(scene) && scene != "Detention"
+            && !(scene == DungeonLoot.IslandTombScene && HeroicRewards.ActiveTier == 0);
+
+        // Dungeons known to have a single boss cannot be rushed.
+        internal static bool CanRush(string scene) => TierBossMechanics.Bosses(scene).Count() != 1;
+
+        // The twists of the run in this dungeon, or null when it has its usual one.
+        internal static int? Mask(Scene place) => run == null || run.Scene != place.name || run.Phase == Phase.None
+            || (run.Phase == Phase.Travelling ? place.handle == run.FromHandle : place.handle != run.Handle) ? (int?)null : run.Mask;
+
+        internal static int Count(int mask) { int count = 0; for (; mask != 0; mask &= mask - 1) count++; return count; }
+
+        // --- Starting -------------------------------------------------------------------------------------------------------
+
+        // The finder travels; this waits for the arrival. In a dungeon shared with other players nobody is moved.
+        internal static string Block(TravelZones.Area area, Kind kind)
+        {
+            if (path == null) return "Your character is still loading.";
+            if (area == null || !Runnable(area.Scene)) return "This dungeon has no runs.";
+            if (kind == Kind.Rush && !CanRush(area.Scene)) return "A boss rush needs at least two bosses.";
+            if (Going || Stage == Phase.Travelling) return "Finish or end the current run first.";
+            if (GameData.InCombat) return "Finish the fight first.";
+            bool here = SceneManager.GetActiveScene().name == area.Scene;
+            if (here && DungeonClear.UnclaimedLoot) return "Empty the clear chest first.";
+            if (here && CoopInvites.Running && !CoopDifficulty.CheckZoneOwner()) return "Only the host of this dungeon can start a run.";
+            return null;
+        }
+
+        internal static void Prepare(TravelZones.Area area, Kind kind, int mask, bool stay)
+        {
+            var scene = SceneManager.GetActiveScene();
+            run = new Run
+            {
+                Id = UnityEngine.Random.Range(1, int.MaxValue), Scene = area.Scene, Kind = kind, Mask = mask & DungeonTwists.MaskFor(area.Scene), Tier = HeroicRewards.ActiveTier,
+                Phase = Phase.Travelling, Since = Time.unscaledTime, FromHandle = stay ? 0 : scene.handle
+            };
+            result = null;
+            confirmEnd = false;
+            ClearBosses();
+        }
+
+        private static void ClearBosses() { bosses.Clear(); boss = null; finished = 0; bossAt = 0f; }
+
+        // --- While it lasts -------------------------------------------------------------------------------------------------
+
+        internal static void Tick()
+        {
+            var player = GameData.PlayerStats;
+            string profile = FusionTestSession.StoragePath(player);
+            if (profile == null || GameData.InCharSelect) { path = null; run = null; return; }
+            string file = profile + ".dungeon-runs-v1";
+            if (path != file) { path = file; run = null; result = null; Load(); }
+            if (run == null) return;
+            var scene = SceneManager.GetActiveScene();
+            if (run.Host != null) { Follow(scene); return; }
+            if (run.Phase == Phase.Travelling) { Arrive(scene, player); return; }
+            if (GameData.Zoning || scene.handle != run.Handle)
+            {
+                if (Going) End("You left the dungeon: the run is over.");
+                run = null;
+                return;
+            }
+            if (run.Phase == Phase.Over) { if (Time.unscaledTime >= tellAt && Time.unscaledTime < resultUntil) Tell(); return; }
+            if (HeroicRewards.ActiveTier != run.Tier) { End("The difficulty changed: the run is over."); return; }
+            if (Time.unscaledTime >= tellAt) Tell();
+            bool alive = !PretendDead && (player.Myself == null || player.Myself.Alive);
+            if (wasAlive && !alive && run.Phase == Phase.Running)
+            {
+                run.Deaths++;
+                UpdateSocialLog.LogAdd($"Dungeon run: a death costs {DeathPenalty:0} seconds.", "yellow");
+            }
+            wasAlive = alive;
+            if (run.Phase == Phase.Countdown)
+            {
+                if (Time.unscaledTime - run.Since >= Countdown || DungeonClear.Started) Go(scene, player);
+                return;
+            }
+            if (run.Kind == Kind.Rush) Rush(scene, player);
+            else
+            {
+                run.Done = DungeonClear.PercentDone;
+                if (DungeonClear.CompletedHere(scene.name)) Finish(Elapsed);
+            }
+        }
+
+        private static void Arrive(Scene scene, Stats player)
+        {
+            if (Time.unscaledTime - run.Since > 75f) { run = null; UpdateSocialLog.LogAdd("The dungeon run could not start.", "yellow"); return; }
+            if (GameData.Zoning || scene.handle == run.FromHandle || Time.unscaledTime < checkAt) return;
+            checkAt = Time.unscaledTime + .5f;
+            if (scene.name != run.Scene)
+            {
+                // Somewhere else than planned.
+                if (Time.unscaledTime - run.Since > 5f && !GameData.Zoning) run = null;
+                return;
+            }
+            if (!DungeonClear.Ready(scene) || player.Myself == null || !player.Myself.Alive) return;
+            if (CoopInvites.Running && !CoopDifficulty.CheckZoneOwner())
+            {
+                run = null;
+                UpdateSocialLog.LogAdd("Only the host of this dungeon can start a run.", "yellow");
+                return;
+            }
+            if (HeroicRewards.ActiveTier != run.Tier) { run = null; return; }
+            if (!DungeonClear.BeginRun()) return;
+            run.Handle = scene.handle;
+            run.Phase = Phase.Countdown;
+            run.Since = Time.unscaledTime;
+            wasAlive = true;
+            ClearBosses();
+            TierBossMechanics.Announce($"{Name(run.Kind)}: get ready!", AtlasBoardSkin.Gold);
+            UpdateSocialLog.LogAdd($"{Name(run.Kind)} in {DungeonContracts.ZoneName(run.Scene)}: starts in {Countdown:0} seconds. " + (run.Mask == 0 ? "No twists." : $"Twists: {DungeonTwists.Names(run.Mask)}."), "yellow");
+        }
+
+        private static void Go(Scene scene, Stats player)
+        {
+            if (run.Kind == Kind.Rush)
+            {
+                var all = Rushable(scene);
+                if (all.Count < 2) { End("Fewer than two bosses are here now: no boss rush."); return; }
+                foreach (var one in all) bosses.Enqueue(one);
+                run.Total = all.Count;
+                (run.Gold, run.Silver) = RushTimes(run.Total);
+            }
+            else
+            {
+                var (count, trash) = DungeonClear.Size;
+                run.Total = 100;
+                (run.Gold, run.Silver) = ClearTimes(count, trash);
+            }
+            run.Phase = Phase.Running;
+            run.Since = Time.unscaledTime;
+            tellAt = 0f;
+            TierBossMechanics.Announce("Go!", AtlasBoardSkin.Gold);
+            UpdateSocialLog.LogAdd($"The clock is running. Gold: {ContractTracker.Clock(run.Gold)}, silver: {ContractTracker.Clock(run.Silver)}.", "yellow");
+        }
+
+        internal static (float Gold, float Silver) ClearTimes(int count, int trash)
+        {
+            float gold = Mathf.Ceil((90f + 40f * count + 7f * trash) / 30f) * 30f;
+            return (gold, Mathf.Ceil(gold * 1.4f / 30f) * 30f);
+        }
+
+        internal static (float Gold, float Silver) RushTimes(int count) => (30f + 45f * count, 60f + 75f * count);
+
+        internal static Medal MedalFor(float time, float gold, float silver) => time <= gold ? Medal.Gold : time <= silver ? Medal.Silver : Medal.Bronze;
+
+        // One of each living boss that can be fought, weakest first.
+        internal static List<Character> Rushable(Scene scene) => UnityEngine.Object.FindObjectsOfType<NPC>()
+            .Where(npc => npc.gameObject.scene == scene && DungeonClear.Combatant(npc) && DungeonClear.Boss(npc, scene.name) && npc.GetComponent<NPCInvuln>() == null)
+            .Select(npc => npc.GetComponent<Character>())
+            .Where(one => one.Alive && !one.Invulnerable && one.MyStats != null && one.MyStats.CurrentMaxHP > 0 && one.MyNPC != null && !Champions.IsSecret(one))
+            .GroupBy(one => DungeonClear.BossName(one.MyNPC), StringComparer.OrdinalIgnoreCase).Select(group => group.First())
+            .OrderBy(one => one.MyStats.Level).ThenBy(one => one.MyStats.CurrentMaxHP).ToList();
+
+        private static void Rush(Scene scene, Stats player)
+        {
+            var me = player.Myself;
+            if (!(boss is null))
+            {
+                if (boss != null && boss.Alive)
+                {
+                    // One that lost its way comes back.
+                    if (Time.unscaledTime < checkAt || !me.Alive) return;
+                    checkAt = Time.unscaledTime + 4f;
+                    if (Vector3.Distance(boss.transform.position, me.transform.position) > 45f) Bring(boss, me);
+                    else if (boss.MyNPC.CurrentAggroTarget == null) Provoke(boss.MyNPC, me);
+                    return;
+                }
+                boss = null;
+                run.Done = ++finished;
+                bossAt = Time.unscaledTime + NextBoss;
+                if (finished >= run.Total) { Finish(Elapsed); return; }
+            }
+            if (Time.unscaledTime < bossAt || !me.Alive) return;
+            while (bosses.Count > 0 && (bosses.Peek() == null || !bosses.Peek().Alive))
+            {
+                // Already dead, for example killed while another was fought.
+                bosses.Dequeue();
+                run.Done = ++finished;
+            }
+            if (bosses.Count == 0) { Finish(Elapsed); return; }
+            if (!Bring(bosses.Peek(), me)) { bossAt = Time.unscaledTime + 1f; return; }
+            boss = bosses.Dequeue();
+            checkAt = Time.unscaledTime + 3f;
+            TierBossMechanics.Announce($"{DungeonClear.BossName(boss.MyNPC)} ({finished + 1} of {run.Total})", AtlasBoardSkin.Gold);
+        }
+
+        private static bool Bring(Character who, Character player)
+        {
+            if (!SecretBosses.Place(player.transform.position, out var at)) return false;
+            var agent = who.GetComponent<NavMeshAgent>();
+            if (agent == null || !agent.enabled || !agent.Warp(at)) who.transform.position = at;
+            ZoneEvents.StayAt(who.MyNPC, at);
+            KeystoneVisuals.GroundPulse(at, AtlasBoardSkin.Gold, 4f, KeystoneParticles.Motion.Impact);
+            Provoke(who.MyNPC, player);
+            return true;
+        }
+
+        // On its threat list as well: a target alone is soon forgotten.
+        private static void Provoke(NPC npc, Character player)
+        {
+            npc.AggroOn(player);
+            npc.ForceAggroOn(player);
+        }
+
+        // The area was reset by hand: the day's own twist is back.
+        internal static void AreaReset()
+        {
+            if (run == null || run.Phase == Phase.Travelling) return;
+            if (Going) { End("The area was reset: the run is over."); Tell(); }
+            run = null;
+        }
+
+        private static void End(string why)
+        {
+            if (run == null) return;
+            if (why != null) UpdateSocialLog.LogAdd("Dungeon run: " + why, "yellow");
+            run.Time = Elapsed;
+            run.Phase = Phase.Over;
+            run.Won = false;
+            result = null;
+            confirmEnd = false;
+            resultUntil = Time.unscaledTime + 5f;
+            tellAt = 0f;
+            ClearBosses();
+        }
+
+        // --- The end --------------------------------------------------------------------------------------------------------
+
+        private static void Finish(float time)
+        {
+            var player = GameData.PlayerStats;
+            run.Time = time;
+            run.Phase = Phase.Over;
+            run.Won = true;
+            confirmEnd = false;
+            tellAt = 0f;
+            ClearBosses();
+            var medal = MedalFor(time, run.Gold, run.Silver);
+            int twists = Count(run.Mask);
+            bool record = Note(run.Scene, run.Kind, run.Tier, time, twists, medal);
+            string pay;
+            if (!TierLadder.NearLevel(run.Scene, player) && !LevelSync.WholeVisit)
+                pay = "This dungeon is far below your level, so it only counts for your records. Level sync makes it pay.";
+            else
+            {
+                var (seals, essence, items) = RewardFor(run.Scene, run.Kind, run.Tier, medal, twists, player);
+                DungeonContracts.AddSeals(seals, run.Tier);
+                if (EquipmentEnchantments.Essence() is Item stone) waiting.Add((stone, essence));
+                waiting.AddRange(items);
+                paidToday.Add(run.Scene + ":" + run.Kind);
+                pay = $"{DungeonContracts.SealName(seals, run.Tier)}, {essence} essence and {items.Count} piece{(items.Count == 1 ? "" : "s")} of gear.";
+            }
+            Save();
+            result = $"{medal}! {ContractTracker.Clock(time)}{(record ? " · new record" : "")}";
+            resultUntil = Time.unscaledTime + 45f;
+            TierBossMechanics.Announce($"{Name(run.Kind)} complete: {medal}!", ColorOf(medal));
+            UpdateSocialLog.LogAdd($"{Name(run.Kind)} complete in {ContractTracker.Clock(time)}: {medal}{(record ? ", a new record" : "")}. {pay}", "yellow");
+        }
+
+        // Which contract grade a finish is worth.
+        internal static DungeonContracts.Grade GradeOf(Medal medal, int twists) => (DungeonContracts.Grade)Math.Max(0, Math.Min((int)DungeonContracts.Grade.Impossible, (int)medal - 1 + twists / 2));
+
+        internal static int Pieces(Medal medal, int twists) => 1 + (medal == Medal.Gold ? 1 : 0) + (twists >= 4 ? 1 : 0);
+
+        internal static (int Seals, int Essence) Pay(string scene, Kind kind, int tier, Medal medal, int twists)
+        {
+            // Every twist adds something, also beyond the best grade.
+            float score = (int)medal - 1 + twists / 2f;
+            Today();
+            float share = (kind == Kind.Rush ? .6f : 1f) * (paidToday.Contains(scene + ":" + kind) ? .5f : 1f);
+            return (Math.Max(1, Mathf.RoundToInt(Along(new[] { 1f, 2f, 3f, 5f, 10f }, score) * (1f + tier / 6f) * share)),
+                Math.Max(1, Mathf.RoundToInt(Along(new[] { 2f, 3f, 5f, 10f, 20f }, score) * (1f + .25f * tier) * share)));
+        }
+
+        private static float Along(float[] steps, float at)
+        {
+            int last = steps.Length - 1, low = Math.Min(last - 1, (int)at);
+            return at >= last ? steps[last] * (1f + .25f * (at - last)) : Mathf.Lerp(steps[low], steps[low + 1], at - low);
+        }
+
+        internal static (int Seals, int Essence, List<(Item Item, int Quality)> Items) RewardFor(string scene, Kind kind, int tier, Medal medal, int twists, Stats player)
+        {
+            var (seals, essence) = Pay(scene, kind, tier, medal, twists);
+            var grade = GradeOf(medal, twists);
+            string source = LevelSync.GearScene(scene);
+            if (!DungeonLoot.HasTable(source)) source = DungeonContracts.BestDungeon(player);
+            var items = new List<(Item, int)>();
+            foreach (var slot in DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).OrderBy(_ => UnityEngine.Random.value))
+            {
+                if (items.Count >= Pieces(medal, twists)) break;
+                var item = DungeonContracts.RewardFor(source, slot, tier, player, UnityEngine.Random.Range(1, 100000), Math.Max(1, player?.Level ?? 1), grade);
+                if (item != null) items.Add((item, DungeonContracts.QualityFor(item, grade)));
+            }
+            return (seals, essence, items);
+        }
+
+        // Everything there is room for. Null when nothing is left.
+        internal static string TakeAll()
+        {
+            if (GameData.InCombat) return "Finish the fight first.";
+            var inventory = GameData.PlayerInv;
+            if (inventory == null || GameData.Zoning) return "Try again in a moment.";
+            string full = null;
+            int before = waiting.Count;
+            for (int i = waiting.Count - 1; i >= 0; i--)
+                if (DungeonContracts.Give(inventory, new List<(Item Item, int Count)> { waiting[i] }, out string message)) waiting.RemoveAt(i);
+                else full = message;
+            if (waiting.Count != before) { inventory.UpdatePlayerInventory(); Save(); }
+            return waiting.Count == 0 ? null : full ?? "Your bags are full.";
+        }
+
+        // --- Records --------------------------------------------------------------------------------------------------------
+
+        internal static Record RecordOf(string scene, Kind kind, int tier) => records.TryGetValue($"{scene}|{(int)kind}|{tier}", out var record) ? record : null;
+
+        // True when it is the fastest, or has more twists than any before.
+        internal static bool Note(string scene, Kind kind, int tier, float time, int twists, Medal medal)
+        {
+            string key = $"{scene}|{(int)kind}|{tier}";
+            bool first = !records.TryGetValue(key, out var record);
+            if (first) records[key] = record = new Record { Best = float.MaxValue, HardTwists = -1 };
+            bool faster = time < record.Best, harder = twists > record.HardTwists || twists == record.HardTwists && time < record.HardTime;
+            if (faster) { record.Best = time; record.BestTwists = twists; record.BestMedal = medal; }
+            if (harder) { record.HardTime = time; record.HardTwists = twists; record.HardMedal = medal; }
+            return faster || harder;
+        }
+
+        private static void Today()
+        {
+            if (paidDay == DungeonTwists.Today) return;
+            paidDay = DungeonTwists.Today;
+            paidToday.Clear();
+        }
+
+        private static void Load()
+        {
+            records.Clear();
+            paidToday.Clear();
+            waiting.Clear();
+            unknown.Clear();
+            paidDay = 0;
+            try
+            {
+                if (!File.Exists(path)) return;
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    var fields = line.Split('|');
+                    try
+                    {
+                        if (fields[0] == "best" && fields.Length >= 10)
+                            records[$"{fields[1]}|{fields[2]}|{fields[3]}"] = new Record
+                            {
+                                Best = float.Parse(fields[4], CultureInfo.InvariantCulture), BestTwists = int.Parse(fields[5], CultureInfo.InvariantCulture), BestMedal = (Medal)int.Parse(fields[6], CultureInfo.InvariantCulture),
+                                HardTime = float.Parse(fields[7], CultureInfo.InvariantCulture), HardTwists = int.Parse(fields[8], CultureInfo.InvariantCulture), HardMedal = (Medal)int.Parse(fields[9], CultureInfo.InvariantCulture)
+                            };
+                        else if (fields[0] == "day" && fields.Length >= 3)
+                        {
+                            paidDay = long.Parse(fields[1], CultureInfo.InvariantCulture);
+                            foreach (string entry in fields[2].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) paidToday.Add(entry);
+                        }
+                        else if (fields[0] == "reward" && fields.Length >= 3)
+                        {
+                            var item = GameData.ItemDB?.GetItemByID(Uri.UnescapeDataString(fields[1]));
+                            if (item == null || item == GameData.PlayerInv?.Empty) unknown.Add(line);
+                            else waiting.Add((item, int.Parse(fields[2], CultureInfo.InvariantCulture)));
+                        }
+                    }
+                    catch (Exception ex) when (ex is FormatException || ex is OverflowException) { Debug.LogWarning("[AscendantRealms] Dungeon run record. " + line); }
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Debug.LogWarning("[AscendantRealms] Dungeon run records. " + ex); }
+        }
+
+        private static void Save()
+        {
+            if (path == null) return;
+            var text = new StringBuilder();
+            foreach (var entry in records)
+            {
+                var record = entry.Value;
+                text.Append(FormattableString.Invariant($"best|{entry.Key}|{record.Best:0.0}|{record.BestTwists}|{(int)record.BestMedal}|{record.HardTime:0.0}|{record.HardTwists}|{(int)record.HardMedal}\n"));
+            }
+            text.Append(FormattableString.Invariant($"day|{paidDay}|{string.Join(",", paidToday)}\n"));
+            foreach (var (item, quality) in waiting) text.Append(FormattableString.Invariant($"reward|{Uri.EscapeDataString(item.Id)}|{quality}\n"));
+            foreach (string line in unknown) text.Append(line).Append('\n');
+            try { SaveFile.Write(path, text.ToString()); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Debug.LogWarning("[AscendantRealms] Dungeon run records. " + ex); }
+        }
+
+        // For the live test.
+        internal static void Reload() { path = null; Tick(); }
+        internal static void Skip(float seconds) { if (run != null) run.Since -= seconds; }
+        internal static (float Gold, float Silver, int Done, int Total, int Deaths) Now => run == null ? default : (run.Gold, run.Silver, run.Done, run.Total, run.Deaths);
+        internal static Character RushBoss => boss;
+        internal static bool PretendDead;
+        internal static bool RoundTrips()
+        {
+            var kept = run;
+            run = new Run { Id = 2147480001, Kind = Kind.Rush, Mask = 37, Tier = 7, Phase = Phase.Over, Won = true, Time = 321.5f, Gold = 255f, Silver = 435f, Done = 5, Total = 5 };
+            var parts = ("RUN|Krakengard|" + Write()).Split('|');
+            run = kept;
+            var read = Numbers(parts);
+            return read != null && parts[2] == "2147480001" && read[1] == 1f && read[2] == 37f && read[3] == 7f && read[4] == (int)Phase.Over && read[5] == 1f && Mathf.Abs(read[6] - 321.5f) < .1f
+                && read[7] == 255f && read[10] == 5f && Numbers("RUN|Krakengard|5|x".Split('|')) == null;
+        }
+
+        // --- Co-op ----------------------------------------------------------------------------------------------------------
+
+        // The zone owner runs it. The others get its twists and clock, and their own reward and record at the end.
+        // RUN|scene|id|kind|twists|tier|phase|won|seconds|gold|silver|done|total
+        private static void Tell()
+        {
+            tellAt = Time.unscaledTime + 1f;
+            if (!CoopInvites.Running || run == null) return;
+            foreach (string friend in DungeonClear.PlayersHere(run.Scene)) CoopTrade.SendZone(friend, "RUN", run.Scene, Write());
+        }
+
+        private static string Write() => string.Join("|", new object[]
+            {
+                run.Id, (int)run.Kind, run.Mask, run.Tier, (int)run.Phase, run.Won ? 1 : 0, run.Phase == Phase.Countdown ? Time.unscaledTime - run.Since : Elapsed, run.Gold, run.Silver, run.Done, run.Total
+            }.Select(value => value is float number ? number.ToString("0.#", CultureInfo.InvariantCulture) : Convert.ToString(value, CultureInfo.InvariantCulture)));
+
+        private static float[] Numbers(string[] parts)
+        {
+            if (parts.Length < 13) return null;
+            var numbers = new float[11];
+            for (int i = 0; i < numbers.Length; i++)
+                if (i > 0 && !float.TryParse(parts[i + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[i])) return null;
+            return numbers[1] < 0 || numbers[1] > 1 || numbers[4] < (int)Phase.Countdown || numbers[4] > (int)Phase.Over || numbers[6] < 0 ? null : numbers;
+        }
+
+        internal static void Receive(string from, string[] parts)
+        {
+            var scene = SceneManager.GetActiveScene();
+            if (path == null || GameData.Zoning || parts.Length < 13 || parts[1] != scene.name || !DungeonClear.IsDungeon(scene.name) || CoopDifficulty.CheckZoneOwner()) return;
+            var told = Numbers(parts);
+            if (told == null || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) || (int)told[3] != HeroicRewards.ActiveTier) return;
+            var phase = (Phase)(int)told[4];
+            if (run == null || run.Id != id || run.Host != from)
+            {
+                // Arriving after the end is too late for the reward.
+                if (phase == Phase.Over) return;
+                run = new Run { Id = id, Host = from, Scene = scene.name };
+                result = null;
+            }
+            if (run.Phase == Phase.Over) return;
+            run.Handle = scene.handle;
+            run.Kind = (Kind)(int)told[1];
+            run.Mask = (int)told[2] & DungeonTwists.MaskFor(scene.name);
+            run.Tier = (int)told[3];
+            run.Gold = told[7];
+            run.Silver = told[8];
+            run.Done = (int)told[9];
+            run.Total = (int)told[10];
+            run.Seen = Time.unscaledTime;
+            if (phase == Phase.Over)
+            {
+                if (told[5] == 1f) Finish(told[6]);
+                else End("The host ended the run.");
+                return;
+            }
+            run.Phase = phase;
+            run.Since = Time.unscaledTime - told[6];
+        }
+
+        private static void Follow(Scene scene)
+        {
+            if (GameData.Zoning || scene.handle != run.Handle) { run = null; return; }
+            if (Going && Time.unscaledTime - run.Seen > 12f) End("The host is gone.");
+        }
+
+        // --- On screen ------------------------------------------------------------------------------------------------------
+
+        internal static string Name(Kind kind) => kind == Kind.Timed ? "Timed run" : "Boss rush";
+
+        internal static Color ColorOf(Medal medal) => medal switch
+        {
+            Medal.Gold => AtlasBoardSkin.Gold,
+            Medal.Silver => new Color(.82f, .86f, .92f),
+            Medal.Bronze => new Color(.85f, .58f, .36f),
+            _ => AtlasBoardSkin.Light
+        };
+
+        private static bool Ended => run?.Phase == Phase.Over && result != null && Time.unscaledTime < resultUntil;
+        private static bool Visible => !GameData.Zoning && !GameData.InCharSelect && path != null && (Going || Ended || waiting.Count > 0);
+        private static GUIStyle line;
+        private static string takeMessage;
+
+        internal static Rect Panel
+        {
+            get
+            {
+                float height = (Going || Ended ? 58f : 0f) + (waiting.Count > 0 ? 34f : 0f) + (confirmEnd && Going ? 30f : 0f) + 12f;
+                float top = DungeonClear.IsDungeon(SceneManager.GetActiveScene().name) ? DungeonClear.PanelBottom + 6f : 60f;
+                return new Rect((Screen.width - 292f) / 2f, top, 292f, height);
+            }
+        }
+
+        internal static bool Covers(Vector2 mouse) => Visible && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
+
+        internal static void Draw(AtlasBoardSkin skin, AtlasUiTheme theme)
+        {
+            if (!Visible) return;
+            line ??= new GUIStyle(theme.Column) { wordWrap = false, clipping = TextClipping.Clip };
+            var panel = Panel;
+            skin.Panel(panel);
+            float x = panel.x + 12f, y = panel.y + 6f, width = panel.width - 24f;
+            var tint = GUI.contentColor;
+            try
+            {
+                if (Going || Ended)
+                {
+                    var medal = Ended ? MedalFor(run.Time, run.Gold, run.Silver) : run.Phase == Phase.Running ? MedalFor(Elapsed, run.Gold, run.Silver) : Medal.None;
+                    GUI.contentColor = ColorOf(medal);
+                    GUI.Label(new Rect(x, y, width - 118f, 24f), Ended ? result : Name(run.Kind), theme.RowName);
+                    if (!Ended)
+                    {
+                        GUI.Label(new Rect(x + width - 114f, y, 58f, 24f), run.Phase == Phase.Countdown ? ContractTracker.Clock(Countdown - (Time.unscaledTime - run.Since)) : Watch(Elapsed), theme.ResourceAmount);
+                        GUI.contentColor = tint;
+                        if (run.Host == null && GUI.Button(new Rect(x + width - 50f, y, 50f, 22f), "End", theme.Tab)) confirmEnd = !confirmEnd;
+                    }
+                    GUI.contentColor = AtlasBoardSkin.Light;
+                    string goal = run.Phase == Phase.Countdown ? "Get ready" : medal == Medal.Gold ? $"Gold until {ContractTracker.Clock(run.Gold)}"
+                        : medal == Medal.Silver ? $"Silver until {ContractTracker.Clock(run.Silver)}" : "Bronze for finishing";
+                    string progress = run.Kind == Kind.Rush ? $"Bosses {run.Done}/{run.Total}" : $"Cleared {run.Done}%";
+                    GUI.Label(new Rect(x, y + 24f, width, 18f), Ended ? $"{Name(run.Kind)} · {DungeonContracts.ZoneName(run.Scene)}" : run.Phase == Phase.Countdown ? goal : $"{goal} · {progress}", line);
+                    GUI.contentColor = AtlasBoardSkin.Muted;
+                    GUI.Label(new Rect(x, y + 40f, width, 18f), (run.Mask == 0 ? "No twists" : Count(run.Mask) > 3 ? $"{Count(run.Mask)} twists" : DungeonTwists.Names(run.Mask)) + (run.Deaths > 0 ? $" · deaths {run.Deaths}" : ""), line);
+                    y += 60f;
+                    GUI.contentColor = tint;
+                    if (confirmEnd && Going)
+                    {
+                        if (GUI.Button(new Rect(x, y, width / 2f - 3f, 24f), "End the run", theme.Action)) End("You ended it.");
+                        else if (GUI.Button(new Rect(x + width / 2f + 3f, y, width / 2f - 3f, 24f), "Keep going", theme.Tab)) confirmEnd = false;
+                        y += 30f;
+                    }
+                }
+                GUI.contentColor = tint;
+                if (waiting.Count > 0 && GUI.Button(new Rect(x, y + 1f, width, 27f), takeMessage != null && Time.unscaledTime < resultUntil ? takeMessage : $"Take run rewards ({waiting.Count})", theme.Action))
+                {
+                    takeMessage = TakeAll();
+                    if (takeMessage != null) resultUntil = Mathf.Max(resultUntil, Time.unscaledTime + 4f);
+                }
+            }
+            finally { GUI.contentColor = tint; }
+        }
+
+        private static string Watch(float seconds) => $"{(int)seconds / 60}:{(int)seconds % 60:00}";
+    }
+}

@@ -26,6 +26,7 @@ namespace AscendantRealms
         private RegenCarry healthCarry;
         private RegenCarry manaCarry;
         private RegenerationSheet regenerationSheet;
+        private CastSpeedRow castSpeedRow;
 
         internal bool HasActiveCharacter => FusionTestSession.IsActive(GameData.PlayerStats);
         internal string StorageStatus { get; private set; }
@@ -425,9 +426,19 @@ namespace AscendantRealms
         private static void AfterRegenDisplay(Stats __instance, ref int __result) =>
             __result = ScalePercent(__result, RegenBonus(__instance, AtlasStat.Regeneration));
 
-        private static void ShowRegeneration(Stats ___PlayerStats, TMP_Text ___DispManaRegen, TMP_Text ___DispRegen)
+        private static void ShowRegeneration(Stats ___PlayerStats, TMP_Text ___DispManaRegen, TMP_Text ___DispRegen, TMP_Text ___DispStr, TMP_Text ___DispEnd, TMP_Text ___DispDex,
+            TMP_Text ___DispAgi, TMP_Text ___DispInt, TMP_Text ___DispWis, TMP_Text ___DispCha, TMP_Text ___DispRef, TMP_Text ___DispHaste)
         {
             if (active == null || !FusionTestSession.IsActive(___PlayerStats)) return;
+            if (___DispHaste != null && ___DispHaste.gameObject.activeInHierarchy)
+            {
+                if (active.castSpeedRow?.Matches(___DispHaste) != true)
+                {
+                    active.castSpeedRow?.Dispose();
+                    active.castSpeedRow = CastSpeedRow.Create(new[] { ___DispStr, ___DispEnd, ___DispDex, ___DispAgi, ___DispInt, ___DispWis, ___DispCha, ___DispRef, ___DispHaste });
+                }
+                active.castSpeedRow?.Show(___PlayerStats);
+            }
             if (___DispManaRegen != null)
                 ___DispManaRegen.text = active.ManaRegenerationPerTick(___PlayerStats).ToString();
             if (___DispRegen != null)
@@ -648,6 +659,8 @@ namespace AscendantRealms
             var atlas = AtlasFor(GameData.PlayerStats);
             bool hadVitalBonus = atlas != null && atlas.Spent > 0;
             regenerationSheet?.Dispose();
+            castSpeedRow?.Dispose();
+            castSpeedRow = null;
             active = null;
             harmony.UnpatchSelf();
             if (hadVitalBonus && HasActiveCharacter) RecalculateVitals(GameData.PlayerStats);
@@ -704,6 +717,9 @@ namespace AscendantRealms
             adjusted = FusionGameplay.SpendRankQuickcast(time, adjusted, spell, stats);
             return FusionGameplay.HostileCastTime(FusionGameplay.AlphaCompanionCastTime(adjusted, stats), stats);
         }
+
+        // How much shorter casts are, after diminishing returns: what the character sheet shows.
+        internal static float CastSpeed(Stats stats) => 100f - 100f * ApplyTimingCurve(1f, 1f - CastSpeedReduction(stats) / 100f, AtlasStat.CastSpeed, stats);
 
         internal static float CastSpeedReduction(Stats stats) => (AtlasFor(stats)?.RawPassive(AtlasStat.CastSpeed) ?? 0)
                 + EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Swiftcast)

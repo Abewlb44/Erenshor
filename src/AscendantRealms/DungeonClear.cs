@@ -148,6 +148,15 @@ namespace AscendantRealms
         private static bool Coop => CoopInvites.Running;
         private static bool Following => Coop && !zoneOwner && run != null && shared != null
             && shared.Scene == SceneManager.GetActiveScene().name && shared.Tier == tier && Time.unscaledTime - shared.Seen < 6f;
+        // For dungeon runs.
+        internal static bool UnclaimedLoot => HasRewards && chest != null;
+        internal static bool Started => run?.HasKills == true;
+        internal static int PercentDone => run?.Percent ?? 0;
+        internal static (int Bosses, int Trash) Size => run == null ? (0, 0) : (run.Bosses, run.TrashNeeded);
+        internal static bool Ready(Scene scene) => run != null && sceneHandle == scene.handle && owner == GameData.PlayerStats && owner != null && zoneOwner;
+        internal static bool BeginRun() => ResetArea();
+        internal static void EmptyChestForTest() { Rewards.Clear(); run?.ClaimGold(0); }
+
         // How far the area's clear is, while there is one to do.
         internal static int? PercentHere => Visible && !Paused && !ShownComplete ? ShownPercent : (int?)null;
         private static int ShownPercent => Following ? shared.Percent : run.Percent;
@@ -540,6 +549,7 @@ namespace AscendantRealms
             open = revealed = exhausted = confirmReset = twistPaid = false;
             tier = HeroicRewards.ActiveTier;
             LevelSync.NewVisit();
+            DungeonRuns.AreaReset();
             run = fresh;
             resetRosterAt = Time.unscaledTime + .5f;
             broadcastAt = 0f;
@@ -574,9 +584,10 @@ namespace AscendantRealms
                 AtlasBoardSkin.Rule(0, 25, width);
                 string objective = outdoor && ShownBosses == 0 ? "Defeat enemies in this zone" : $"Bosses {ShownBossKills}/{ShownBosses}";
                 GUI.Label(new Rect(0, 28, width, 18), objective, theme.Column);
-                if (DungeonTwists.Active != DungeonTwists.Twist.None)
+                if (DungeonTwists.Mask != 0)
                 {
-                    var twist = new GUIContent("Twist: " + DungeonTwists.Active);
+                    int twists = DungeonRuns.Count(DungeonTwists.Mask);
+                    var twist = new GUIContent(twists == 1 ? "Twist: " + DungeonTwists.Names(DungeonTwists.Mask) : $"Twists: {twists}");
                     float twistWidth = theme.Column.CalcSize(twist).x + 4f;
                     GUI.Label(new Rect(width - twistWidth, 28, twistWidth, 18), twist, theme.Column);
                 }

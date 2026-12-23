@@ -443,6 +443,15 @@ namespace AscendantRealms
 
         private void ReleasePaladinArt(Stats player, Character target, PaladinArt art, int rank, int mana, Vector3? ground = null)
         {
+            // Heals look for the cast's Resonance here; hits find the same one.
+            var previousResonance = resonanceCast;
+            resonanceCast = BeginKeystoneResonance(player, PaladinKey(art), PaladinArtName(art));
+            try { ReleasePaladinArtCore(player, target, art, rank, mana, ground); }
+            finally { resonanceCast = previousResonance; }
+        }
+
+        private void ReleasePaladinArtCore(Stats player, Character target, PaladinArt art, int rank, int mana, Vector3? ground)
+        {
             var caster = player.Myself;
             int animation = ++paladinAnimationSequence;
             if (!KeystoneVisuals.PlayPaladinWeaponAnimation(art, caster) && PaladinCastTime(art, player) <= 0f)

@@ -91,7 +91,7 @@ namespace AscendantRealms
             ___ItemName.ForceMeshUpdate();
             bool clippedTitle = ___ItemName.isTextTruncated;
 
-            string nativeLore = DungeonTooltipLore(__0, __2, ___Lore.text.Replace(EquipmentEnchantments.AffixLore(kind, tier, primary, spellId), "").Trim());
+            string nativeLore = DungeonTooltipLore(__0, __2, ___Lore.text.Replace(EquipmentEnchantments.AffixLore(kind, tier, primary, spellId, EquipmentEnchantments.Hands(__0)), "").Trim());
             int rank = EquipmentFusion.RankOf(__2);
             string rankLabel = clippedTitle && rank > 0 ? $"  Item +{rank}" : "";
             string affixes = AffixStatLines(__0, __2, kind, tier, primary, spellId, ___ActiveStat);
@@ -154,7 +154,7 @@ namespace AscendantRealms
             return Row("Primary", EquipmentEnchantments.DescribeItemPrimary(item, quality, primary, tier)) + "\n"
                 + Row("Secondary", EquipmentEnchantments.DescribeItemSecondary(item, quality, kind, tier)) + "\n"
                 + Row("Tertiary", EquipmentEnchantments.DescribeTertiary(spellId, tier, includeSlot: false,
-                    rank: Math.Max(0, EquipmentFusion.RankOf(quality))))
+                    rank: Math.Max(0, EquipmentFusion.RankOf(quality)), hands: EquipmentEnchantments.Hands(item)))
                 + (clarification.Length == 0 ? "" : "\n" + clarification);
         }
 

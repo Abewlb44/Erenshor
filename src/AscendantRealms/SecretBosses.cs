@@ -255,7 +255,7 @@ namespace AscendantRealms
         }
 
         // Close enough to see, far enough to prepare, and not on a way out of the zone.
-        private static bool Place(Vector3 from, out Vector3 at)
+        internal static bool Place(Vector3 from, out Vector3 at)
         {
             at = default;
             if (!NavMesh.SamplePosition(from, out var start, 4f, NavMesh.AllAreas)) return false;

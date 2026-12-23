@@ -56,6 +56,24 @@ namespace AscendantRealms
             return SceneManager.GetActiveScene().name == area.Scene ? "You are already in this area." : null;
         }
 
+        // Starts a dungeon run: to the entrance, also from inside the same dungeon, so everything is there again.
+        internal bool TryRun(Stats player, TravelZones.Area area, DungeonRuns.Kind kind, int mask, out string message)
+        {
+            message = DungeonRuns.Block(area, kind) ?? TravelBlock(player);
+            if (message != null) return false;
+            if (SceneManager.GetActiveScene().name != area.Scene)
+            {
+                if (!TryEnter(player, area, out message)) return false;
+                DungeonRuns.Prepare(area, kind, mask, stay: false);
+                return true;
+            }
+            // Other players here would be left behind: the area is only reset.
+            bool stay = CoopInvites.Running && DungeonClear.PlayersHere(area.Scene).Any();
+            if (!stay && !Travel(area.Scene, area.Entrance, area.Sun, area.Heading, out message)) return false;
+            DungeonRuns.Prepare(area, kind, mask, stay);
+            return true;
+        }
+
         internal string ReturnBlock(Stats player) => TravelBlock(player)
             ?? (ReturnName(player) == null || !Application.CanStreamedLevelBeLoaded(trip.Origin)
                 ? "There is no active return trip." : null);
@@ -127,7 +145,10 @@ public partial class AscendantRealmsPlugin
     private Vector2 finderScroll;
     private TravelZones.Area finderSelected;
     private GUIStyle finderRowLabel, journalText;
-    private bool finderJournal;
+    private bool finderJournal, finderRuns;
+    private DungeonRuns.Kind runKind;
+    private int runTwists;
+    private string runMessage;
     private int finderJournalTier;
     private Vector2 journalScroll;
     private readonly System.Collections.Generic.Dictionary<string, string> journalLoot = new System.Collections.Generic.Dictionary<string, string>();
@@ -136,7 +157,7 @@ public partial class AscendantRealmsPlugin
     internal void ShowFinderForTest(TravelZones.Area area)
     {
         open = showDungeonFinder = area != null;
-        finderRaids = finderJournal = finderZones = false;
+        finderRaids = finderJournal = finderZones = finderRuns = false;
         finderSelected = area;
     }
 
@@ -179,8 +200,10 @@ public partial class AscendantRealmsPlugin
         }
         var areas = DungeonFinder.Find(finderRaids, finderSearch);
         if (!areas.Contains(finderSelected)) finderSelected = areas.FirstOrDefault();
-        bool journal = finderJournal && finderSelected != null && !finderRaids && TierBossMechanics.Tiered(finderSelected.Scene);
-        if (journal) DrawBossJournal(finderSelected);
+        bool runs = finderRuns && finderSelected != null && !finderRaids && DungeonRuns.Runnable(finderSelected.Scene);
+        bool journal = !runs && finderJournal && finderSelected != null && !finderRaids && TierBossMechanics.Tiered(finderSelected.Scene);
+        if (runs) DrawDungeonRuns(finderSelected, player);
+        else if (journal) DrawBossJournal(finderSelected);
         else {
         const int rowHeight = 43;
         finderScroll = GUI.BeginScrollView(new Rect(40, 174, 661, 512), finderScroll,
@@ -232,11 +255,19 @@ public partial class AscendantRealmsPlugin
                 detail, AtlasBoardSkin.Muted);
             bool hasJournal = !finderRaids && TierBossMechanics.Tiered(finderSelected.Scene);
             GUI.enabled = gui && hasJournal;
-            if (GUI.Button(new Rect(743, 495, 388, 34), journal ? "Back to the list" : "Boss journal", theme.Tab))
+            if (GUI.Button(new Rect(743, 495, 190, 34), journal ? "Back to the list" : "Boss journal", theme.Tab))
             {
                 finderJournal = !journal;
+                finderRuns = false;
                 finderJournalTier = Math.Max(0, difficulty);
                 journalScroll = Vector2.zero;
+            }
+            GUI.enabled = gui && !finderRaids && DungeonRuns.Runnable(finderSelected.Scene);
+            if (GUI.Button(new Rect(941, 495, 190, 34), runs ? "Back to the list" : "Dungeon runs", theme.Tab))
+            {
+                finderRuns = !runs;
+                finderJournal = false;
+                runMessage = null;
             }
             GUI.enabled = gui;
             if (!hasJournal && twist == DungeonTwists.Twist.None)
@@ -259,6 +290,71 @@ public partial class AscendantRealmsPlugin
 
 public partial class AscendantRealmsPlugin
 {
+    internal void ShowRunsForTest(TravelZones.Area area, DungeonRuns.Kind kind, int mask)
+    {
+        ShowFinderForTest(area);
+        finderRuns = true;
+        runKind = kind;
+        runTwists = mask;
+    }
+
+    // The runs of the selected dungeon: the kind, its twists, what it pays, the records, and the start.
+    private void DrawDungeonRuns(TravelZones.Area area, Stats player)
+    {
+        journalText ??= new GUIStyle(detail) { wordWrap = true, alignment = TextAnchor.UpperLeft };
+        const float width = 655;
+        int tier = HeroicRewards.ActiveTier;
+        int kind = theme.Tabs(new Rect(40, 174, 260, 30), (int)runKind, new[] { "Timed run", "Boss rush" });
+        if (kind != (int)runKind) { runKind = (DungeonRuns.Kind)kind; runMessage = null; }
+        Text(new Rect(316, 174, 380, 30), $"{area.Name} · {TierLadder.TierName(tier)}", detail, AtlasBoardSkin.Gold);
+        Text(new Rect(40, 212, width, 44), runKind == DungeonRuns.Kind.Timed
+            ? "Race a full clear from the entrance: every boss and most of the enemies. Each death costs 30 seconds, and leaving ends the run."
+            : "The dungeon's bosses come to you at the entrance, one right after another. Each death costs 30 seconds, and leaving ends the run.", journalText, AtlasBoardSkin.Light);
+        Text(new Rect(40, 262, width, 24), "Twists: stack as many as you like for better rewards. They replace today's.", detail, AtlasBoardSkin.Gold);
+        var choices = DungeonTwists.Choices(area.Scene);
+        runTwists &= DungeonTwists.MaskFor(area.Scene);
+        float y = 288;
+        foreach (var twist in choices)
+        {
+            int bit = DungeonTwists.Bit(twist);
+            bool on = (runTwists & bit) != 0;
+            if (GUI.Button(new Rect(40, y, 118, 28), twist.ToString(), on ? theme.Action : theme.Tab)) runTwists ^= bit;
+            Text(new Rect(168, y - 1, width - 128, 30), DungeonTwists.Describe(twist), finderRowLabel, on ? AtlasBoardSkin.Light : AtlasBoardSkin.Muted);
+            y += 32;
+        }
+        y += 6;
+        int count = DungeonRuns.Count(runTwists);
+        bool pays = TierLadder.NearLevel(area.Scene, player) || LevelSync.Active;
+        if (pays)
+        {
+            var medals = new[] { DungeonRuns.Medal.Gold, DungeonRuns.Medal.Silver, DungeonRuns.Medal.Bronze };
+            for (int i = 0; i < medals.Length; i++)
+            {
+                var (seals, essence) = DungeonRuns.Pay(area.Scene, runKind, tier, medals[i], count);
+                int pieces = DungeonRuns.Pieces(medals[i], count);
+                Text(new Rect(40, y, width, 22), $"{medals[i]}: {pieces} {DungeonContracts.GradeName(DungeonRuns.GradeOf(medals[i], count))} piece{(pieces == 1 ? "" : "s")}, {DungeonContracts.SealName(seals, tier)}, {essence} essence",
+                    detail, DungeonRuns.ColorOf(medals[i]));
+                y += 22;
+            }
+        }
+        else
+        {
+            Text(new Rect(40, y, width, 44), "This dungeon is far below your level: runs count for your records only. Turn on Level sync under Heroic to be paid.", journalText, AtlasBoardSkin.Muted);
+            y += 66;
+        }
+        var record = DungeonRuns.RecordOf(area.Scene, runKind, tier);
+        string Twists(int number) => number == 0 ? "no twists" : number == 1 ? "1 twist" : number + " twists";
+        Text(new Rect(40, y + 4, width, 22), record == null ? "No record on this tier yet." : $"Fastest: {ContractTracker.Clock(record.Best)} ({record.BestMedal}, {Twists(record.BestTwists)})"
+            + $" · Hardest: {Twists(record.HardTwists)} in {ContractTracker.Clock(record.HardTime)} ({record.HardMedal})", detail, AtlasBoardSkin.Light);
+        string blocked = DungeonRuns.Block(area, runKind);
+        bool gui = GUI.enabled;
+        GUI.enabled = gui && blocked == null;
+        if (GUI.Button(new Rect(40, 618, 260, 36), count == 0 ? "Start" : $"Start with {Twists(count)}", theme.Action))
+            if (dungeonFinder.TryRun(player, area, runKind, runTwists, out runMessage)) open = false;
+        GUI.enabled = gui;
+        Text(new Rect(314, 612, 382, 48), runMessage ?? blocked ?? "Takes you to the entrance. The clock starts after 10 seconds, or at your first kill.", journalText, AtlasBoardSkin.Muted);
+    }
+
     // Each boss of the selected dungeon: its moves at the chosen Heroic Tier and the gear it can drop there.
     private void DrawBossJournal(TravelZones.Area area)
     {

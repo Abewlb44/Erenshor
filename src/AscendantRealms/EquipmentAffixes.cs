@@ -19,9 +19,9 @@ namespace AscendantRealms
         internal static int PrimaryAmount(int tier) => PrimaryByTier[tier];
         internal static int TertiaryAmount(int tier) => SpellPowerByTier[tier];
 
-        private static void ApplyPrimary(Item item, Primary primary, int tier)
+        private static void ApplyPrimary(Item item, Primary primary, int tier, int hands)
         {
-            int amount = PrimaryAmount(tier);
+            int amount = PrimaryAmount(tier) * hands;
             switch (primary)
             {
                 case Primary.Strength: item.Str += amount; break;
@@ -49,8 +49,8 @@ namespace AscendantRealms
             }
         }
 
-        internal static string DescribePrimary(Primary primary, int tier, bool includeSlot = true) =>
-            (includeSlot ? "Primary · " : "") + (primary == Primary.None ? "Unrolled" : $"+{PrimaryAmount(tier)} base {primary}");
+        internal static string DescribePrimary(Primary primary, int tier, bool includeSlot = true, int hands = 1) =>
+            (includeSlot ? "Primary · " : "") + (primary == Primary.None ? "Unrolled" : $"+{PrimaryAmount(tier) * hands} base {primary}");
 
         internal static string DescribeItemPrimary(Item item, int quality, Primary primary, int tier)
         {
@@ -62,24 +62,24 @@ namespace AscendantRealms
         internal static (int Base, int Bonus) PrimaryItemValues(Item item, int quality, Primary primary, int tier)
         {
             int current = PrimaryValue(item, primary);
-            int basis = item.CalcStat(current - PrimaryAmount(tier), quality);
+            int basis = item.CalcStat(current - PrimaryAmount(tier) * Hands(item), quality);
             return (basis, item.CalcStat(current, quality) - basis);
         }
 
-        internal static string DescribeTertiary(string spellId, int tier, bool includeSlot = true, int rank = 0)
+        internal static string DescribeTertiary(string spellId, int tier, bool includeSlot = true, int rank = 0, int hands = 1)
         {
             string prefix = includeSlot ? "Tertiary · " : "";
             if (string.IsNullOrEmpty(spellId)) return prefix + "Unrolled";
             var spell = GameData.SpellDatabase?.GetSpellByID(spellId);
             string name = spell != null && spell.Id == spellId ? spell.SpellName : spellId;
-            return $"{prefix}+{TertiaryAmount(tier) * EquipmentFusion.Power(rank):0.#}% {name} damage";
+            return $"{prefix}+{TertiaryAmount(tier) * hands * EquipmentFusion.Power(rank):0.#}% {name} damage";
         }
 
         internal static string EnchantedNameSuffix(Kind kind, int tier) => $" [{Name(kind)} {Roman(tier)}]";
 
-        internal static string AffixLore(Kind kind, int tier, Primary primary, string spellId) =>
-            AtlasTextSection.Rich(new[] { new AtlasTextSection("Enchantments", DescribePrimary(primary, tier),
-                "Secondary · " + Description(kind, tier), DescribeTertiary(spellId, tier)) });
+        internal static string AffixLore(Kind kind, int tier, Primary primary, string spellId, int hands = 1) =>
+            AtlasTextSection.Rich(new[] { new AtlasTextSection("Enchantments", DescribePrimary(primary, tier, hands: hands),
+                "Secondary · " + Description(kind, tier, hands: hands), DescribeTertiary(spellId, tier, hands: hands)) });
 
         private static Primary RollPrimary(Primary current)
         {

@@ -47,7 +47,7 @@ namespace AscendantRealms
             int rank = EquipmentFusion.RankOf(enchantTarget.Quantity);
             string name = item.ItemName + (rank > 0 ? $" {EquipmentFusion.RankLabel(enchantTarget.Quantity)}" : "");
             GUI.Label(new Rect(467, 191, 473, 24), new GUIContent(name, name), theme.RowName);
-            string location = equipped ? "Equipped" : "Backpack";
+            string location = (equipped ? "Equipped" : "Backpack") + (EquipmentEnchantments.Hands(item) == 2 ? " · Two-handed: enchantments count double" : "");
             GUI.Label(new Rect(467, 216, 473, 17), location + (locked ? " · Leave combat to enchant equipped gear" : ""), theme.Column);
 
             var currentCard = new Rect(WorkbenchX, 251, WorkbenchWidth, 122);
@@ -56,7 +56,7 @@ namespace AscendantRealms
                 : "Random core stat on first enchant");
             DrawAffixRow(312, "Secondary", enchanted ? EquipmentEnchantments.DescribeItemSecondary(item, enchantTarget.Quantity, current, tier)
                 : "Choose an effect below");
-            DrawAffixRow(340, "Tertiary", enchanted ? EquipmentEnchantments.DescribeTertiary(spellId, tier, includeSlot: false, rank: Math.Max(0, EquipmentFusion.RankOf(enchantTarget.Quantity)))
+            DrawAffixRow(340, "Tertiary", enchanted ? EquipmentEnchantments.DescribeTertiary(spellId, tier, includeSlot: false, rank: Math.Max(0, EquipmentFusion.RankOf(enchantTarget.Quantity)), hands: EquipmentEnchantments.Hands(item))
                 : "Equal chance for each eligible class or Atlas spell");
             if (enchanted && EnchantButton(new Rect(733, 254, 211, 24), "Remove · " + EnchantCost(0),
                 !locked && CanSpend(inventory, essence, 0), theme.Tab))
@@ -130,7 +130,7 @@ namespace AscendantRealms
             string gem = enchanted && !replace ? EquipmentEnchantments.UpgradeGem(targetTier) : null;
             bool affordable = CanSpend(inventory, essence, targetTier)
                 && (gem == null || EquipmentEnchantments.CountMaterial(inventory, gem) > 0);
-            string preview = EquipmentEnchantments.Description(choice, targetTier);
+            string preview = EquipmentEnchantments.Description(choice, targetTier, hands: EquipmentEnchantments.Hands(item));
             if (gem != null) preview += $"\n{EquipmentEnchantments.GemName(gem)} · {EquipmentEnchantments.CountMaterial(inventory, gem)}/1";
             GUI.Label(new Rect(417, 479, 302, 38), preview, theme.EnchantDetail);
             string action = !enchanted ? "Apply" : replace ? "Replace" : "Upgrade";

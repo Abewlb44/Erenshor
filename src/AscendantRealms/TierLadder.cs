@@ -95,7 +95,7 @@ namespace AscendantRealms
         }
 
         // Areas the character has long outgrown do not open tiers.
-        private static bool NearLevel(string scene, Stats player)
+        internal static bool NearLevel(string scene, Stats player)
         {
             var area = TravelZones.Find(scene);
             return area == null || area.MaxLevel <= 0 || area.MaxLevel >= (player?.Level ?? 1) - LevelsBelow;

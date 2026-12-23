@@ -509,7 +509,7 @@ namespace AscendantRealms
         }
 
         // The rank a contract's item comes at. Auras and anything else that cannot be fused have no ranks.
-        private static int QualityFor(Item item, Grade grade) => item == null || !EquipmentFusion.CanFuse(item)
+        internal static int QualityFor(Item item, Grade grade) => item == null || !EquipmentFusion.CanFuse(item)
             || item.RequiredSlot == Item.SlotType.Aura ? 1
             : EquipmentFusion.StandardQuality(new[] { 0, 1, 2, 4, 6, 5 }[(int)grade]);
 
@@ -626,7 +626,7 @@ namespace AscendantRealms
             return true;
         }
 
-        private static bool Give(Inventory inventory, List<(Item Item, int Count)> items, out string message)
+        internal static bool Give(Inventory inventory, List<(Item Item, int Count)> items, out string message)
         {
             message = null;
             items.RemoveAll(entry => entry.Item == null || entry.Count <= 0);

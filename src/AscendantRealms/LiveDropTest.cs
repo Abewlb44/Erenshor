@@ -1309,6 +1309,20 @@ namespace AscendantRealms
                 yield break;
             }
 
+            if (settings.TryGetValue("gear", out var gearSetting) && gearSetting == "1")
+            {
+                foreach (var step in GearTest.Steps(scene, tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            if (settings.TryGetValue("runs", out var runsSetting) && (runsSetting == "1" || runsSetting == "rush"))
+            {
+                foreach (var step in DungeonRunsTest.Steps(scene, tier, player, home, log, Check, runsSetting == "rush")) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             if (settings.TryGetValue("sync", out var syncSetting) && syncSetting == "1")
             {
                 foreach (var step in LevelSyncTest.Steps(scene, tier, player, home, harmony, log, Check)) yield return step;

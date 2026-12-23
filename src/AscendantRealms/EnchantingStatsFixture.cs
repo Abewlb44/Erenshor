@@ -228,7 +228,7 @@ namespace AscendantRealms
                         var enchanted = Variant(item, kind, tier);
                         Equip(slot, enchanted);
                         float delta = Affixes.RawBonus(player, kind) - before;
-                        if (Math.Abs(delta - Affixes.Percent(kind, tier)) >= .001f
+                        if (Math.Abs(delta - Affixes.Percent(kind, tier) * Affixes.Hands(item)) >= .001f
                             || string.IsNullOrEmpty(Affixes.DescribeItemSecondary(enchanted, 1, kind, tier)))
                             throw new InvalidOperationException($"{kind} tier {tier} did not equip or display correctly.");
                     }

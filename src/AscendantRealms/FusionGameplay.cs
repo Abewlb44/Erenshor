@@ -2027,6 +2027,7 @@ namespace AscendantRealms
             if (ally.MyStats.CurrentHP <= before) return false;
             int restored = ally.MyStats.CurrentHP - before;
             active?.RecordSpellHealing(masteryKey, restored, periodic);
+            if (!fromDamage) active?.ConsiderHealingResonance(ally, amount);
             active?.RecordMeter(masteryKey, active.CombatSpellName(masteryKey), restored, true);
             string healKind = critical > 1f ? " [Critical Heal]" : fromDamage ? $" [{damageHealLabel}]" : periodic ? " [Heal Tick]" : "";
             ReportSpellResult(active?.CombatSpellName(masteryKey),

@@ -53,7 +53,7 @@ namespace AscendantRealms
 
         internal static string DescribeForGear(string lore, Item item, int rank, Stats player)
         {
-            if (!Bonuses.TryGetValue(item.Id, out var bonus)) return lore;
+            if (!Bonuses.TryGetValue(EquipmentEnchantments.OriginalId(item), out var bonus)) return lore;
             return lore.Replace(Describe(bonus.Stat, bonus.Value),
                 $"{Describe(bonus.Stat, Amount(player, bonus.Stat, bonus.Value, rank))} · Mastery "
                 + $"{FusionGameplay.ItemEffectMasteryLevel(MasteryKey(bonus.Stat), player)}/50");
@@ -65,7 +65,7 @@ namespace AscendantRealms
             int seen = 0;
             foreach (var slot in wearer.MyStats.MyInv.EquipmentSlots)
             {
-                if (slot?.MyItem?.Id == null || !Bonuses.TryGetValue(slot.MyItem.Id, out var bonus)) continue;
+                if (slot?.MyItem?.Id == null || !Bonuses.TryGetValue(EquipmentEnchantments.OriginalId(slot.MyItem), out var bonus)) continue;
                 int bit = 1 << (int)bonus.Stat;
                 if ((seen & bit) != 0) continue;
                 seen |= bit;
@@ -80,7 +80,7 @@ namespace AscendantRealms
             foreach (var slot in stats.MyInv.EquipmentSlots)
             {
                 var item = slot?.MyItem;
-                if (item?.Id != null && Bonuses.TryGetValue(item.Id, out var bonus) && bonus.Stat == kind)
+                if (item?.Id != null && Bonuses.TryGetValue(EquipmentEnchantments.OriginalId(item), out var bonus) && bonus.Stat == kind)
                     total += Amount(stats, kind, bonus.Value, EquipmentFusion.RankOf(slot.Quantity));
             }
             return total;

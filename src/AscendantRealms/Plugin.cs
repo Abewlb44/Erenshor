@@ -96,6 +96,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      dungeonFinder.Update(GameData.PlayerStats);
      DungeonClear.Tick();
      TierBossMechanics.Tick();
+     DungeonRuns.Tick();
      DungeonTwists.Tick();
      Champions.Tick();
      ZoneEvents.Tick();
@@ -188,6 +189,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              DrawBossBanner();
              DungeonClear.Draw(skin, theme);
              ZoneEvents.Draw(skin, theme);
+             DungeonRuns.Draw(skin, theme);
              ContractTracker.Draw(skin, theme);
              CoopInvites.Draw(skin, theme);
              CoopTrade.Draw(skin, theme);
@@ -221,6 +223,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
  {
      if (!open && DungeonClear.Covers(position)) return true;
      if (!open && ZoneEvents.Covers(position)) return true;
+     if (!open && DungeonRuns.Covers(position)) return true;
      if (!open && ContractTracker.Covers(position)) return true;
      if (!open && CoopInvites.Covers(position)) return true;
      if (!open && CoopTrade.Covers(position)) return true;

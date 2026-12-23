@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using UnityEngine;
 
 namespace AscendantRealms
@@ -119,14 +120,18 @@ namespace AscendantRealms
         };
 
         // What the enchantment gives on an item of this fusion rank.
-        internal static float RankedPercent(Kind kind, int tier, int rank) => Percent(kind, tier) * EquipmentFusion.Power(rank);
+        internal static float RankedPercent(Kind kind, int tier, int rank, int hands = 1) => Percent(kind, tier) * hands * EquipmentFusion.Power(rank);
 
-        internal static string Description(Kind kind, int tier, int rank = 0)
+        // A two-handed weapon takes both hands, so its enchantments count twice: as much as two enchanted one-handers.
+        internal static int Hands(Item item) => item != null && (item.ThisWeaponType == Item.WeaponType.TwoHandMelee
+            || item.ThisWeaponType == Item.WeaponType.TwoHandStaff || item.ThisWeaponType == Item.WeaponType.TwoHandBow) ? 2 : 1;
+
+        internal static string Description(Kind kind, int tier, int rank = 0, int hands = 1)
         {
             bool flat = (kind >= Kind.Spellward && kind <= Kind.Voidward)
                 || kind == Kind.Siphoning || kind == Kind.Restoring || (kind >= Kind.Vitality && kind <= Kind.Assault);
             string effect = Effects[(int)kind];
-            float amount = RankedPercent(kind, tier, rank);
+            float amount = RankedPercent(kind, tier, rank, hands);
             if (kind == Kind.Siphoning && amount % 1f != 0f) effect += " on average";
             return $"{Name(kind)} {Roman(tier)} · +{amount:0.##}{(flat ? "" : "%")} {effect}";
         }
@@ -179,12 +184,12 @@ namespace AscendantRealms
                 return $"{Name(kind)} {Roman(tier)} · {Effects[(int)kind]} {BracketedStat(stat.Base, stat.Bonus, stat.Unit)}";
             if (kind == Kind.Assault)
             {
-                float raw = RankedPercent(kind, tier, rank);
+                float raw = RankedPercent(kind, tier, rank, Hands(item));
                 int applied = Mathf.RoundToInt(StackedBonus(kind, raw));
                 if (applied != Mathf.RoundToInt(raw))
                     return $"{Name(kind)} {Roman(tier)} · +{raw:0.##} base {Effects[(int)kind]} (+{applied} worn alone)";
             }
-            return Description(kind, tier, rank);
+            return Description(kind, tier, rank, Hands(item));
         }
 
         internal static string BracketedStat(int basis, int bonus, string unit = "")
@@ -195,8 +200,8 @@ namespace AscendantRealms
 
         internal static (string Field, int Base, int Bonus, string Unit) SecondaryItemStat(Item item, int quality, Kind kind, int tier)
         {
-            int onItem = Mathf.RoundToInt(Percent(kind, tier));
-            int bonus = Mathf.RoundToInt(RankedPercent(kind, tier, Math.Max(0, EquipmentFusion.RankOf(quality))));
+            int onItem = Mathf.RoundToInt(Percent(kind, tier)) * Hands(item);
+            int bonus = Mathf.RoundToInt(RankedPercent(kind, tier, Math.Max(0, EquipmentFusion.RankOf(quality)), Hands(item)));
             switch (kind)
             {
                 case Kind.Plated:
@@ -224,8 +229,25 @@ namespace AscendantRealms
         internal static int GoldCost(int tier) => GoldByTier[tier];
         private static bool IsNativeId(string id) => !string.IsNullOrEmpty(id) && id.Length <= 15 && id.All(ch => ch >= '0' && ch <= '9');
 
+        // This mod's own gear has underscores in its ids, so an enchanted piece carries them encoded.
+        private const char Encoded = 'x';
+        private static readonly Dictionary<string, string> EncodedIds = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        private static string EncodeOriginal(string id) => IsNativeId(id) ? id : Encoded + Convert.ToBase64String(Encoding.UTF8.GetBytes(id));
+
+        private static string DecodeOriginal(string text)
+        {
+            if (IsNativeId(text)) return text;
+            if (text.Length < 2 || text[0] != Encoded) return null;
+            if (EncodedIds.TryGetValue(text, out string known)) return known;
+            string id = null;
+            try { id = Encoding.UTF8.GetString(Convert.FromBase64String(text.Substring(1))); }
+            catch (FormatException) { }
+            return EncodedIds[text] = DungeonLoot.IsGearId(id) ? id : null;
+        }
+
         internal static string VariantId(string original, Kind kind, int tier) =>
-            FormattableString.Invariant($"{Prefix}{original}_{(int)kind}_{tier}");
+            FormattableString.Invariant($"{Prefix}{EncodeOriginal(original)}_{(int)kind}_{tier}");
 
         internal static string AffixId(string original, Kind kind, int tier, Primary primary, string spellId) =>
             FormattableString.Invariant($"{VariantId(original, kind, tier)}_{(int)primary}_{spellId}");
@@ -243,7 +265,8 @@ namespace AscendantRealms
             spellId = null;
             if (id == null || !id.StartsWith(Prefix, StringComparison.Ordinal)) return false;
             var parts = id.Substring(Prefix.Length).Split(new[] { '_' }, 5);
-            if ((parts.Length != 3 && parts.Length != 5) || !IsNativeId(parts[0])
+            string source = parts.Length == 3 || parts.Length == 5 ? DecodeOriginal(parts[0]) : null;
+            if (source == null
                 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int index) || index >= Kinds.Length
                 || !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedTier)
                 || parsedTier < 1 || parsedTier > MaxTier) return false;
@@ -254,7 +277,7 @@ namespace AscendantRealms
                 primary = (Primary)stat;
                 if (parts[4].Length != 0) spellId = parts[4];
             }
-            original = parts[0];
+            original = source;
             kind = (Kind)index;
             tier = parsedTier;
             return true;
@@ -265,7 +288,9 @@ namespace AscendantRealms
 
         internal static bool Eligible(Item item)
         {
-            if (item == null || item.Stackable || !IsNativeId(OriginalId(item))) return false;
+            if (item == null || item.Stackable) return false;
+            string id = OriginalId(item);
+            if (!IsNativeId(id) && !DungeonLoot.IsGearId(id)) return false;
             int slot = Convert.ToInt32(item.RequiredSlot);
             return slot >= 1 && slot <= 15 && Options(item).Any();
         }
@@ -371,12 +396,13 @@ namespace AscendantRealms
             result = UnityEngine.Object.Instantiate(template);
             result.Id = id;
             result.hideFlags = HideFlags.HideAndDontSave;
-            ApplyPrimary(result, primary, tier);
-            int points = Mathf.RoundToInt(Percent(kind, tier));
+            int hands = Hands(template);
+            ApplyPrimary(result, primary, tier, hands);
+            int points = Mathf.RoundToInt(Percent(kind, tier)) * hands;
             if (kind == Kind.Plated) result.AC += points;
             if (kind == Kind.Resonant) result.Res += points;
             result.name = result.ItemName = template.ItemName + EnchantedNameSuffix(kind, tier);
-            result.Lore = (template.Lore + "\n\n" + AffixLore(kind, tier, primary, spellId)).Trim();
+            result.Lore = (template.Lore + "\n\n" + AffixLore(kind, tier, primary, spellId, hands)).Trim();
             Variants[id] = result;
             return true;
         }
@@ -478,8 +504,8 @@ namespace AscendantRealms
                 slot.MyItem = after;
                 Invalidate();
                 inventory.UpdatePlayerInventory();
-                message = tier == 0 ? "Enchantment removed." : rerollSpell ? DescribeTertiary(spellId, tier)
-                    : rolledPrimary != Primary.None ? DescribePrimary(primary, tier) : Description(kind, tier) + " applied.";
+                message = tier == 0 ? "Enchantment removed." : rerollSpell ? DescribeTertiary(spellId, tier, hands: Hands(after))
+                    : rolledPrimary != Primary.None ? DescribePrimary(primary, tier, hands: Hands(after)) : Description(kind, tier, hands: Hands(after)) + " applied.";
                 return true;
             }
             catch (Exception exception)
@@ -549,12 +575,12 @@ namespace AscendantRealms
                 foreach (var slot in inventory.EquipmentSlots)
                     if (slot != null && slot.MyItem != null && ReadAffixes(slot.MyItem.Id, out _, out var active, out int tier, out _, out string spellId))
                     {
-                        int rank = Math.Max(0, EquipmentFusion.RankOf(slot.Quantity));
-                        Totals[(int)active] += RankedPercent(active, tier, rank);
+                        int rank = Math.Max(0, EquipmentFusion.RankOf(slot.Quantity)), hands = Hands(slot.MyItem);
+                        Totals[(int)active] += RankedPercent(active, tier, rank, hands);
                         if (spellId != null)
                         {
                             SpellPower.TryGetValue(spellId, out int total);
-                            SpellPower[spellId] = total + Mathf.RoundToInt(TertiaryAmount(tier) * EquipmentFusion.Power(rank));
+                            SpellPower[spellId] = total + Mathf.RoundToInt(TertiaryAmount(tier) * hands * EquipmentFusion.Power(rank));
                         }
                     }
                 DungeonLoot.AddAffixEnchantTotals(Totals);

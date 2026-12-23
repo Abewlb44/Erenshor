@@ -35,6 +35,13 @@ namespace AscendantRealms
 
         internal static long Today => (long)Math.Floor((DateTime.UtcNow - Epoch).TotalDays);
         internal static Twist Active => active;
+        // Every twist in force, one bit each: the day's, or the ones chosen for a dungeon run.
+        internal static int Mask { get; private set; }
+        internal static int Bit(Twist twist) => twist == Twist.None ? 0 : 1 << ((int)twist - 1);
+        private static bool Has(Twist twist) => (Mask & Bit(twist)) != 0;
+        internal static Twist[] Choices(string zone) => DungeonLoot.HasTable(zone) ? WithGear : Everywhere;
+        internal static int MaskFor(string zone) => Choices(zone).Sum(Bit);
+        internal static string Names(int mask) => string.Join(", ", WithGear.Where(twist => (mask & Bit(twist)) != 0));
         internal static long Day => day;
 
         internal static Twist For(string zone, long when)
@@ -71,6 +78,7 @@ namespace AscendantRealms
             if (GameData.PlayerStats == null || GameData.Zoning || GameData.InCharSelect || !DungeonClear.IsDungeon(place.name))
             {
                 if (scene != 0) { Foes.Clear(); scene = 0; active = Twist.None; }
+                Mask = 0;
                 return;
             }
             if (scene != place.handle)
@@ -82,9 +90,11 @@ namespace AscendantRealms
                 announced = false;
                 scanAt = Time.unscaledTime + 1.5f;
             }
-            if (active == Twist.None || Time.unscaledTime < scanAt) return;
+            var chosen = DungeonRuns.Mask(place);
+            Mask = chosen ?? Bit(active);
+            if (Mask == 0 || Time.unscaledTime < scanAt) return;
             scanAt = Time.unscaledTime + 2f;
-            if (!announced)
+            if (!announced && chosen == null)
             {
                 announced = true;
                 UpdateSocialLog.LogAdd($"Today's twist: {active}. {Describe(active)}", "yellow");
@@ -103,7 +113,7 @@ namespace AscendantRealms
                     || !DungeonClear.Combatant(npc)) continue;
                 Foes[character] = DungeonClear.Boss(npc, place.name);
                 // Each game awards its own player.
-                if (active == Twist.Relentless) Experience(character) += Mathf.RoundToInt(RelentlessExperience * Champions.NormalExperience(character));
+                if (Has(Twist.Relentless)) Experience(character) += Mathf.RoundToInt(RelentlessExperience * Champions.NormalExperience(character));
             }
         }
 
@@ -128,18 +138,21 @@ namespace AscendantRealms
 
         private static void Change(Character target, Character attacker, ref int damage, ref int baseDamage)
         {
-            if (active == Twist.None || Foes.Count == 0 || damage <= 0 || !Champions.Owner || TierBossMechanics.Resolving) return;
+            if (Mask == 0 || Foes.Count == 0 || damage <= 0 || !Champions.Owner || TierBossMechanics.Resolving) return;
             bool boss = false, attacks = attacker != null && Foes.TryGetValue(attacker, out boss), attacked = target != null && Foes.TryGetValue(target, out bool _);
             if (attacks == attacked) return;
             float factor = 1f;
             if (attacks)
             {
-                if (active == Twist.Brutal) factor = BrutalDamage;
-                else if (active == Twist.Tyrannical && boss) factor = TyrantDamage;
-                else if (active == Twist.Desperate && attacker.MyStats.CurrentHP < attacker.MyStats.CurrentMaxHP * DesperateBelow) factor = DesperateDamage;
+                if (Has(Twist.Brutal)) factor *= BrutalDamage;
+                if (Has(Twist.Tyrannical) && boss) factor *= TyrantDamage;
+                if (Has(Twist.Desperate) && attacker.MyStats.CurrentHP < attacker.MyStats.CurrentMaxHP * DesperateBelow) factor *= DesperateDamage;
             }
-            else if (active == Twist.Fortified) factor = FortifiedDamage;
-            else if (active == Twist.Tyrannical && Foes[target]) factor = TyrantGuard;
+            else
+            {
+                if (Has(Twist.Fortified)) factor *= FortifiedDamage;
+                if (Has(Twist.Tyrannical) && Foes[target]) factor *= TyrantGuard;
+            }
             if (factor == 1f) return;
             damage = Math.Max(1, Mathf.RoundToInt(damage * factor));
             baseDamage = Mathf.RoundToInt(baseDamage * factor);
@@ -147,31 +160,31 @@ namespace AscendantRealms
 
         private static void AfterHit(Character __instance, int __0, Character __3)
         {
-            if (active != Twist.Bloodthirsty || __0 <= 0 || __3 == null || __instance == null || __3 == __instance || !Champions.Owner || __instance.Invulnerable
+            if (!Has(Twist.Bloodthirsty) || __0 <= 0 || __3 == null || __instance == null || __3 == __instance || !Champions.Owner || __instance.Invulnerable
                 || TierBossMechanics.Resolving || !__3.Alive || !Foes.ContainsKey(__3) || Foes.ContainsKey(__instance)) return;
             __3.MyStats.HealMe(Math.Max(1, Mathf.RoundToInt(__3.MyStats.CurrentMaxHP * BloodHeal)));
         }
 
         private static void Quicken(Stats __instance)
         {
-            if (active == Twist.Relentless && Champions.Owner && __instance.Myself != null && Foes.ContainsKey(__instance.Myself)) AttackDelay(__instance) *= RelentlessDelay;
+            if (Has(Twist.Relentless) && Champions.Owner && __instance.Myself != null && Foes.ContainsKey(__instance.Myself)) AttackDelay(__instance) *= RelentlessDelay;
         }
 
         // --- The bonus ------------------------------------------------------------------------------------------------------
 
-        internal static float ChampionChance(float usual) => active == Twist.Brutal ? usual * 2f : usual;
-        internal static float GearChance(float usual) => active == Twist.Bloodthirsty ? Mathf.Min(1f, usual * GearFactor) : usual;
-        internal static float SignatureChance(float usual) => active == Twist.Tyrannical ? Mathf.Min(1f, usual * SignatureFactor) : usual;
+        internal static float ChampionChance(float usual) => Has(Twist.Brutal) ? usual * 2f : usual;
+        internal static float GearChance(float usual) => Has(Twist.Bloodthirsty) ? Mathf.Min(1f, usual * GearFactor) : usual;
+        internal static float SignatureChance(float usual) => Has(Twist.Tyrannical) ? Mathf.Min(1f, usual * SignatureFactor) : usual;
 
         internal static void EnrichGold(Character defeated, LootTable loot)
         {
-            if (active == Twist.Fortified && loot.MyGold > 0 && DungeonClear.IsDungeon(defeated.gameObject.scene.name)) loot.MyGold *= 2;
+            if (Has(Twist.Fortified) && loot.MyGold > 0 && DungeonClear.IsDungeon(defeated.gameObject.scene.name)) loot.MyGold *= 2;
         }
 
         // The extra piece in the clear chest.
         internal static Item ChestPiece(string zone, int tier)
         {
-            if (active != Twist.Desperate) return null;
+            if (!Has(Twist.Desperate)) return null;
             var player = GameData.PlayerStats;
             if (tier < 1) return DungeonLoot.RandomLevelPiece(zone, player);
             var slots = DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).OrderBy(_ => UnityEngine.Random.value);

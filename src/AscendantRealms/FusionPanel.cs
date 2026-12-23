@@ -242,7 +242,7 @@ namespace AscendantRealms
                 bool hasAffixes = EquipmentEnchantments.ReadAffixes(slot.MyItem.Id, out _, out _, out int tier, out var primary, out string spellId);
                 GUI.Label(new Rect(45, y + (hasAffixes ? 0 : 3), 484, hasAffixes ? 20 : 28), itemName, theme.RowName);
                 if (hasAffixes)
-                    GUI.Label(new Rect(45, y + 18, 484, 19), $"{EquipmentEnchantments.DescribePrimary(primary, tier, false)} · {EquipmentEnchantments.DescribeTertiary(spellId, tier, false)}");
+                    GUI.Label(new Rect(45, y + 18, 484, 19), $"{EquipmentEnchantments.DescribePrimary(primary, tier, false, EquipmentEnchantments.Hands(slot.MyItem))} · {EquipmentEnchantments.DescribeTertiary(spellId, tier, false, hands: EquipmentEnchantments.Hands(slot.MyItem))}");
                 string equipped = option.EquippedCopies > 0 ? $" · {option.EquippedCopies} equipped" : "";
                 GUI.Label(new Rect(532, y + 3, 205, 28), $"{option.Count} / {option.Required}{equipped}");
                 bool enabled = GUI.enabled;

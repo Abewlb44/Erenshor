@@ -391,12 +391,18 @@ namespace AscendantRealms
             reaverGlobalUntil = Time.time + ReaverGlobalCooldown;
             // Swing, throw or channel first; a thrown bolt resolves when it lands.
             float travel = KeystoneVisuals.ReaverCast(art, caster, target, ReaverSource(art), FamilyTint(art));
-            if (travel > .05f && target != null)
-                Schedule(player, travel, () =>
-                {
-                    if (target && target.Alive && player && player.Myself && player.Myself.Alive) ReleaseReaverArt(player, art, target);
-                });
-            else ReleaseReaverArt(player, art, target);
+            var previousResonance = resonanceCast;
+            resonanceCast = BeginKeystoneResonance(player, CombatSpellRecordKey(ReaverSpell(art)), ReaverSpell(art).SpellName);
+            try
+            {
+                if (travel > .05f && target != null)
+                    Schedule(player, travel, () =>
+                    {
+                        if (target && target.Alive && player && player.Myself && player.Myself.Alive) ReleaseReaverArt(player, art, target);
+                    });
+                else ReleaseReaverArt(player, art, target);
+            }
+            finally { resonanceCast = previousResonance; }
             AddMasteryExperience(caster, ReaverMasteryKey(art));
             // Builder → payoff combo: the next Detonator or Reaper within 6s deals 15% more; a different family adds a Soul.
             if (info.Role == ReaverRole.Builder) reaverCombo = (art, Time.time + ReaverComboWindow);
@@ -416,6 +422,7 @@ namespace AscendantRealms
             int amount = Mathf.Max(1, Mathf.RoundToInt(ReaverDamage(player, art, power, periodic) * ReaverMultiplier(art, foe)));
             int dealt = Hit(player.Myself, foe, amount, canOpen: true, type: school ?? ReaverArts[(int)art].School,
                 spellName: spell.SpellName, periodic: periodic, spellSource: spell);
+            ConsiderKeystoneResonance(resonanceCast, player.Myself, foe, dealt, school ?? ReaverArts[(int)art].School);
             if (dealt > 0 && ascensionUntil > Time.time)
                 player.HealMe(Mathf.Max(1, Pct(dealt, T(ReaverArt.ReapersAscension, 4) ? 15 : 10)));
             if (dealt > 0 && !foe.Alive) OnReaverKill(player, art, foe);

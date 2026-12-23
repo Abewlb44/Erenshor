@@ -391,8 +391,9 @@ namespace AscendantRealms
                 || loot.ActualDrops.Count != loot.ActualDropsQual.Count || (state.Traits & (Trait.Warlord | Trait.Secret | Trait.World)) == 0 && UnityEngine.Random.value >= OutdoorGearChance) return;
             var slots = DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).ToArray();
             if (slots.Length == 0) return;
-            var item = DungeonContracts.RewardItem(GameData.PlayerStats, slots[UnityEngine.Random.Range(0, slots.Length)], UnityEngine.Random.Range(1, 100000),
-                defeated.MyStats.Level);
+            int seed = UnityEngine.Random.Range(1, 100000);
+            var item = AreaLoot.Any(defeated.gameObject.scene.name, HeroicRewards.ActiveTier, GameData.PlayerStats, seed, defeated.MyStats.Level, DungeonContracts.Grade.Easy)
+                ?? DungeonContracts.RewardItem(GameData.PlayerStats, slots[UnityEngine.Random.Range(0, slots.Length)], seed, defeated.MyStats.Level);
             if (item == null) return;
             loot.ActualDrops.Add(item);
             loot.ActualDropsQual.Add(EquipmentFusion.CanFuse(item) ? EquipmentFusion.StandardQuality(1) : 1);

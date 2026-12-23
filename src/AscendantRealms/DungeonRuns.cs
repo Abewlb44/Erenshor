@@ -74,6 +74,8 @@ namespace AscendantRealms
         internal static GameObject Chest => chest;
         internal static int Coins => coins;
 
+        // A dungeon contract's run, daily or weekly.
+        internal static bool OnContract => Going && run.Trial != null;
         internal static bool Going => run != null && (run.Phase == Phase.Countdown || run.Phase == Phase.Running);
         internal static Phase Stage => run?.Phase ?? Phase.None;
         internal static int Waiting => waiting.Count;
@@ -243,6 +245,12 @@ namespace AscendantRealms
             {
                 run = null;
                 UpdateSocialLog.LogAdd("Dungeon contract: " + refused, "yellow");
+                return;
+            }
+            if (DungeonClear.ResetLocked is string locked)
+            {
+                run = null;
+                UpdateSocialLog.LogAdd("Dungeon run: starting one resets the area. " + locked, "yellow");
                 return;
             }
             if (!DungeonClear.BeginRun()) return;
@@ -450,15 +458,10 @@ namespace AscendantRealms
         {
             var (seals, essence) = Pay(scene, kind, tier, medal, twists);
             var grade = GradeOf(medal, twists);
-            string source = LevelSync.GearScene(scene);
-            if (!DungeonLoot.HasTable(source)) source = DungeonContracts.BestDungeon(player);
-            var items = new List<(Item, int)>();
-            foreach (var slot in DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).OrderBy(_ => UnityEngine.Random.value))
-            {
-                if (items.Count >= Pieces(medal, twists)) break;
-                var item = DungeonContracts.RewardFor(source, slot, tier, player, UnityEngine.Random.Range(1, 100000), Math.Max(1, player?.Level ?? 1), grade);
-                if (item != null) items.Add((item, DungeonContracts.QualityFor(item, grade)));
-            }
+            // What drops in this dungeon, on this tier.
+            string source = tier >= 1 && DungeonLoot.HasTable(scene) ? LevelSync.GearScene(scene) : scene;
+            var items = AreaLoot.Pieces(source, Pieces(medal, twists), tier, player, Math.Max(1, player?.Level ?? 1), grade, () => UnityEngine.Random.Range(1, 100000))
+                .Select(item => (item, DungeonContracts.QualityFor(item, grade))).ToList();
             return (seals, essence, items);
         }
 

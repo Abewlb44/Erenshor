@@ -11,6 +11,13 @@ namespace AscendantRealms
     // gear=1 in the live test: enchanting this mod's own gear, two-handed enchantments, cast speed and Resonance on keystones.
     internal static class GearTest
     {
+        private static readonly List<string> said = new List<string>();
+        private static void Hear(object __0)
+        {
+            if (__0 is string text) said.Add(text);
+            else if (__0 != null) said.Add(string.Join(" ", AccessTools.GetDeclaredFields(__0.GetType()).Where(field => field.FieldType == typeof(string)).Select(field => field.GetValue(__0))));
+        }
+
         internal static IEnumerable<object> Steps(string scene, int tier, Stats player, string home, Action<string> log, Action<bool, string> Check)
         {
             var bags = GameData.PlayerInv;
@@ -113,7 +120,7 @@ namespace AscendantRealms
             // --- Cast speed -------------------------------------------------------------------------------------------------
             var castTime = AccessTools.Field(typeof(CastSpell), "castTime");
             var target = player;
-            var spellToCast = GameData.SpellDatabase.SpellDatabase.Where(one => one != null && one.Type == Spell.SpellType.Heal && one.SpellChargeTime >= 60f && one.SpellChargeTime <= 300f && SpellConstellations.IsForClass(one, player.CharacterClass))
+            var spellToCast = GameData.SpellDatabase.SpellDatabase.Where(one => one != null && one.Type == Spell.SpellType.Heal && one.SpellChargeTime >= 60f && one.SpellChargeTime <= 300f && one.RequiredLevel <= player.Level && SpellConstellations.IsForClass(one, player.CharacterClass))
                 .OrderBy(one => one.SpellChargeTime).FirstOrDefault()
                 ?? GameData.SpellDatabase.SpellDatabase.Where(one => one != null && one.TargetDamage > 0 && one.SpellChargeTime >= 60f && one.SpellChargeTime <= 300f && one.RequiredLevel <= player.Level
                     && SpellConstellations.IsForClass(one, player.CharacterClass)).OrderByDescending(one => one.SpellChargeTime).First();
@@ -124,6 +131,12 @@ namespace AscendantRealms
             var times = new List<float>();
             var shown = new List<float>();
             var hero = GameData.PlayerInv.InvWindow;
+            foreach (var hook in HarmonyLib.Harmony.GetPatchInfo(AccessTools.GetDeclaredMethods(typeof(CastSpell)).First(one => one.Name == "StartSpell" && one.GetParameters().Length == 2)).Prefixes)
+                log($"  cast hook {hook.PatchMethod.DeclaringType?.Name}.{hook.PatchMethod.Name}");
+            var combatLog = AccessTools.GetDeclaredMethods(typeof(UpdateSocialLog)).First(one => one.Name == "CombatLogAdd");
+            said.Clear();
+            var listener = new HarmonyLib.Harmony("ascendant.geartest");
+            listener.Patch(combatLog, prefix: new HarmonyMethod(typeof(GearTest), nameof(Hear)));
             foreach (var weapon in new[] { single, Enchanted(single, EquipmentEnchantments.Kind.Swiftcast, 10) })
             {
                 Wear(primary, weapon);
@@ -147,6 +160,7 @@ namespace AscendantRealms
                     }
                     bool started = caster.MySpells.StartSpell(spellToCast, target);
                     float from = Time.time;
+                    if (!started) log($"  not cast: busy with {(AccessTools.Field(typeof(CastSpell), "CurrentlyCasting").GetValue(caster.MySpells) as Spell)?.SpellName ?? "nothing"}, alive {caster.Alive}, stunned {player.Stunned}, feared {player.Feared}, mana {player.CurrentMana}/{WorldrootGameplay.EffectiveCastingMana(spellToCast, player)}, type {spellToCast.Type}, self only {spellToCast.SelfOnly}, range {spellToCast.SpellRange}, for {string.Join("/", spellToCast.UsedBy.Select(one => one.name))}");
                     if (turn == 0) Check(started, $"casting {spellToCast.SpellName} ({spellToCast.SpellChargeTime / 60f:0.0#} s)");
                     while (caster.MySpells.isCasting() && Time.time - from < 12f) yield return null;
                     total += Time.time - from;
@@ -155,6 +169,8 @@ namespace AscendantRealms
                 times.Add(total / 2f);
                 shown.Add(WorldrootGameplay.CastSpeed(player));
             }
+            listener.UnpatchSelf();
+            log("  combat log: " + string.Join(" | ", said.Distinct().Take(8)));
             float expected = (1f - shown[1] / 100f) / (1f - shown[0] / 100f);
             log($"  cast speed {shown[0]:0.#}% -> {shown[1]:0.#}%, cast {times[0]:0.00} s -> {times[1]:0.00} s (x{times[1] / times[0]:0.00}, expected x{expected:0.00})");
             Check(shown[1] > shown[0] + 5f && times[0] > .5f && Mathf.Abs(times[1] / times[0] - expected) < .06f, "a real cast is as much faster as the sheet says");

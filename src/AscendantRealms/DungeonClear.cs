@@ -193,6 +193,16 @@ namespace AscendantRealms
             return (enemies, common, named.ToList());
         }
 
+        // The loot tables of everything that fights in an area, whatever the time of day.
+        internal static List<LootTable> DropTables(Scene scene)
+        {
+            var prefabs = (SpawnPointManager.SpawnPointsInScene ?? new List<SpawnPoint>()).Where(spawn => spawn != null && spawn.gameObject.scene == scene)
+                .SelectMany(spawn => (spawn.CommonSpawns ?? new List<GameObject>()).Concat(spawn.RareSpawns ?? new List<GameObject>()))
+                .Where(prefab => prefab != null).Distinct().Select(prefab => prefab.GetComponent<NPC>());
+            return prefabs.Concat(UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => npc.gameObject.scene == scene))
+                .Where(npc => CombatantInZone(npc, scene.name)).Select(npc => npc.GetComponent<LootTable>()).Distinct().ToList();
+        }
+
         // The ordinary enemies that live in many places of a zone, for contracts on them.
         internal static List<string> Locals(Scene scene)
         {
@@ -529,8 +539,27 @@ namespace AscendantRealms
             && owner.Myself != null && owner.Myself.Alive && !GameData.InCombat && !GameData.Zoning && !GameData.InCharSelect
             && sceneHandle == SceneManager.GetActiveScene().handle && zoneOwner;
 
+        // Why the area cannot be reset now although nothing else stands in the way: the respawns would feed a contract against the clock.
+        internal static string ResetLocked
+        {
+            get
+            {
+                string scene = SceneManager.GetActiveScene().name;
+                if (run == null || ShownComplete || ShownPercent >= 100) return null;
+                if (DungeonRuns.OnContract) return $"A dungeon contract is under way: clear the area to 100% first ({ShownPercent}% now), or give up the run.";
+                var timed = DungeonContracts.TimedHere(scene);
+                return timed == null ? null : $"{DungeonContracts.Title(timed)} is against the clock: clear the area to 100% first ({ShownPercent}% now), or abandon the contract.";
+            }
+        }
+
         private static bool ResetArea()
         {
+            if (ResetLocked is string locked)
+            {
+                confirmReset = false;
+                UpdateSocialLog.LogAdd("The area cannot be reset yet. " + locked, "yellow");
+                return false;
+            }
             if (!CanResetRun || Coop && !CoopDifficulty.CheckZoneOwner()) return false;
             resetSerial = UnityEngine.Random.Range(1, int.MaxValue);
             var scene = SceneManager.GetActiveScene();
@@ -583,11 +612,13 @@ namespace AscendantRealms
                 GUI.Label(new Rect(width - 135, 0, 43, 24), $"{ShownPercent}%", theme.ResourceAmount);
                 bool enabled = GUI.enabled;
                 GUI.enabled = enabled && CanResetRun && !confirming;
+                bool locked = ResetLocked != null;
                 if (Coop && !zoneOwner)
                     GUI.Label(new Rect(width - 72, 2, 72, 20), "Host resets", theme.Status);
-                else if (GUI.Button(new Rect(width - 88, 0, 88, 22), "Reset area", theme.Tab))
+                else if (GreyButton(new Rect(width - 88, 0, 88, 22), locked ? "At 100%" : "Reset area", theme.Tab, locked))
                 {
-                    if (run.HasKills || HasRewards || OthersHere) confirmReset = true;
+                    if (locked) ResetArea();
+                    else if (run.HasKills || HasRewards || OthersHere) confirmReset = true;
                     else ResetArea();
                 }
                 GUI.enabled = enabled;
@@ -633,6 +664,16 @@ namespace AscendantRealms
                         NearChest(owner) ? "Leave combat to open the chest" : "Clearance chest ready", theme.Status);
             }
             finally { GUI.EndGroup(); }
+        }
+
+        // Greyed, but a click still says why.
+        private static bool GreyButton(Rect at, string text, GUIStyle style, bool grey)
+        {
+            var plain = GUI.color;
+            if (grey) GUI.color = new Color(plain.r, plain.g, plain.b, plain.a * .55f);
+            bool pressed = GUI.Button(at, text, style);
+            GUI.color = plain;
+            return pressed;
         }
 
         private static void DrawChestLoot(Rect bounds, AtlasUiTheme theme)

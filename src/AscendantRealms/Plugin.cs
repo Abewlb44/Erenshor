@@ -108,6 +108,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      ZoneEvents.Tick();
      WorldBoss.Tick();
      BossBook.Tick();
+     AreaLoot.Tick();
      ZoneJournal.Tick();
      SecretBosses.Tick();
      IconExport.Tick();

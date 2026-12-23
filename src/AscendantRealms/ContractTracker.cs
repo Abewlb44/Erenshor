@@ -72,7 +72,7 @@ namespace AscendantRealms
             if (contract.Progress >= contract.Needed) return (where + " · beaten in time", AtlasBoardSkin.Muted);
             var left = DungeonContracts.SecondsLeft(contract);
             if (left == null) return ($"{where} · {limit}:00, starts at your first kill", AtlasBoardSkin.Muted);
-            if (left <= 0f) return ("Out of time. Reset the area to try again.", new Color(1f, .45f, .4f));
+            if (left <= 0f) return ("Out of time. Clear to 100%, then reset the area.", new Color(1f, .45f, .4f));
             return ($"{Clock(left.Value)} left{(contract.Deathless ? " · don't die" : "")}", left < 60f ? new Color(1f, .45f, .4f) : AtlasBoardSkin.Gold);
         }
 

@@ -168,6 +168,10 @@ namespace AscendantRealms
             return contract.Kind != Kind.Swift || swiftScene != contract.Scene ? (float?)null : Mathf.Max(0f, limit - (Time.unscaledTime - swiftStart));
         }
 
+        // A contract against the clock that is under way in this area, or ran out of time there before the area was cleared.
+        internal static Contract TimedHere(string scene) => active.FirstOrDefault(contract => contract.Scene == scene && TimeLimit(contract) > 0 && !contract.Done
+            && contract.Progress < contract.Needed && SecondsLeft(contract) != null);
+
         internal static float GrandSecondsLeft => (float)(WeekEpoch.AddDays(7 * (CurrentWeek + 1)) - DateTime.UtcNow).TotalSeconds;
 
         // A window that runs out starts over at once, not at the next kill.
@@ -280,7 +284,7 @@ namespace AscendantRealms
                 else if (swiftLate != scene)
                 {
                     swiftLate = scene;
-                    UpdateSocialLog.LogAdd($"Contract: {Title(contract)}. {(died ? "You died during this clear" : "Too slow")}: reset the area at the Dungeon Clear panel and try again"
+                    UpdateSocialLog.LogAdd($"Contract: {Title(contract)}. {(died ? "You died during this clear" : "Too slow")}: the area is clear, so reset it at the Dungeon Clear panel and try again"
                         + $" within {SwiftLimit(contract)} minutes of the first kill.", "yellow");
                 }
             }
@@ -474,7 +478,7 @@ namespace AscendantRealms
         {
             bool mine = active.Contains(contract);
             int tier = mine ? contract.Tier : ContractTier;
-            string key = FormattableString.Invariant($"{contract.Id}|{Synced(contract)}|{mine}|{contract.Slot}|{tier}|{player?.Level}|{contract.Cleared.Count}");
+            string key = FormattableString.Invariant($"{contract.Id}|{Synced(contract)}|{mine}|{contract.Slot}|{tier}|{player?.Level}|{contract.Cleared.Count}|{AreaLoot.Version}");
             if (previews.TryGetValue(key, out var reward)) return reward;
             if (previews.Count > 200) previews.Clear();
             return previews[key] = RewardOf(contract, player);
@@ -497,13 +501,14 @@ namespace AscendantRealms
             experienceScale *= experienceScale;
             string scene = contract.Kind == Kind.Grand
                 ? contract.Cleared.Where(DungeonLoot.HasTable).OrderBy(name => name, StringComparer.Ordinal).FirstOrDefault() ?? BestDungeon(player)
-                // An outgrown area done with level sync pays for the character's own level.
-                // The gear is from this area's dungeon or the ones around it.
-                : Synced(contract) ? BestDungeon(level) : AreaRewards.From(contract.Scene, contract.Id, level);
+                // An outgrown dungeon done with level sync drops, and pays, tiered pieces for the character's own level.
+                : Synced(contract) && tier >= 1 && DungeonLoot.HasTable(contract.Scene) ? BestDungeon(level) : contract.Scene;
             string area = contract.Kind == Kind.Grand ? null : contract.Scene;
             float Extra(AreaRewards.Extra extra) => AreaRewards.Share(area, extra);
             bool scrolls = Extra(AreaRewards.Extra.Scrolls) > 1f;
-            var item = player == null ? null : RewardFor(scene, contract.Slot, tier, player, contract.Id, level, contract.Grade);
+            // What the area itself drops: for the contract's slot, or for another when it has nothing for that one.
+            var item = player == null ? null : AreaLoot.Piece(scene, contract.Slot, tier, player, contract.Id, level, contract.Grade)
+                ?? AreaLoot.Any(scene, tier, player, contract.Id, level, contract.Grade) ?? RewardFor(scene, contract.Slot, tier, player, contract.Id, level, contract.Grade);
             return new Reward
             {
                 Tier = tier,
@@ -527,7 +532,7 @@ namespace AscendantRealms
             || item.RequiredSlot == Item.SlotType.Aura ? 1
             : EquipmentFusion.StandardQuality(new[] { 0, 1, 2, 4, 6, 5 }[(int)grade]);
 
-        private static DungeonLoot.PieceKind PieceFor(Grade grade) => grade switch
+        internal static DungeonLoot.PieceKind PieceFor(Grade grade) => grade switch
         {
             Grade.Easy => DungeonLoot.PieceKind.Trash,
             Grade.Medium => DungeonLoot.PieceKind.Trash,
@@ -604,20 +609,24 @@ namespace AscendantRealms
             _ => ShopEssence
         };
 
-        // What the seal shop of this area sells this player now: the pieces are from the dungeons in and around it, and change with
-        // the contracts.
+        // What the seal shop of this area sells this player now: what drops here, and for the slots it has nothing for, pieces from
+        // the dungeons around it. They change with the contracts.
         internal static Item ShopItem(Purchase what, Stats player, Item.SlotType slot, int stat)
         {
             int tier = ContractTier;
             return what switch
             {
-                Purchase.Piece => player == null ? null : RewardFor(AreaRewards.From(offerScene, CurrentPeriod * 5 + (int)slot * 3, Math.Max(1, player.Level)), slot, tier, player,
-                    CurrentPeriod * 101 + (int)slot * 7 + AreaRewards.Place(offerScene) * 13),
+                Purchase.Piece => player == null ? null : RewardFor(offerScene, slot, tier, player,
+                    CurrentPeriod * 101 + (int)slot * 7 + AreaRewards.Place(offerScene) * 13, ShopLevel(player)),
                 Purchase.Rebirth => FusionGameplay.ShopRebirthScroll(),
                 Purchase.Scroll => FusionGameplay.ContractStatScroll(stat, tier),
                 _ => EquipmentEnchantments.Essence()
             };
         }
+
+        // An outgrown area sells for its own level, unless level sync brings it up to the character's.
+        private static int ShopLevel(Stats player) => LevelSync.Active || !(TravelZones.Find(offerScene) is TravelZones.Area area) || area.MaxLevel <= 0
+            ? Math.Max(1, player.Level) : Math.Min(Math.Max(1, player.Level), area.MaxLevel + 3);
 
         internal static bool Buy(Purchase what, Item.SlotType slot, int stat, out string message, int wantedRank = 0)
         {
@@ -654,12 +663,15 @@ namespace AscendantRealms
             return true;
         }
 
-        // A contract dungeon's own tiered piece on Heroic Tiers, otherwise an ordinary item for the player.
+        // For one slot: what the area drops, else on Heroic Tiers a tiered piece from the dungeons around it, else an ordinary
+        // item for the player.
         internal static Item RewardFor(string scene, Item.SlotType slot, int tier, Stats player, long seed, int rewardLevel = 0, Grade grade = Grade.Easy)
         {
-            if (tier >= 1 && scene != null && DungeonLoot.HasTable(scene))
+            int level = rewardLevel > 0 ? rewardLevel : Math.Max(1, player.Level);
+            if (AreaLoot.Piece(scene, slot, tier, player, seed, level, grade) is Item local) return local;
+            if (tier >= 1 && scene != null && AreaRewards.From(scene, seed, level) is string near)
             {
-                var piece = DungeonLoot.ContractPiece(scene, slot, Math.Min(tier, 10), player.CharacterClass, seed, PieceFor(grade));
+                var piece = DungeonLoot.ContractPiece(near, slot, Math.Min(tier, 10), player.CharacterClass, seed, PieceFor(grade));
                 if (piece != null) return piece;
             }
             return RewardItem(player, slot, seed, rewardLevel, finest: grade >= Grade.Veteran);
@@ -798,8 +810,11 @@ namespace AscendantRealms
                     break;
                 }
             }
-            // Every offer pays for another slot, and one of them for the main hand.
+            // Every offer pays for another slot, and one of them for the main hand, as far as the area drops something for them.
+            AreaLoot.Read(SceneManager.GetActiveScene());
             var slots = SlotOrder(rotation * 31 + StableHash(scene) * 7L + StableHash(player.MyName ?? ""));
+            var dropped = slots.Where(slot => AreaLoot.Piece(scene, slot, ContractTier, player, 1, Math.Min(player.Level, area.MaxLevel + 3), Grade.Easy) != null).ToArray();
+            if (dropped.Length > 0) slots = dropped;
             if (slots.Length > 0 && result.Count > 0)
             {
                 int weapon = Array.IndexOf(slots, Item.SlotType.Primary), place = random.Next(result.Count);

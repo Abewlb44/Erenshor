@@ -256,8 +256,9 @@ public partial class AscendantRealmsPlugin
             if (offers.Length > 0 && player != null)
             {
                 string here = DungeonContracts.OfferScene;
-                string dungeons = DungeonContracts.ContractTier < 1 ? "" : LevelSync.Active ? $" Equipment from {DungeonContracts.ZoneName(DungeonContracts.BestDungeon(player))} (level sync)."
-                    : $" Equipment from {AreaRewards.DungeonNames(here, DungeonContracts.RewardLevel(offers[0], player))}.";
+                string dungeons = DungeonContracts.ContractTier >= 1 && DungeonContracts.Synced(offers[0]) && DungeonLoot.HasTable(here)
+                    ? $" Equipment from {DungeonContracts.ZoneName(DungeonContracts.BestDungeon(player))} (level sync)."
+                    : DungeonContracts.ContractTier >= 1 ? $" Equipment is what drops here, at Tier {DungeonContracts.ContractTier}." : " Equipment is what drops here.";
                 Text(new Rect(3, y, inner, 42), $"This area pays extra {AreaRewards.ExtraName(here)}; its scrolls are {AreaRewards.StatNames(here)}.{dungeons}", detail, AtlasBoardSkin.Gold);
                 y += 44;
             }
@@ -312,8 +313,8 @@ public partial class AscendantRealmsPlugin
             float y = 0;
             void Header(string text) { Text(new Rect(3, y + 4, inner, 22), text, detail, AtlasBoardSkin.Light); y += 32; }
             Header(tier >= 1 && dungeon.Length > 0
-                ? $"Equipment · Tier {tier}, from {dungeon}"
-                : "Equipment · for your level and class. New stock when the contracts change. Heroic Tiers sell tiered dungeon pieces.");
+                ? $"Equipment · Tier {tier}, what drops here. Slots it has nothing for come from nearby dungeons."
+                : "Equipment · what drops here, for your class. New stock when the contracts change. Heroic Tiers sell tiered pieces.");
             Text(new Rect(3, y + 2, 92, 24), "Fusion rank", detail, AtlasBoardSkin.Muted);
             float cell = Mathf.Min(46f, (inner - 250f) / 11f);
             for (int rank = 0; rank <= EquipmentFusion.MaxRank; rank++)

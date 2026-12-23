@@ -499,6 +499,13 @@ namespace AscendantRealms
             foreach (var slot in slots)
             {
                 if (items.Count == pay.Pieces) break;
+                var item = AreaLoot.Piece(zone, slot, tier, player, seed + (int)slot, Math.Min(player.Level, bossLevel + 5), DungeonContracts.Grade.Veteran);
+                if (item != null && items.All(entry => entry.Item1 != item)) items.Add((item, EquipmentFusion.CanFuse(item) ? EquipmentFusion.StandardQuality(pay.Fused) : 1));
+            }
+            // An area that drops too little for the class adds ordinary items of the level.
+            foreach (var slot in slots)
+            {
+                if (items.Count == pay.Pieces) break;
                 var item = DungeonContracts.RewardItem(player, slot, seed + (int)slot, Math.Min(player.Level, bossLevel + 5));
                 if (item != null && items.All(entry => entry.Item1 != item)) items.Add((item, EquipmentFusion.CanFuse(item) ? EquipmentFusion.StandardQuality(pay.Fused) : 1));
             }

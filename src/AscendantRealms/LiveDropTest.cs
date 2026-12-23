@@ -110,7 +110,12 @@ namespace AscendantRealms
             check(offers.Length >= 4, $"at least 4 offers ({offers.Length})");
             check(offers.All(offer => offer.Scene == scene), "every offer is for this area");
             log("  offered pieces: " + string.Join("; ", offers.Select(offer => { var paid = DungeonContracts.Preview(offer, player); return $"[{offer.Grade}] {DungeonContracts.SlotName(offer.Slot)} {DungeonContracts.RankedName(paid.Item, paid.Quality)}"; })));
-            check(offers.Select(offer => offer.Slot).Distinct().Count() == offers.Length && offers.Any(offer => offer.Slot == Item.SlotType.Primary), "the offers pay for different slots, one of them a weapon");
+            // The slots this area drops something for; an area with fewer than there are offers pays some of them twice.
+            var here = slots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm
+                && AreaLoot.Piece(scene, slot, DungeonContracts.ContractTier, player, 1, player.Level, DungeonContracts.Grade.Easy) != null).ToArray();
+            log("  slots with drops of this area: " + string.Join(", ", here.Select(DungeonContracts.SlotName)));
+            check(here.Length > 0 && offers.Select(offer => offer.Slot).Distinct().Count() == Math.Min(offers.Length, here.Length)
+                && (!here.Contains(Item.SlotType.Primary) || offers.Any(offer => offer.Slot == Item.SlotType.Primary)), "the offers pay for as many different slots as the area drops, and a weapon if it has one");
             check(DungeonContracts.ContractTier == 0 || offers.All(offer => DungeonLoot.IsDungeonGear(DungeonContracts.Preview(offer, player).Item)
                 && DungeonLoot.ItemTier(DungeonContracts.Preview(offer, player).Item) == DungeonContracts.ContractTier), "every offer shows a piece of this Heroic Tier");
             string lineup = string.Join(", ", offers.Select(offer => offer.Grade));
@@ -153,17 +158,18 @@ namespace AscendantRealms
             foreach (var grade in new[] { DungeonContracts.Grade.Easy, DungeonContracts.Grade.Medium, DungeonContracts.Grade.Veteran, DungeonContracts.Grade.Elite, DungeonContracts.Grade.Impossible })
             {
                 float total = 0; bool wearable = true; var names = new List<string>();
-                foreach (var slot in slots)
+                // Areas drop no charms and auras of their own, so no contract is made for those slots.
+                foreach (var slot in slots.Where(one => one != Item.SlotType.Aura && one != Item.SlotType.Charm))
                     for (int seed = 1; seed <= 3; seed++)
                     {
                         var paid = DungeonContracts.RewardOf(new DungeonContracts.Contract { Id = seed * 31, Kind = DungeonContracts.Kind.Cull, Grade = grade, Scene = scene, Needed = 1, Slot = slot }, player);
                         total += Worth(paid.Item, paid.Quality);
-                        wearable &= paid.Item != null && DungeonLoot.SlotFits(paid.Item.RequiredSlot, slot)
+                        wearable &= paid.Item != null && (here.Contains(slot) ? DungeonLoot.SlotFits(paid.Item.RequiredSlot, slot) : here.Any(other => DungeonLoot.SlotFits(paid.Item.RequiredSlot, other)))
                             && (paid.Item.Classes == null || paid.Item.Classes.Count == 0 || paid.Item.Classes.Contains(player.CharacterClass));
                         if (seed == 1) names.Add(DungeonContracts.RankedName(paid.Item, paid.Quality));
                     }
                 log($"  {grade} items, average worth {total / slots.Length / 3:0}: {string.Join("; ", names)}");
-                check(wearable, $"{grade}: every slot pays an item the class can wear");
+                check(wearable, $"{grade}: every slot pays an item the class can wear, of that slot where the area drops one");
                 check(total > last, $"{grade} items are better than the grade before");
                 last = total;
             }
@@ -1373,6 +1379,13 @@ namespace AscendantRealms
             if (settings.TryGetValue("ladder", out var ladderSetting) && ladderSetting == "1")
             {
                 foreach (var step in TierLadderTest.Steps(tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            if (settings.TryGetValue("arealoot", out var areaLootSetting) && areaLootSetting == "1")
+            {
+                foreach (var step in AreaLootTest.Steps(scene, tier, player, home, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

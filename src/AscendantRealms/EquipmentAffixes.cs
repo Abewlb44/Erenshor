@@ -111,6 +111,8 @@ namespace AscendantRealms
         internal static float SpellDamage(Stats stats, string spellId) => !string.IsNullOrEmpty(spellId)
             && RefreshBonuses(stats) && SpellPower.TryGetValue(spellId, out int percent) ? percent : 0f;
 
+        internal static string[] EnchantedSpells(Stats stats) => RefreshBonuses(stats) ? SpellPower.Keys.ToArray() : Array.Empty<string>();
+
         private static bool ValidSpellId(string id) => !string.IsNullOrEmpty(id) && id.Length <= 48 && id.All(ch =>
             ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch == '_');
     }

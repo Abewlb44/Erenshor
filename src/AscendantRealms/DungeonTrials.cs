@@ -223,14 +223,10 @@ namespace AscendantRealms
             int level = Math.Max(1, player.Level);
             var reward = RewardOf(trial, tier, level);
             var items = new List<(Item Item, int Quality)>();
-            string source = LevelSync.GearScene(scene);
-            if (!DungeonLoot.HasTable(source)) source = DungeonContracts.BestDungeon(player);
-            foreach (var slot in DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).OrderBy(_ => UnityEngine.Random.value))
-            {
-                if (items.Count >= reward.Pieces) break;
-                var item = DungeonContracts.RewardFor(source, slot, tier, player, UnityEngine.Random.Range(1, 100000), level, reward.Grade);
-                if (item != null) items.Add((item, EquipmentFusion.CanFuse(item) ? EquipmentFusion.StandardQuality(reward.Rank) : 1));
-            }
+            // What drops in this dungeon, on this tier.
+            string source = tier >= 1 && DungeonLoot.HasTable(scene) ? LevelSync.GearScene(scene) : scene;
+            foreach (var item in AreaLoot.Pieces(source, reward.Pieces, tier, player, level, reward.Grade, () => UnityEngine.Random.Range(1, 100000)))
+                items.Add((item, EquipmentFusion.CanFuse(item) ? EquipmentFusion.StandardQuality(reward.Rank) : 1));
             items.Add((EquipmentEnchantments.Essence(), reward.Essence));
             items.Add((EquipmentEnchantments.Material(EquipmentEnchantments.ContractMaterial(tier)), reward.Materials));
             foreach (int stat in Enumerable.Range(0, FusionGameplay.StatScrollStats).OrderBy(_ => UnityEngine.Random.value).Take(reward.Scrolls)) items.Add((FusionGameplay.ContractStatScroll(stat, tier), 1));

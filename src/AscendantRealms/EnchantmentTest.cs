@@ -95,6 +95,45 @@ namespace AscendantRealms
                 slot.Quantity = count;
             }
             Check(unseen.Count == 0, "the stat sheet shows every enchantment" + string.Join("", unseen.Select(name => " " + name)));
+            // Every spell an item can be enchanted for: its line appears, and moves as much as the cast itself.
+            {
+                var helm = fits.Values.First(item => item != null && item.RequiredSlot == Item.SlotType.Head);
+                var slot = bags.EquipmentSlots.First(one => one != null && one.ThisSlotType == Item.SlotType.Head);
+                var (was, count) = (slot.MyItem, slot.Quantity);
+                StatSheet.Row? Line(string name) => StatSheet.Read(player, world.CurrentAtlas, fusionGame).First(group => group.Title == StatSheet.SingleSpells)
+                    .Rows.Where(entry => entry.Name == name).Select(entry => (StatSheet.Row?)entry).FirstOrDefault();
+                float Shown(string id) => fusionGame.SpellRaises(player).Where(one => one.Id == id).Select(one => one.Percent).DefaultIfEmpty(-1f).First();
+                var ids = EquipmentEnchantments.TertiaryOptions(null);
+                var off = new List<string>();
+                foreach (string id in ids)
+                {
+                    string name = FusionGameplay.SpellNameFromId(id);
+                    int[] tiers = { 1, 10 };
+                    var shown = new float[2]; var cast = new float[2]; bool listed = true;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        wear(slot, GameData.ItemDB.GetItemByID(EquipmentEnchantments.AffixId(helm.Id, EquipmentEnchantments.Kind.Thrifty, tiers[i], EquipmentEnchantments.Primary.Charisma, id)));
+                        yield return null;
+                        shown[i] = Shown(id); cast[i] = fusionGame.SpellPayloadForTest(player, id);
+                        listed &= shown[i] > 0f && Line(name) != null;
+                    }
+                    float sheet = (100f + shown[1]) / (100f + shown[0]), real = cast[1] / cast[0];
+                    if (!listed || sheet <= 1f || Mathf.Abs(sheet / real - 1f) > .004f) off.Add($"{name} (sheet ×{sheet:0.000}, cast ×{real:0.000}, listed {listed})");
+                }
+                Check(ids.Length > 10 && off.Count == 0, $"each of {ids.Length} spells gets a line that follows its real damage" + string.Join("", off.Take(8).Select(one => " · " + one)));
+                string sample = ids.FirstOrDefault(id => FusionGameplay.SpellNameFromId(id) == "Wither") ?? ids[0];
+                wear(slot, GameData.ItemDB.GetItemByID(EquipmentEnchantments.AffixId(helm.Id, EquipmentEnchantments.Kind.Thrifty, tier, EquipmentEnchantments.Primary.Charisma, sample)));
+                yield return null;
+                foreach (var raise in fusionGame.SpellRaises(player).Take(6)) log($"  {raise.Name} +{raise.Percent:0.#}%: {raise.Detail}");
+                plugin.ShowStatSheetForTest(true, 0f);
+                yield return new WaitForSecondsRealtime(.6f);
+                ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-gear-stats-spells.png"));
+                yield return new WaitForSecondsRealtime(.4f);
+                plugin.ShowStatSheetForTest(false);
+                wear(slot, was);
+                slot.Quantity = count;
+                yield return null;
+            }
             foreach (float at in new[] { 0f, 2000f })
             {
                 plugin.ShowStatSheetForTest(true, at);
@@ -120,6 +159,8 @@ namespace AscendantRealms
                 float gain = read[kind]() - before, wanted = EquipmentEnchantments.Percent(kind, tier) * EquipmentEnchantments.Hands(item);
                 // A tenth of a 10% chance; stamina starts at 100.
                 if (kind == EquipmentEnchantments.Kind.Fateful) gain *= 10f;
+                // Tank classes start from more threat, and the bonus multiplies it.
+                if (kind == EquipmentEnchantments.Kind.Defiant && before > 0f) gain *= 100f / before;
                 bool fine = gain > 0f && gain <= wanted * 1.1f + 1f && gain >= wanted * .5f - 1f;
                 if (!fine) wrong++;
                 log($"  {(fine ? "" : "WRONG ")}{EquipmentEnchantments.Description(kind, tier, 0, EquipmentEnchantments.Hands(item))} on {item.RequiredSlot}: {gain:+0.##;-0.##}");

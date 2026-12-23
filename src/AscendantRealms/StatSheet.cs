@@ -40,6 +40,8 @@ namespace AscendantRealms
         private static readonly AccessTools.FieldRef<Stats, float> RunSpeed = AccessTools.FieldRefAccess<Stats, float>("actualRunSpeed");
         private static readonly AccessTools.FieldRef<Stats, float> WeaponHaste = AccessTools.FieldRefAccess<Stats, float>("seWeapHaste");
 
+        internal const string SingleSpells = "Damage by spell";
+
         internal static List<Group> Read(Stats player, GrandAtlas atlas, FusionGameplay fusion)
         {
             var groups = new List<Group>();
@@ -89,6 +91,11 @@ namespace AscendantRealms
                 schools.Percent(name, WorldrootGameplay.StackedSpellDamage(player, "-", false, stat), $"{name} spells deal this much more: your spell damage ({spellPower:0.#}%) plus the {name.ToLowerInvariant()} bonus ({WorldrootGameplay.SpellSchoolDamage(player, stat)}%).", tint);
             }
             schools.Percent("Elemental spells", Worn(EquipmentEnchantments.Kind.Primal), "On top of the school, for every spell of the elemental damage type.");
+
+            var single = Add(SingleSpells);
+            if (fusion != null)
+                foreach (var raise in fusion.SpellRaises(player)) single.Percent(raise.Name, raise.Percent, raise.Detail);
+            if (single.Rows.Count == 0) single.Line("No bonus found yet", "", "a spell is listed here once gear, a class signature, your Atlas or a fusion rank raises its damage.", idle: true);
 
             var defence = Add("Defence");
             float guard = atlas.Passive(AtlasStat.Guard) + Raw(EquipmentEnchantments.Kind.Guardian);
@@ -148,6 +155,7 @@ namespace AscendantRealms
                 role.Percent(name + " scaling", value, $"How much of your {name} your class turns into power. The highest is what your class wants most.", signed: false);
             if (atlas.IsReaver && fusion != null)
             {
+                role.Percent("Reaver damage", fusion.ReaverDamagePercent, "Raises every Reaver art: Souls held, Blood Pact and Reaper's Ascension together. A matching weapon style adds to it for its own arts.");
                 role.Percent("Soul bonus", FusionGameplay.HeldSoulPercent * fusion.ReaverSouls, $"{fusion.ReaverSouls} of {FusionGameplay.MaxSouls} Souls held. Each one raises Reaver spells by {FusionGameplay.HeldSoulPercent:0.#}%.");
             }
             foreach (var (stat, name) in new[] { (FusionGameplay.AuraStat.Damage, "holy, fire and physical damage"), (FusionGameplay.AuraStat.Healing, "healing"), (FusionGameplay.AuraStat.CastHaste, "cast speed"), (FusionGameplay.AuraStat.AttackHaste, "attack speed"),

@@ -19,6 +19,13 @@ namespace AscendantRealms
             var plugin = UnityEngine.Object.FindObjectOfType<AscendantRealmsPlugin>();
             var area = TravelZones.Find(scene);
             var secret = SecretBosses.In(scene);
+            // The test character's bags fill up from one test to the next.
+            foreach (var full in GameData.PlayerInv.StoredSlots.Where(slot => slot != null && !slot.TrashSlot && slot.MyItem != GameData.PlayerInv.Empty).Reverse().Take(16))
+            {
+                full.MyItem = GameData.PlayerInv.Empty;
+                full.Quantity = 0;
+                full.UpdateSlotImage();
+            }
 
             Check(ZoneJournal.Zones("").All(zone => SecretBosses.In(zone.Scene) != null), "every journal zone has a secret boss: missing "
                 + string.Join(", ", ZoneJournal.Zones("").Where(zone => SecretBosses.In(zone.Scene) == null).Select(zone => zone.Scene)));

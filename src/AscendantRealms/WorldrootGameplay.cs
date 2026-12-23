@@ -580,7 +580,9 @@ namespace AscendantRealms
             var effect = recipient.StatusEffects[effectIndex];
             var source = DamageTickCaster(effect);
             int before = recipient.CurrentHP;
+            WorldBoss.Ticking = effect.Owner != null ? effect.Owner : effect.CreditDPS != null ? effect.CreditDPS : source;
             int result = target.DamageMe(amount, fromPlayer, element, credit, offhand, critical, hate);
+            WorldBoss.Ticking = null;
             int dealt = before - Math.Max(0, recipient.CurrentHP);
             FusionGameplay.IgniteFromNativeTick(effect, source, target, dealt);
             FusionGameplay.ApplyBloodPactSpellTick(effect, source, target, dealt);
@@ -602,7 +604,9 @@ namespace AscendantRealms
                 amount = ScalePercent(amount, RebirthBonuses.DamagePercent(RebirthBonuses.OwnerStats(source)));
             }
             int before = recipient.CurrentHP;
+            WorldBoss.Ticking = effect.Owner != null ? effect.Owner : effect.CreditDPS != null ? effect.CreditDPS : source;
             int result = target.BleedDamageMe(amount, fromPlayer, credit);
+            WorldBoss.Ticking = null;
             int dealt = before - Math.Max(0, recipient.CurrentHP);
             if (dealt > 0 && recipient.CurrentHP <= 0)
                 FusionGameplay.ObserveBlightLethalHit(target);

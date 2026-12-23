@@ -15,7 +15,7 @@ namespace AscendantRealms
     internal static class Champions
     {
         [Flags]
-        internal enum Trait { None = 0, Vampiric = 1, Frenzied = 2, Warded = 4, Splitting = 8, Warlord = 16, Secret = 32 }
+        internal enum Trait { None = 0, Vampiric = 1, Frenzied = 2, Warded = 4, Splitting = 8, Warlord = 16, Secret = 32, World = 64 }
 
         internal const float Chance = .05f, Health = 1.8f, Damage = 1.2f, FrenzyDamage = 1.25f, FrenzyDelay = .6f, FrenzyBelow = .4f,
             ExperienceFactor = 2.5f, WardShare = .25f, WardAbsorb = .8f, VampireHeal = .02f, SplitHealth = .35f, GearChance = .6f, OutdoorGearChance = .3f;
@@ -24,6 +24,22 @@ namespace AscendantRealms
         // The roaming warlord of a zone event is a champion with two traits, far more health and twice a champion's experience.
         internal const float WarlordHealth = 3.5f, WarlordExperience = 5f;
         private const float WarlordSize = 1.35f, SecretSize = 1.5f;
+        internal const float WorldHeight = 9f;
+
+        internal static float Height(Character character)
+        {
+            float height = 0f;
+            foreach (var body in character.GetComponentsInChildren<Renderer>())
+                if (body.enabled && (body is SkinnedMeshRenderer || body is MeshRenderer)) height = Mathf.Max(height, body.bounds.size.y);
+            return height;
+        }
+
+        // A world boss towers over everyone, even if it was a faerie before.
+        private static float WorldScale(Character character)
+        {
+            float height = Height(character);
+            return height > .1f ? Mathf.Clamp(WorldHeight / height, 1.5f, 9f) : 2.6f;
+        }
         internal static readonly Color SecretColor = new Color(.78f, .32f, 1f);
 
         private sealed class State
@@ -71,7 +87,10 @@ namespace AscendantRealms
         internal static bool IsSplit(NPC npc) => Splits.Count > 0 && npc != null && Splits.Contains(npc);
         internal static bool IsChampion(Character character) => character != null && Living.ContainsKey(character);
         internal static bool IsSecret(Character character) => character != null && Living.TryGetValue(character, out var state) && (state.Traits & Trait.Secret) != 0;
-        internal static bool SecretHere => Living.Count > 0 && Living.Any(pair => pair.Key != null && pair.Key.Alive && (pair.Value.Traits & Trait.Secret) != 0);
+        internal static bool IsWorld(Character character) => character != null && Living.TryGetValue(character, out var state) && (state.Traits & Trait.World) != 0;
+        internal static bool GreatHere => Living.Count > 0 && Living.Any(pair => pair.Key != null && pair.Key.Alive && (pair.Value.Traits & (Trait.Secret | Trait.World)) != 0);
+        // Secret and world bosses have names of their own.
+        internal static string OwnName(Character character) => IsSecret(character) ? SecretBosses.In(character.gameObject.scene.name)?.Name : IsWorld(character) ? WorldBoss.NameIn(character.gameObject.scene.name) : null;
         internal static bool IsChampion(LootTable loot) => loot != null && Living.Count > 0 && IsChampion(loot.GetComponent<Character>());
         internal static Trait TraitsOf(Character character) => character != null && Living.TryGetValue(character, out var state) ? state.Traits : Trait.None;
         internal static float WardOf(Character character) => character != null && Living.TryGetValue(character, out var state) ? state.Ward : 0f;
@@ -89,9 +108,9 @@ namespace AscendantRealms
         }.Where(entry => (traits & entry.Trait) != 0).Select(entry => entry.Text));
 
         // What it is called: "Warded Champion", or "Warded Warlord".
-        internal static string Rank(Trait traits) => Title(traits) + ((traits & Trait.Secret) != 0 ? " Secret Boss" : (traits & Trait.Warlord) != 0 ? " Warlord" : " Champion");
+        internal static string Rank(Trait traits) => Title(traits) + ((traits & Trait.World) != 0 ? " World Boss" : (traits & Trait.Secret) != 0 ? " Secret Boss" : (traits & Trait.Warlord) != 0 ? " Warlord" : " Champion");
 
-        private static Color ColorOf(Trait traits) => (traits & Trait.Secret) != 0 ? SecretColor : (traits & Trait.Warlord) != 0 ? new Color(1f, .78f, .25f) : (traits & Trait.Vampiric) != 0 ? new Color(1f, .25f, .3f)
+        private static Color ColorOf(Trait traits) => (traits & Trait.World) != 0 ? WorldBoss.Tint : (traits & Trait.Secret) != 0 ? SecretColor : (traits & Trait.Warlord) != 0 ? new Color(1f, .78f, .25f) : (traits & Trait.Vampiric) != 0 ? new Color(1f, .25f, .3f)
             : (traits & Trait.Frenzied) != 0 ? new Color(1f, .58f, .16f) : (traits & Trait.Warded) != 0 ? new Color(.36f, .66f, 1f) : new Color(.5f, .95f, .4f);
 
         private static bool Zone(string name) => DungeonClear.IsDungeon(name) || DungeonClear.IsOutdoor(name);
@@ -100,7 +119,7 @@ namespace AscendantRealms
         private static bool Eligible(NPC npc, Character character, string zone) => Refusal(npc, character, zone) == null;
 
         // Why an enemy cannot be a champion, or null when it can.
-        internal static string Refusal(NPC npc, Character character, string zone)
+        internal static string Refusal(NPC npc, Character character, string zone, bool wounded = false)
         {
             if (!DungeonClear.Combatant(npc)) return "not an enemy";
             if (DungeonClear.Boss(npc, zone) || character.BossXp > 1f) return "boss";
@@ -110,7 +129,7 @@ namespace AscendantRealms
             if (character.QuestCompleteOnDeath != null || character.SpawnOnDeath != null || !string.IsNullOrEmpty(npc.SetAchievementOnDefeat)) return "quest target";
             var stats = character.MyStats;
             if (stats.Level < MinimumLevel) return "low level";
-            if (stats.CurrentHP < stats.CurrentMaxHP || npc.CurrentAggroTarget != null) return "in combat";
+            if (!wounded && stats.CurrentHP < stats.CurrentMaxHP || npc.CurrentAggroTarget != null) return "in combat";
             var prefab = PrefabOf(npc, out bool rare);
             if (prefab == null) return "no spawn point";
             if (rare) return "rare";
@@ -229,9 +248,10 @@ namespace AscendantRealms
         {
             var state = Living[character] = new State { Traits = traits };
             Seen.Add(character.MyNPC != null ? character.MyNPC.GetInstanceID() : 0);
-            bool warlord = (traits & Trait.Warlord) != 0, secret = (traits & Trait.Secret) != 0;
-            Experience(character) += state.Bonus = Mathf.RoundToInt(((secret ? SecretBosses.Experience : warlord ? WarlordExperience : ExperienceFactor) - 1f) * NormalExperience(character));
-            character.transform.localScale *= secret ? SecretSize : warlord ? WarlordSize : Size;
+            bool warlord = (traits & Trait.Warlord) != 0, secret = (traits & Trait.Secret) != 0, world = (traits & Trait.World) != 0;
+            // A world boss gives its experience to everyone at the end instead.
+            Experience(character) += state.Bonus = Mathf.RoundToInt(((world ? 1f : secret ? SecretBosses.Experience : warlord ? WarlordExperience : ExperienceFactor) - 1f) * NormalExperience(character));
+            character.transform.localScale *= world ? WorldScale(character) : secret ? SecretSize : warlord ? WarlordSize : Size;
             var color = Color.Lerp(Color.white, ColorOf(traits), .55f);
             var block = new MaterialPropertyBlock();
             foreach (var renderer in character.GetComponentsInChildren<Renderer>())
@@ -291,7 +311,8 @@ namespace AscendantRealms
                 float distance = Vector3.Distance(character.transform.position, me.transform.position);
                 if (distance > 60f) continue;
                 var plate = npc != null ? npc.NamePlateTxt : null;
-                string own = (state.Traits & Trait.Secret) != 0 ? SecretBosses.In(character.gameObject.scene.name)?.Full : null;
+                string own = (state.Traits & Trait.Secret) != 0 ? SecretBosses.In(character.gameObject.scene.name)?.Full
+                    : (state.Traits & Trait.World) != 0 ? WorldBoss.FullNameIn(character.gameObject.scene.name) : null;
                 // The game rewrites the name now and then.
                 if (plate != null && plate.text.IndexOf('\n') < 0)
                     plate.text = $"{own ?? plate.text}\n<size=75%><color=#{ColorUtility.ToHtmlStringRGB(Color.Lerp(ColorOf(state.Traits), Color.white, .25f))}>{Rank(state.Traits)}</color></size>";
@@ -319,7 +340,7 @@ namespace AscendantRealms
             if (Living.Count == 0 || !owner || damage <= 0 || TierBossMechanics.Resolving) return;
             if (attacker != null && attacker != target && Living.TryGetValue(attacker, out var champion))
             {
-                float factor = ((champion.Traits & Trait.Secret) != 0 ? SecretBosses.Damage : Damage) * (Frenzied(attacker, champion) ? FrenzyDamage : 1f);
+                float factor = ((champion.Traits & Trait.World) != 0 ? WorldBoss.Damage : (champion.Traits & Trait.Secret) != 0 ? SecretBosses.Damage : Damage) * (Frenzied(attacker, champion) ? FrenzyDamage : 1f);
                 damage = Mathf.RoundToInt(damage * factor);
                 baseDamage = Mathf.RoundToInt(baseDamage * factor);
             }
@@ -352,7 +373,7 @@ namespace AscendantRealms
         internal static void EnrichGold(Character defeated, LootTable loot)
         {
             if (ZoneJournal.Mastered(defeated.gameObject.scene.name)) loot.MyGold = Mathf.CeilToInt(loot.MyGold * (1f + ZoneJournal.MasteryGold));
-            if (IsChampion(defeated)) loot.MyGold = Math.Max(1, loot.MyGold) * (IsSecret(defeated) ? 4 * GoldFactor : GoldFactor);
+            if (IsChampion(defeated)) loot.MyGold = Math.Max(1, loot.MyGold) * (IsWorld(defeated) ? 15 * GoldFactor : IsSecret(defeated) ? 4 * GoldFactor : GoldFactor);
         }
 
         // Called as the corpse is made. Dungeons with gear of their own raise their drop chances instead (DropChance).
@@ -367,7 +388,7 @@ namespace AscendantRealms
                 state.Prefab = null;
             }
             if (DungeonLoot.HasTable(defeated.gameObject.scene.name) || loot.ActualDrops == null || loot.ActualDropsQual == null
-                || loot.ActualDrops.Count != loot.ActualDropsQual.Count || (state.Traits & (Trait.Warlord | Trait.Secret)) == 0 && UnityEngine.Random.value >= OutdoorGearChance) return;
+                || loot.ActualDrops.Count != loot.ActualDropsQual.Count || (state.Traits & (Trait.Warlord | Trait.Secret | Trait.World)) == 0 && UnityEngine.Random.value >= OutdoorGearChance) return;
             var slots = DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).ToArray();
             if (slots.Length == 0) return;
             var item = DungeonContracts.RewardItem(GameData.PlayerStats, slots[UnityEngine.Random.Range(0, slots.Length)], UnityEngine.Random.Range(1, 100000),
@@ -459,7 +480,7 @@ namespace AscendantRealms
             {
                 var parts = entry.Split(':');
                 if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)
-                    && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int traits) && traits > 0 && traits < 64) result[id] = (Trait)traits;
+                    && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int traits) && traits > 0 && traits < 128) result[id] = (Trait)traits;
             }
             return result;
         }

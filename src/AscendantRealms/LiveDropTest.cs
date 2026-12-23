@@ -1124,6 +1124,7 @@ namespace AscendantRealms
         {
             string scene = settings.TryGetValue("scene", out var s) ? s : "Glowmere";
             int tier = settings.TryGetValue("tier", out var t) ? int.Parse(t) : 5;
+            WorldBoss.Paused = true;
             string wantedClass = settings.TryGetValue("class", out var c) ? c : "Paladin";
             int pass = 0, fail = 0;
             void Check(bool ok, string what) { if (ok) pass++; else { fail++; log("FAIL: " + what); } }
@@ -1415,6 +1416,24 @@ namespace AscendantRealms
             if (settings.TryGetValue("bossfx", out var bossSetting) && bossSetting == "1")
             {
                 foreach (var step in BossLooksTest.Steps(scene, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+            if (settings.TryGetValue("worldfx", out var showSetting))
+            {
+                foreach (var step in WorldBossTest.Moves(scene, home, showSetting == "2" ? 2 : 1, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+            if (settings.TryGetValue("resist", out var resistSetting) && resistSetting == "1")
+            {
+                foreach (var step in ResistTest.Steps(player, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+            if (settings.TryGetValue("worldboss", out var giantSetting) && giantSetting == "1")
+            {
+                foreach (var step in WorldBossTest.Steps(scene, tier, player, home, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

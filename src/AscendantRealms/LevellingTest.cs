@@ -203,7 +203,7 @@ namespace AscendantRealms
                 yield return new WaitForSecondsRealtime(1f);
                 Check(Halves().Count(npc => npc.GetComponent<Character>().Alive) == 0, "halves do not split again");
             }
-            var list = Champions.ReadList("12:3,-4:8,x,7:0,9:99");
+            var list = Champions.ReadList("12:3,-4:8,x,7:0,9:199");
             Check(list.Count == 2 && list[12] == (Champions.Trait.Vampiric | Champions.Trait.Frenzied), "the co-op champion list reads back, ignoring damaged entries");
 
             // --- Drops at this tier: roll real loot tables many times ---

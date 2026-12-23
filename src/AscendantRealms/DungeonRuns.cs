@@ -204,7 +204,10 @@ namespace AscendantRealms
         internal static int GoldFor(int level, int tier, Medal medal, int twists, float share) =>
             Mathf.RoundToInt((60f + 14f * Mathf.Max(1, level)) * (1f + .35f * tier) * new[] { 1f, 1.8f, 3f, 5f, 8f }[ChestGrade(medal, twists)] * share);
 
-        private static void PlaceChest(int grade)
+        // Rewards that found no room elsewhere wait here too.
+        internal static void Hold(IEnumerable<(Item Item, int Count)> items) { waiting.AddRange(items); Save(); }
+
+        internal static void PlaceChest(int grade)
         {
             if (chest != null) UnityEngine.Object.Destroy(chest);
             var me = GameData.PlayerStats.Myself.transform;
@@ -664,7 +667,7 @@ namespace AscendantRealms
         };
 
         private static bool Ended => run?.Phase == Phase.Over && result != null && Time.unscaledTime < resultUntil;
-        private static bool HasPay => waiting.Count > 0 || coins > 0;
+        internal static bool HasPay => waiting.Count > 0 || coins > 0;
         private static bool Visible => !GameData.Zoning && !GameData.InCharSelect && path != null && (Going || Ended || HasPay || Returning);
         private static GUIStyle line;
         private static string takeMessage;
@@ -674,7 +677,7 @@ namespace AscendantRealms
             get
             {
                 float height = (Going || Ended ? run.Trial != null ? 76f : 58f : 0f) + (HasPay ? 34f : 0f) + (Returning ? 52f : 0f) + (confirmEnd && Going ? 30f : 0f) + 12f;
-                float top = DungeonClear.IsDungeon(SceneManager.GetActiveScene().name) ? DungeonClear.PanelBottom + 6f : 60f;
+                float top = Mathf.Max(DungeonClear.IsDungeon(SceneManager.GetActiveScene().name) ? 0f : 60f, WorldBoss.PanelBottom + 6f);
                 return new Rect((Screen.width - 292f) / 2f, top, 292f, height);
             }
         }

@@ -65,8 +65,25 @@ namespace AscendantRealms
             ["Woe"] = new Kit(A("Grief", Move.Mark), A("Lament", Move.Soak), A("Despair", Move.Nova)),
             ["Mourning"] = new Kit(A("Tears", Move.Scatter), A("Dirge", Move.Rally), A("Black Veil", Move.Donut)),
             ["Failed Cremation"] = new Kit(A("Ashfall", Move.Pool), A("Rekindle", Move.Ward), A("Immolate", Move.Nova)),
+            // World bosses: the names of the moves give them the element of the boss.
+            ["Vorgath"] = new Kit(A("Earthbreaker", Move.Slam), A("Raining Debris", Move.Scatter), A("Shatter the World", Move.Nova)),
+            ["Ulmireth"] = new Kit(A("Blood Rain", Move.Scatter), A("Feed", Move.Mend), A("Blood Tide", Move.Donut)),
+            ["Kharzul"] = new Kit(A("Fire from the Sky", Move.Scatter), A("Burning Ground", Move.Pool), A("Eruption", Move.Nova)),
+            ["Ysmera"] = new Kit(A("Drowning Pool", Move.Pool), A("Rising Tide", Move.Donut), A("Drown the World", Move.Nova)),
+            ["Thornmaw"] = new Kit(A("Thorn Volley", Move.Scatter), A("Wild Growth", Move.Mend), A("Ring of Thorns", Move.Donut)),
+            ["Ozrakhan"] = new Kit(A("Lightning Strikes", Move.Scatter), A("Cyclone", Move.Donut), A("Thunderclap", Move.Nova)),
+            ["Grimvald"] = new Kit(A("Crushing Step", Move.Slam), A("Iron Hide", Move.Ward), A("Earthquake", Move.Donut)),
+            ["Nethyra"] = new Kit(A("Shadow Mark", Move.Mark), A("Void Drain", Move.Drain), A("Outer Darkness", Move.Donut)),
+            ["Bol Tharok"] = new Kit(A("Bone Shards", Move.Scatter), A("Bone Ward", Move.Ward), A("Crushing Avalanche", Move.Nova)),
+            ["Seraxis"] = new Kit(A("Starfall", Move.Scatter), A("Falling Star", Move.Soak), A("Star Collapse", Move.Nova)),
+            ["Morvekh"] = new Kit(A("Plague Pool", Move.Pool), A("Infection", Move.Mark), A("Plague Breath", Move.Nova)),
+            ["Iskaldra"] = new Kit(A("Hail of Ice", Move.Scatter), A("Freezing Ring", Move.Donut), A("Blizzard", Move.Nova)),
             ["Ghost of Wyland Sercher"] = new Kit(A("Chill Touch", Move.Slam), A("Possess the Living", Move.Drain), A("Wyland's Last Watch", Move.Soak)),
         };
+
+        private const float GreatSize = 1.5f;
+        // A world boss is about nine metres tall: everything it does reaches further.
+        internal static float SizeOf(string boss) => WorldBoss.IsName(boss) ? GreatSize : 1f;
 
         private static readonly Kit Default = new Kit(A("Crushing Blow", Move.Slam), A("Rallying Ritual", Move.Rally), A("Last Stand", Move.Nova));
 
@@ -268,7 +285,7 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             var scene = SceneManager.GetActiveScene();
-            if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name) && !Champions.SecretHere)
+            if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name) && !Champions.GreatHere)
             {
                 if (Fights.Count > 0 || Telegraphs.Count > 0 || Pools.Count > 0 || channel != null) Reset();
                 return;
@@ -291,7 +308,7 @@ namespace AscendantRealms
                 scanAt = Time.unscaledTime + 2f;
                 bosses = UnityEngine.Object.FindObjectsOfType<NPC>()
                     .Where(npc => npc != null && npc.gameObject.scene == scene && DungeonClear.Combatant(npc)
-                        && (DungeonClear.Boss(npc, scene.name) || Champions.IsSecret(npc.GetComponent<Character>())))
+                        && (DungeonClear.Boss(npc, scene.name) || Champions.OwnName(npc.GetComponent<Character>()) != null))
                     .Select(npc => npc.GetComponent<Character>()).Where(character => character != null).ToList();
             }
             foreach (var boss in bosses)
@@ -308,9 +325,8 @@ namespace AscendantRealms
             UpdateChannel(player);
         }
 
-        // A secret boss fights under its own name.
-        private static string NameOf(NPC npc) => Champions.IsSecret(npc.GetComponent<Character>()) && SecretBosses.In(npc.gameObject.scene.name) is SecretBosses.Secret secret
-            ? secret.Name : DungeonClear.BossName(npc);
+        // Secret and world bosses fight under their own names.
+        private static string NameOf(NPC npc) => Champions.OwnName(npc.GetComponent<Character>()) ?? DungeonClear.BossName(npc);
 
         private static void RunFight(Character boss, Fight fight, int tier)
         {
@@ -318,7 +334,9 @@ namespace AscendantRealms
             if (stats == null) return;
             string name = NameOf(boss.MyNPC);
             var kit = KitOf(name);
-            if (tier >= FinalTier && !fight.LastStand && stats.CurrentHP <= stats.CurrentMaxHP * .4f)
+            // A world boss shows its last stand on every tier.
+            bool world = Champions.IsWorld(boss), gentleEnd = tier < FinalTier;
+            if ((tier >= FinalTier || world) && !fight.LastStand && stats.CurrentHP <= stats.CurrentMaxHP * .4f)
             {
                 fight.LastStand = true;
                 fight.NextFinal = Time.time + 2f;
@@ -327,19 +345,19 @@ namespace AscendantRealms
             bool busy = channel?.Boss == boss;
             if (!busy && Time.time >= fight.NextFirst)
             {
-                fight.NextFirst = Time.time + (fight.LastStand ? 11f : tier < BlowTier ? 22f : 16f);
+                fight.NextFirst = Time.time + (fight.LastStand && !gentleEnd ? 11f : tier < BlowTier ? 22f : 16f);
                 Use(boss, name, kit.First, tier < BlowTier);
             }
             if ((tier >= RitualTier || stats.Level >= SecondMoveLevel) && !busy && Time.time >= fight.NextSecond && (!kit.Second.Channel || channel == null))
             {
-                fight.NextSecond = Time.time + (fight.LastStand ? 22f : tier < RitualTier ? 38f : 30f);
+                fight.NextSecond = Time.time + (fight.LastStand && !gentleEnd ? 22f : tier < RitualTier ? 38f : 30f);
                 Use(boss, name, kit.Second, tier < RitualTier);
             }
             busy = channel?.Boss == boss;
             if (fight.LastStand && !busy && Time.time >= fight.NextFinal && (!kit.Final.Channel || channel == null))
             {
-                fight.NextFinal = Time.time + 14f;
-                Use(boss, name, kit.Final);
+                fight.NextFinal = Time.time + (gentleEnd ? 24f : 14f);
+                Use(boss, name, kit.Final, gentleEnd);
             }
         }
 
@@ -355,42 +373,43 @@ namespace AscendantRealms
             var target = boss.MyNPC.CurrentAggroTarget;
             var at = target != null ? target.transform.position : boss.transform.position;
             var players = NearbyPlayers(boss).ToList();
+            float size = SizeOf(name);
             switch (ability.Move)
             {
                 case Move.Slam:
-                    Hazard(Shape.Circle, name, ability.Name, at, 5f, 0f, 3f, 40, 0, null);
+                    Hazard(Shape.Circle, name, ability.Name, at, 5f * size, 0f, 3f, 40, 0, null);
                     break;
                 case Move.Scatter:
                     for (int i = 0; i < 3; i++)
                     {
                         var anchor = players.Count > 0 ? players[UnityEngine.Random.Range(0, players.Count)].transform.position : at;
-                        var spot = anchor + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * UnityEngine.Random.Range(0f, 3f);
-                        Hazard(Shape.Circle, name, ability.Name, spot, 3.5f, 0f, 3f, 30, 0, null);
+                        var spot = anchor + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * UnityEngine.Random.Range(0f, 3f) * size;
+                        Hazard(Shape.Circle, name, ability.Name, spot, 3.5f * size, 0f, 3f, 30, 0, null);
                     }
                     break;
                 case Move.Pool:
                     int burn = Gentle(6, gentleMove);
-                    StartPool(name, ability.Name, at, 4f, burn);
-                    Send("POOL", name, ability.Name, F(at.x), F(at.y), F(at.z), F(4f), burn.ToString(CultureInfo.InvariantCulture));
+                    StartPool(name, ability.Name, at, 4f * size, burn);
+                    Send("POOL", name, ability.Name, F(at.x), F(at.y), F(at.z), F(4f * size), burn.ToString(CultureInfo.InvariantCulture));
                     break;
                 case Move.Nova:
-                    Hazard(Shape.Circle, name, ability.Name, boss.transform.position, 8f, 0f, 3.5f, 45, 0, null);
+                    Hazard(Shape.Circle, name, ability.Name, boss.transform.position, 8f * size, 0f, 3.5f, 45, 0, null);
                     break;
                 case Move.Donut:
-                    Hazard(Shape.Donut, name, ability.Name, boss.transform.position, 16f, 4f, 3.5f, 40, 0, null);
+                    Hazard(Shape.Donut, name, ability.Name, boss.transform.position, 16f * size, 4f * size, 3.5f, 40, 0, null);
                     break;
                 case Move.Mark:
                 {
                     var marked = players.Count > 0 ? players[UnityEngine.Random.Range(0, players.Count)] : GameData.PlayerStats?.Myself;
                     string who = marked?.MyStats?.MyName;
                     if (who == null) break;
-                    Hazard(Shape.Mark, name, ability.Name, marked.transform.position, 5f, 0f, 5f, 20, 35, who);
+                    Hazard(Shape.Mark, name, ability.Name, marked.transform.position, 5f * size, 0f, 5f, 20, 35, who);
                     break;
                 }
                 case Move.Soak:
                 {
-                    var spot = boss.transform.position + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * 5f;
-                    Hazard(Shape.Soak, name, ability.Name, spot, 3f, 0f, 4f, 15, 40, null);
+                    var spot = boss.transform.position + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * 5f * size;
+                    Hazard(Shape.Soak, name, ability.Name, spot, 3f * size, 0f, 4f, 15, 40, null);
                     break;
                 }
                 default:
@@ -595,6 +614,8 @@ namespace AscendantRealms
             BlowLanded?.Invoke(boss);
         }
 
+        private static int HealFor(Character boss, int percent) => (int)(boss.MyStats.CurrentMaxHP * (long)percent / (Champions.IsWorld(boss) ? 500 : 100));
+
         private static void StartChannel(Character boss, string name, Ability ability)
         {
             var stats = boss.MyStats;
@@ -603,7 +624,8 @@ namespace AscendantRealms
             channel = new Channel
             {
                 Boss = boss, BossName = name, Name = ability.Name, Move = ability.Move, Ends = Time.time + seconds, StartHp = stats.CurrentHP,
-                Threshold = Mathf.Max(1, Mathf.RoundToInt(stats.CurrentMaxHP * (gentleMove ? ward ? .05f : .03f : ward ? .08f : .05f))),
+                // A world boss has so much health that a small part of it has to do.
+                Threshold = Mathf.Max(1, Mathf.RoundToInt(stats.CurrentMaxHP * (gentleMove ? ward ? .05f : .03f : ward ? .08f : .05f) * (Champions.IsWorld(boss) ? .25f : 1f))),
                 Gentle = gentleMove
             };
             ShowChannel(name, ability.Name, ability.Move, seconds);
@@ -649,14 +671,14 @@ namespace AscendantRealms
                         rallied++;
                     }
                     Empowered[boss] = Time.time + EmpowerSeconds;
-                    if (rallied == 0) stats.HealMe(stats.CurrentMaxHP * 8 / 100);
+                    if (rallied == 0) stats.HealMe(HealFor(boss, 8));
                     break;
                 }
                 case Move.Mend:
-                    stats.HealMe(stats.CurrentMaxHP * Gentle(15, gentle) / 100);
+                    stats.HealMe(HealFor(boss, Gentle(15, gentle)));
                     break;
                 case Move.Ward:
-                    stats.HealMe(stats.CurrentMaxHP * Gentle(12, gentle) / 100);
+                    stats.HealMe(HealFor(boss, Gentle(12, gentle)));
                     Empowered[boss] = Time.time + EmpowerSeconds;
                     break;
             }

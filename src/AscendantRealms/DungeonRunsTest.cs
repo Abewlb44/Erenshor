@@ -144,7 +144,7 @@ namespace AscendantRealms
             ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-runs-panel.png"));
             yield return new WaitForSecondsRealtime(.7f);
 
-            int seals = DungeonContracts.SealsAt(tier);
+            int seals = DungeonContracts.SealsAt(tier), levelBefore = player.Level;
             var due = DungeonRuns.Pay(scene, DungeonRuns.Kind.Timed, tier, DungeonRuns.Medal.Gold, DungeonRuns.Count(all));
             limit = Time.realtimeSinceStartup + 60f;
             for (int turn = 0; Time.realtimeSinceStartup < limit && DungeonRuns.Stage == DungeonRuns.Phase.Running; turn++)
@@ -159,7 +159,8 @@ namespace AscendantRealms
             int twistCount = DungeonRuns.Count(all), earned = DungeonRuns.Coins;
             var coffer = DungeonRuns.Chest != null ? DungeonRuns.Chest.GetComponent<ClearanceCoffer>() : null;
             Check(coffer != null && coffer.Grade == DungeonRuns.ChestGrade(DungeonRuns.Medal.Gold, twistCount) && !coffer.Opened && Vector3.Distance(coffer.transform.position, caster.transform.position) < 5f, $"a {(coffer != null ? ClearanceCoffer.Names[coffer.Grade] : "no chest")} stands by the player");
-            Check(earned > 0 && earned == DungeonRuns.GoldFor(player.Level, tier, DungeonRuns.Medal.Gold, twistCount, 1f), $"with {earned} gold in it");
+            Check(earned > 0 && Enumerable.Range(levelBefore, player.Level - levelBefore + 1).Any(level => earned == DungeonRuns.GoldFor(level, tier, DungeonRuns.Medal.Gold, twistCount, 1f)),
+                $"with {earned} gold in it, for level {levelBefore} to {player.Level}");
             Check(DungeonRuns.Returning && DungeonRuns.ReturnIn > 50f && DungeonRuns.Back.Scene == scene, $"and the way back is open ({DungeonRuns.ReturnIn:0} s)");
             bool richer = true;
             foreach (DungeonRuns.Medal medal in new[] { DungeonRuns.Medal.Silver, DungeonRuns.Medal.Gold })

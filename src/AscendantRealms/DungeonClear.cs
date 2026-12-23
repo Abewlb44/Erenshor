@@ -579,13 +579,13 @@ namespace AscendantRealms
                 float width = inner.width;
                 bool raid = IsRaid(SceneManager.GetActiveScene().name);
                 string title = outdoor ? "Zone Clear" : raid ? "Raid Clear" : "Dungeon Clear";
-                GUI.Label(new Rect(0, 0, width - 117, 24), title, theme.RowName);
-                GUI.Label(new Rect(width - 115, 0, 43, 24), $"{ShownPercent}%", theme.ResourceAmount);
+                GUI.Label(new Rect(0, 0, width - 137, 24), title, theme.RowName);
+                GUI.Label(new Rect(width - 135, 0, 43, 24), $"{ShownPercent}%", theme.ResourceAmount);
                 bool enabled = GUI.enabled;
                 GUI.enabled = enabled && CanResetRun && !confirming;
                 if (Coop && !zoneOwner)
                     GUI.Label(new Rect(width - 72, 2, 72, 20), "Host resets", theme.Status);
-                else if (GUI.Button(new Rect(width - 68, 0, 68, 22), "Reset area", theme.Tab))
+                else if (GUI.Button(new Rect(width - 88, 0, 88, 22), "Reset area", theme.Tab))
                 {
                     if (run.HasKills || HasRewards || OthersHere) confirmReset = true;
                     else ResetArea();

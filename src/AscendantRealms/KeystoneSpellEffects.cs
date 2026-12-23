@@ -326,7 +326,9 @@ namespace AscendantRealms
     {
         private static int active;
         private bool counted;
-        internal static bool AtCapacity => active >= 42;
+        // Boss moves tell the player where to stand: they are drawn even when a whole raid's spells fill the screen.
+        internal static bool Important;
+        internal static bool AtCapacity => active >= (Important ? 120 : 42);
         internal void StartTimer(float duration) { active++; counted = true; Destroy(gameObject, Mathf.Max(.12f, duration)); }
         private void OnDestroy() { if (counted) active--; }
     }

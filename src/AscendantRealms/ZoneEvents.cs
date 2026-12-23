@@ -93,7 +93,7 @@ namespace AscendantRealms
                 wait -= Time.deltaTime;
                 if (wait > 0f || Time.time < checkAt) return;
                 checkAt = Time.time + RetryAfter;
-                if (GameData.InCombat || !player.Myself.Alive || !Owner) return;
+                if (GameData.InCombat || !player.Myself.Alive || !Owner || WorldBoss.Here) return;
                 var kinds = new[] { Kind.Invasion, Kind.Warlord, Kind.Ritual }.OrderBy(_ => UnityEngine.Random.value);
                 if (kinds.Any(Start)) wait = -1f;
                 return;
@@ -107,7 +107,7 @@ namespace AscendantRealms
         // For the live test: the time runs out now.
         internal static void Expire() { if (current != null) current.Ends = Time.time; }
 
-        private static bool Owner => !CoopInvites.Running || CoopDifficulty.CheckZoneOwner();
+        internal static bool Owner => !CoopInvites.Running || CoopDifficulty.CheckZoneOwner();
 
         internal static void Reset()
         {
@@ -156,7 +156,8 @@ namespace AscendantRealms
         internal const float ExitDistance = 35f;
 
         // Ordinary enemies at rest that the player cannot see leave: the ones that could also become champions.
-        internal static List<NPC> Recruits(string zone, Stats player)
+        // Wounded and stronger ones too, if wanted: after a change of tier every enemy is below its new full health for a while.
+        internal static List<NPC> Recruits(string zone, Stats player, bool wounded = false)
         {
             var here = player.Myself.transform.position;
             var active = SceneManager.GetActiveScene();
@@ -165,10 +166,10 @@ namespace AscendantRealms
                 if (npc.gameObject.scene != active || Vector3.Distance(npc.transform.position, here) < RecruitDistance) return false;
                 var character = npc.GetComponent<Character>();
                 if (character?.MyStats == null || character.MyNPC == null || !character.Alive || character.MyStats.CurrentMaxHP <= 0
-                    || character.MyStats.Level > player.Level + 3 || Champions.IsChampion(character)
+                    || !wounded && character.MyStats.Level > player.Level + 3 || Champions.IsChampion(character)
                     || current != null && current.Members.Any(member => member.Character == character)) return false;
                 // Night enemies vanish in the morning.
-                return Champions.Refusal(npc, character, zone) == null && npc.GetSpawnPoint()?.NightSpawn != true;
+                return Champions.Refusal(npc, character, zone, wounded) == null && npc.GetSpawnPoint()?.NightSpawn != true;
             }).ToList();
         }
 
@@ -178,7 +179,7 @@ namespace AscendantRealms
             .ThenBy(npc => Vector3.Distance(npc.transform.position, site)).Take(count).ToList();
 
         // A place the player can walk to, away from guards, villagers and the ways out of the zone: fighting on one would end the event.
-        private static bool FindSite(Vector3 from, out Vector3 site)
+        internal static bool FindSite(Vector3 from, out Vector3 site)
         {
             site = default;
             if (!NavMesh.SamplePosition(from, out var start, 4f, NavMesh.AllAreas)) return false;
@@ -207,7 +208,7 @@ namespace AscendantRealms
             return length <= longest;
         }
 
-        private static Vector3 Around(Vector3 center, float angle, float radius)
+        internal static Vector3 Around(Vector3 center, float angle, float radius)
         {
             // Hills and rocks: turn a little, then come closer, until there is a way.
             foreach (float share in new[] { 1f, .75f, .5f })
@@ -427,9 +428,11 @@ namespace AscendantRealms
             UpdateSocialLog.LogAdd(text + " Join in, or ignore it.", "yellow");
         }
 
-        private static string Where(Vector3 from)
+        private static string Where(Vector3 from) => Where(current.At, from);
+
+        internal static string Where(Vector3 at, Vector3 from)
         {
-            var toward = Vector3.ProjectOnPlane(current.At - from, Vector3.up);
+            var toward = Vector3.ProjectOnPlane(at - from, Vector3.up);
             float distance = toward.magnitude;
             if (distance < 12f) return "right here";
             var view = Camera.main != null ? Camera.main.transform.forward : Vector3.forward;
@@ -438,32 +441,36 @@ namespace AscendantRealms
             return $"{distance:0} m {side}";
         }
 
+        // The game's own light beam marks a place from afar.
+        internal static GameObject LightBeam(Vector3 at, Color color, string name)
+        {
+            if (!(GameData.GM?.SpecialLootBeam is GameObject prefab)) return null;
+            var beam = UnityEngine.Object.Instantiate(prefab, at, prefab.transform.rotation);
+            beam.name = name;
+            foreach (var particle in beam.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var settings = particle.main;
+                settings.stopAction = ParticleSystemStopAction.None;
+                particle.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                settings.startColor = color;
+                settings.loop = true;
+                particle.Play(false);
+            }
+            var block = new MaterialPropertyBlock();
+            foreach (var renderer in beam.GetComponentsInChildren<ParticleSystemRenderer>(true))
+            {
+                if (renderer.sharedMaterial == null || !renderer.sharedMaterial.HasProperty(BeamTint)) continue;
+                renderer.GetPropertyBlock(block);
+                block.SetColor(BeamTint, new Color(1f, 1f, 1f, renderer.sharedMaterial.GetColor(BeamTint).a));
+                renderer.SetPropertyBlock(block);
+            }
+            return beam;
+        }
+
         private static void Show(Character me)
         {
             var color = ColorOf(current.Kind);
-            if (current.Beam == null && GameData.GM?.SpecialLootBeam is GameObject prefab)
-            {
-                // The game's own light beam marks the place from afar.
-                current.Beam = UnityEngine.Object.Instantiate(prefab, current.At, prefab.transform.rotation);
-                current.Beam.name = "Ascendant zone event";
-                foreach (var particle in current.Beam.GetComponentsInChildren<ParticleSystem>(true))
-                {
-                    var settings = particle.main;
-                    settings.stopAction = ParticleSystemStopAction.None;
-                    particle.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
-                    settings.startColor = color;
-                    settings.loop = true;
-                    particle.Play(false);
-                }
-                var block = new MaterialPropertyBlock();
-                foreach (var renderer in current.Beam.GetComponentsInChildren<ParticleSystemRenderer>(true))
-                {
-                    if (renderer.sharedMaterial == null || !renderer.sharedMaterial.HasProperty(BeamTint)) continue;
-                    renderer.GetPropertyBlock(block);
-                    block.SetColor(BeamTint, new Color(1f, 1f, 1f, renderer.sharedMaterial.GetColor(BeamTint).a));
-                    renderer.SetPropertyBlock(block);
-                }
-            }
+            if (current.Beam == null) current.Beam = LightBeam(current.At, color, "Ascendant zone event");
             if (current.Beam != null) current.Beam.transform.position = current.At;
             if (Time.time < ringAt || Vector3.Distance(me.transform.position, current.At) > 100f) return;
             ringAt = Time.time + 1.6f;
@@ -485,6 +492,8 @@ namespace AscendantRealms
                 return new Rect((Screen.width - width) / 2f, DungeonClear.PanelBottom + 6f, width, 58f);
             }
         }
+
+        internal static float PanelBottom => Visible ? Panel.yMax : DungeonClear.PanelBottom;
 
         internal static bool Covers(Vector2 mouse) => Visible && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
 

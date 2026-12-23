@@ -146,6 +146,8 @@ namespace AscendantRealms
                     Champions.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("EVENT|", StringComparison.Ordinal))
                     ZoneEvents.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
+                else if (zone && text.Substring(ZoneMarker.Length).StartsWith("WORLD|", StringComparison.Ordinal))
+                    WorldBoss.Receive(text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("CONTRACT|", StringComparison.Ordinal))
                     DungeonContracts.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("RUN|", StringComparison.Ordinal))

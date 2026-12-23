@@ -1386,6 +1386,12 @@ namespace AscendantRealms
             }
 
             // world=1: zone events outdoors, the day's twists in a dungeon, then stop.
+            if (settings.TryGetValue("halloween", out var halloweenSetting) && halloweenSetting == "1")
+            {
+                foreach (var step in HalloweenTest.Steps(home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             if (settings.TryGetValue("world", out var worldSetting) && worldSetting == "1")
             {
                 foreach (var step in WorldTest.Steps(scene, tier, player, home, harmony, log, Check)) yield return step;
@@ -1425,6 +1431,24 @@ namespace AscendantRealms
                     if (kinds.Length == 0 || kinds.All(k => k == "NPC" || k == "Character" || k == "Stats" || k.StartsWith("Sim", StringComparison.Ordinal))) continue;
                     log($"  trigger {trigger.name} [{string.Join(",", kinds)}] active={trigger.gameObject.activeInHierarchy} at {trigger.bounds.center}");
                 }
+                string PathOf(Transform at) { string text = at.name; for (var up = at.parent; up != null; up = up.parent) text = up.name + (up.gameObject.activeSelf ? "" : "(OFF)") + "/" + text; return text; }
+                foreach (var line in UnityEngine.Object.FindObjectsOfType<Zoneline>(true).Where(one => one.gameObject.scene.name == scene))
+                {
+                    var route = new UnityEngine.AI.NavMeshPath();
+                    bool ground = UnityEngine.AI.NavMesh.SamplePosition(line.transform.position, out var near, 12f, -1);
+                    bool from = UnityEngine.AI.NavMesh.SamplePosition(GameData.PlayerControl.transform.position, out var start, 12f, -1);
+                    if (ground && from) UnityEngine.AI.NavMesh.CalculatePath(start.position, near.position, -1, route);
+                    log($"  exit {PathOf(line.transform)} -> {line.DestinationZone} at {line.LandingPosition} active={line.gameObject.activeInHierarchy} collider={line.GetComponent<Collider>()?.enabled} way={(ground && from ? route.status.ToString() : "no ground")} at {line.transform.position} "
+                        + string.Join(" ", AccessTools.GetDeclaredFields(typeof(Zoneline)).Where(field => field.FieldType == typeof(bool) || field.FieldType == typeof(string) || field.FieldType == typeof(int) || field.FieldType == typeof(Item) || field.FieldType == typeof(Quest)).Select(field => field.Name + "=" + field.GetValue(line))));
+                    foreach (var solid in Physics.OverlapSphere(line.transform.position, 9f).Where(one => !one.isTrigger && one.GetComponentInParent<Character>() == null).Take(14))
+                        log($"      near: {PathOf(solid.transform)} [{string.Join(",", solid.GetComponents<MonoBehaviour>().Where(one => one != null).Select(one => one.GetType().Name))}]");
+                }
+                foreach (var off in UnityEngine.Object.FindObjectsOfType<Transform>(true).Where(one => one.gameObject.scene.name == scene && !one.gameObject.activeSelf && (one.parent == null || one.parent.gameObject.activeInHierarchy) && one.GetComponentInParent<Character>() == null && one.GetComponentInParent<Canvas>() == null).Take(60))
+                    log($"  off: {PathOf(off)} at {off.position} children={off.childCount} [{string.Join(",", off.GetComponents<MonoBehaviour>().Where(one => one != null).Select(one => one.GetType().Name))}]");
+                foreach (var special in UnityEngine.Object.FindObjectsOfType<Transform>(true).Where(one => one.gameObject.scene.name == scene && (one.name == "HALLOWEEN EVENT" || one.name == "NEW PORTAL" || one.name == "ToShivering")))
+                    log($"  special: {PathOf(special)} on={special.gameObject.activeInHierarchy} at {special.position}: " + string.Join(", ", special.Cast<Transform>().Take(40).Select(child => child.name + (child.gameObject.activeSelf ? "" : "(OFF)"))));
+                foreach (var door in behaviours.Where(one => one.GetType().Name.IndexOf("Door", StringComparison.OrdinalIgnoreCase) >= 0 || one.GetType().Name.IndexOf("Lock", StringComparison.OrdinalIgnoreCase) >= 0 || one.GetType().Name.IndexOf("Gate", StringComparison.OrdinalIgnoreCase) >= 0))
+                    log($"  door {PathOf(door.transform)} [{door.GetType().Name}] active={door.isActiveAndEnabled} at {door.transform.position} " + string.Join(" ", AccessTools.GetDeclaredFields(door.GetType()).Where(field => !field.IsStatic).Take(14).Select(field => field.Name + "=" + field.GetValue(door))));
                 foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>(true).Where(n => n.gameObject.scene.name == scene))
                 {
                     var who = npc.GetComponent<Character>();

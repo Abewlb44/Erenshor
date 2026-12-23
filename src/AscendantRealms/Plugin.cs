@@ -59,6 +59,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op map markers. " + exception); }
      try { CoopTrade.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op trading. " + exception); }
+     HalloweenEvent.Install();
      try { CoopInvites.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install co-op invites. " + exception); }
      try { DungeonRespawn.Install(atlasInput); }
@@ -99,6 +100,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      TierBossMechanics.Tick();
      DungeonTrials.Tick();
      DungeonRuns.Tick();
+     HalloweenEvent.Tick();
      DungeonTwists.Tick();
      Champions.Tick();
      ZoneEvents.Tick();

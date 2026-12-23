@@ -144,18 +144,30 @@ namespace AscendantRealms
             float factor = 1f;
             if (attacks)
             {
+                factor *= DungeonTrials.EnemyDamage(target);
                 if (Has(Twist.Brutal)) factor *= BrutalDamage;
                 if (Has(Twist.Tyrannical) && boss) factor *= TyrantDamage;
                 if (Has(Twist.Desperate) && attacker.MyStats.CurrentHP < attacker.MyStats.CurrentMaxHP * DesperateBelow) factor *= DesperateDamage;
             }
             else
             {
+                factor *= DungeonTrials.EnemyTaken(target);
                 if (Has(Twist.Fortified)) factor *= FortifiedDamage;
                 if (Has(Twist.Tyrannical) && Foes[target]) factor *= TyrantGuard;
             }
             if (factor == 1f) return;
             damage = Math.Max(1, Mathf.RoundToInt(damage * factor));
             baseDamage = Mathf.RoundToInt(baseDamage * factor);
+        }
+
+        internal static bool Knows(Character foe) => foe != null && Foes.ContainsKey(foe);
+
+        // A dungeon contract's curse: the dead enemy's friends recover.
+        internal static void HealNear(Character dead, float radius, float share)
+        {
+            if (dead == null || !Foes.ContainsKey(dead)) return;
+            foreach (var foe in Foes.Keys.Where(one => one != null && one != dead && one.Alive && one.MyStats != null && Vector3.Distance(one.transform.position, dead.transform.position) <= radius).ToArray())
+                foe.MyStats.HealMe(Math.Max(1, Mathf.RoundToInt(foe.MyStats.CurrentMaxHP * share)));
         }
 
         private static void AfterHit(Character __instance, int __0, Character __3)

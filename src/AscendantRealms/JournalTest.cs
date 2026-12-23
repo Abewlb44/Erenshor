@@ -224,6 +224,8 @@ namespace AscendantRealms
                 while (Time.realtimeSinceStartup < until && boss != null && boss.Alive)
                 {
                     moves |= fights.Contains(boss);
+                    // One that forgot the character is struck again, as a player would.
+                    if (!moves && boss.MyNPC.CurrentAggroTarget == null) foreach (var step in Engage(boss)) yield return step;
                     if (visit == 1 && moves) break;
                     if (banner.GetValue(null) is string text && banners.Add(text)) log("    banner: " + text);
                     if (visit == 0 && banners.Count(line => line.Contains(secret.Name) && !line.Contains("has found you")) > 0) break;

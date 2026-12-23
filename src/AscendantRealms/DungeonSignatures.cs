@@ -219,7 +219,8 @@ namespace AscendantRealms
         {
             if (spellId == null || !FusionTestSession.IsActive(caster)) return 0;
             RefreshAffixes();
-            float total = 0;
+            // Every elemental spell, whatever its school.
+            float total = type == GameData.DamageType.Elemental ? EquipmentEnchantments.Bonus(caster, EquipmentEnchantments.Kind.Primal) : 0f;
             foreach (var (effect, percent) in activeSignatures)
                 if (FusionGameplay.SignatureMatches(effect.Filter, effect.School, spellId, periodic, school, type)) total += percent;
             return Mathf.RoundToInt(total);

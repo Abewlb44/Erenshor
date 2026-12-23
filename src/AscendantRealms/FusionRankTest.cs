@@ -15,10 +15,10 @@ namespace AscendantRealms
             int level = 35;
             int Most(Item item, int quality) => new[] { item.MR, item.ER, item.PR, item.VR }.Max(value => item.CalcResists(value, quality));
             float previous = float.MaxValue;
-            foreach (int tier in new[] { 1, 3, 5, 7, 10 })
+            foreach (int tier in new[] { 0, 1, 3, 5, 7, 10 })
             {
                 var pieces = new List<Item>();
-                foreach (var item in DungeonLoot.SamplePieces(tier))
+                foreach (var item in tier == 0 ? GameData.ItemDB.ItemDB.Where(item => DungeonLoot.VanillaGear(item) && item.ItemLevel <= level) : DungeonLoot.SamplePieces(tier))
                 {
                     pieces.Add(item);
                     if (pieces.Count % 100 == 0) yield return null;
@@ -32,8 +32,8 @@ namespace AscendantRealms
                 float set = SetOf(1), setFused = SetOf(EquipmentFusion.StandardQuality(10));
                 log($"  Tier {tier}: {pieces.Count} pieces, average {pieces.Average(item => Most(item, 1)):0.0}, strongest {best.ItemName} {raw} ({Effective(raw):0}%), +10 {fused} ({Effective(fused):0}%);"
                     + $" best magic resist set {set:0} ({Effective(set):0}%), +10 {setFused:0} ({Effective(setFused):0}%)");
-                Check(pieces.Count > 100 && Effective(raw) <= 20f && Effective(fused) <= 40f, $"Tier {tier}: no single piece comes near the resistance cap");
-                Check(Effective(setFused) > 50f, $"Tier {tier}: a set built for a resistance still reaches the soft cap");
+                Check(pieces.Count > 100 && Effective(raw) <= 20f && Effective(fused) <= 30f, $"Tier {tier}: no single piece comes near the resistance cap");
+                Check(Effective(set) < 55f && Effective(setFused) > 35f && Effective(setFused) < 66f, $"Tier {tier}: a full set built for one resistance is worth it, well below the limit");
                 float share = Effective(100f);
                 Check(share < previous, $"100 resistance counts for less at Tier {tier} ({share:0}%)");
                 previous = share;
@@ -61,8 +61,8 @@ namespace AscendantRealms
                     {
                         var line = ranks.Select(rank => calc(item, value, EquipmentFusion.StandardQuality(rank))).ToArray();
                         if (item == vanilla && value >= 40) log($"  {name} {value}: {string.Join(" ", line)}");
-                        if (!(line[0] == value && Enumerable.Range(1, 10).All(r => line[r] > line[r - 1])
-                            && line[10] >= Mathf.FloorToInt(value * (name == "weapon damage" ? 1.45f : 1.9f)) && line[10] <= value * 2.3f + 60))
+                        if (!(line[0] == value && Enumerable.Range(1, 10).All(r => name == "resist" ? line[r] >= line[r - 1] && line[r] > value : line[r] > line[r - 1])
+                            && line[10] >= Mathf.FloorToInt(value * (name == "weapon damage" || name == "resist" ? 1.45f : 1.9f)) && line[10] <= value * 2.3f + 60))
                             Check(false, $"{item.ItemName} {name} {value} grows every rank: {string.Join(" ", line)}");
                     }
             Check(true, "stats, AC, HP, mana, Resonance, resists and weapon damage were read at every rank");

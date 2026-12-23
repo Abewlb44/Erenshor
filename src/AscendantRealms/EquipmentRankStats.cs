@@ -19,6 +19,9 @@ namespace AscendantRealms
         private static bool nativeRankValue;
         // Weapon damage also strengthens many skills and spells, so it grows half as fast.
         internal const float WeaponDamageGrowth = .5f;
+        // So do resistances, which are percentages: every slot can carry them.
+        private static int RankedResistance(int value, int rank) =>
+            value + Math.Max((rank + 1) / 2, (int)Math.Round(value * (double)EquipmentFusion.Growth(rank) * .5, MidpointRounding.AwayFromZero));
 
         // Erenshor adds about a point a rank, and nothing at all to weapon damage and Resonance. Every fused item grows by
         // EquipmentFusion.Growth on top of that, and never by less than a point a rank. Blessed and Ascended items already
@@ -27,6 +30,11 @@ namespace AscendantRealms
         {
             int rank = EquipmentFusion.RankOf(__1);
             if (nativeRankValue || __0 <= 0 || rank <= 0 || __instance.Stackable || __instance.RequiredSlot == 0 || (int)__instance.RequiredSlot == 16) return;
+            if (__originalMethod.Name == nameof(Item.CalcResists) && EquipmentFusion.StandardQuality(rank) == __1)
+            {
+                __result = RankedResistance(__0, rank);
+                return;
+            }
             float share = __originalMethod.Name == nameof(Item.CalcDmg) ? WeaponDamageGrowth : 1f;
             int growth = (int)Math.Round(__0 * (double)EquipmentFusion.Growth(rank) * share, MidpointRounding.AwayFromZero);
             bool standard = EquipmentFusion.StandardQuality(rank) == __1;

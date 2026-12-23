@@ -96,6 +96,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      dungeonFinder.Update(GameData.PlayerStats);
      DungeonClear.Tick();
      TierBossMechanics.Tick();
+     DungeonTrials.Tick();
      DungeonRuns.Tick();
      DungeonTwists.Tick();
      Champions.Tick();
@@ -148,6 +149,13 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (page < 0) atlasView.ResetKeystoneRankPreview();
      if (page >= 0) atlasView.fusionPanel.SelectTab(page);
      atlasView.open = true;
+ }
+
+ internal void ShowAltarForTest(ItemIcon slot, EquipmentEnchantments.Kind kind)
+ {
+     if (slot == null) { open = false; return; }
+     OpenInventoryWorkspace(3);
+     fusionPanel.ShowAltarForTest(slot, kind);
  }
 
  static bool GameEscapePressed(KeyCode key)

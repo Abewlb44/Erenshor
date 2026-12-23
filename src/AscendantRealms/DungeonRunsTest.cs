@@ -96,9 +96,9 @@ namespace AscendantRealms
 
             // Twists add up. The same hits, with the twists off and on.
             var foe = Alive().Where(npc => !DungeonClear.Boss(npc, scene) && npc.GetComponent<Character>().MyStats.CurrentMaxHP > 0).Select(npc => npc.GetComponent<Character>()).First();
-            // Small enough to stay under the game's cap for one hit.
-            const int blow = 50;
-            float Hurt(int mask, float health)
+            // Small enough to stay under the game's cap for one hit: found by lowering it until half of it hurts half as much.
+            int blow = 50;
+            float Hurt(int mask, float health, int hits = 40)
             {
                 setMask.Invoke(null, new object[] { mask });
                 bool safe = caster.Invulnerable;
@@ -106,7 +106,7 @@ namespace AscendantRealms
                 int own = player.CurrentHP;
                 double lost = 0;
                 foe.MyStats.CurrentHP = Mathf.Max(1, Mathf.RoundToInt(foe.MyStats.CurrentMaxHP * health));
-                for (int i = 0; i < 400; i++)
+                for (int i = 0; i < hits; i++)
                 {
                     player.CurrentHP = 1000000;
                     caster.MagicDamageMe(blow, false, GameData.DamageType.Magic, foe, 0f, blow);
@@ -119,7 +119,15 @@ namespace AscendantRealms
                 return (float)lost;
             }
             int desperate = DungeonTwists.Bit(DungeonTwists.Twist.Desperate);
-            float plain = Hurt(0, .2f), one = Hurt(brutal, .2f), both = Hurt(brutal | desperate, .2f);
+            while (blow > 1)
+            {
+                float whole = Hurt(brutal | desperate, .2f, 60);
+                blow /= 2;
+                if (Hurt(brutal | desperate, .2f, 60) < whole * .65f) break;
+            }
+            // In turns, so that anything changing over time touches all three alike.
+            float plain = 0f, one = 0f, both = 0f;
+            for (int round = 0; round < 40; round++) { plain += Hurt(0, .2f); one += Hurt(brutal, .2f); both += Hurt(brutal | desperate, .2f); }
             foe.MyStats.CurrentHP = foe.MyStats.CurrentMaxHP;
             log($"  hurt {plain:0}, Brutal x{one / plain:0.00}, with Desperate x{both / plain:0.00}");
             Check(Mathf.Abs(one / plain - DungeonTwists.BrutalDamage) < .08f, "one twist does its part");

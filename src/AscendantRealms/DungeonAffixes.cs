@@ -262,7 +262,7 @@ namespace AscendantRealms
         internal static float AffixAtlasBonus(AtlasStat stat)
         {
             RefreshAffixes();
-            return AffixAtlasTotals[(int)stat] + SignatureAtlasBonus(stat);
+            return AffixAtlasTotals[(int)stat] + SignatureAtlasBonus(stat) + EquipmentEnchantments.AtlasBonus(stat);
         }
 
         internal static void AddAffixEnchantTotals(float[] totals)
@@ -274,7 +274,7 @@ namespace AscendantRealms
         internal static float BlockChance()
         {
             RefreshAffixes();
-            return AtlasPassives.Taper(affixBlock, 15f, BlockCap - 15f);
+            return AtlasPassives.Taper(affixBlock + EquipmentEnchantments.RawBonus(GameData.PlayerStats, EquipmentEnchantments.Kind.Bulwark), 15f, BlockCap - 15f);
         }
 
         internal static void InstallAffixes(Harmony harmony)

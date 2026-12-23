@@ -291,6 +291,7 @@ namespace AscendantRealms
         internal static void ObserveKill(Character defeated)
         {
             var me = GameData.PlayerStats?.Myself;
+            DungeonTrials.FoeDied(defeated);
             if (defeated == null || me == null || defeated.MyNPC == null || !DungeonClear.Combatant(defeated.MyNPC)) return;
             if (Vector3.Distance(defeated.transform.position, me.transform.position) > 60f) return;
             string scene = defeated.gameObject.scene.name;

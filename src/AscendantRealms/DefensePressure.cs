@@ -3,15 +3,16 @@ using UnityEngine;
 namespace AscendantRealms
 {
     // Stronger enemies make your defences count for less, so resistances and armor cannot be overcapped late game.
-    //   Resistance: divided by 1 + 2.5% per attacker level above 10 + 35% per Heroic difficulty tier, before the resist soft cap.
-    //               Example: 95 resistance counts in full against a level 10 mob on normal, but as 59 against a level 35 one.
+    //   Resistance: divided by 1 + 2.5% per attacker level above 10 + 25% per Heroic difficulty tier, then turned into a
+    //               percentage that grows ever more slowly (RebirthBonuses.Resistance).
+    //               Example: 95 resistance stops 43% of a level 10 mob's magic on normal, and 34% of a level 35 one's.
     //   Armor:      divided by 1 + 15% per Heroic difficulty tier when it mitigates a hit. Higher-level mobs already
     //               cut armor's value in the base game, because their attack power rises.
     // Only your character and your companions are affected, the same characters the resist and armor soft caps apply to.
     internal static class DefensePressure
     {
         internal const int ReferenceLevel = 10;
-        private const float ResistPerLevel = .025f, ResistPerTier = .35f, ArmorPerTier = .15f;
+        private const float ResistPerLevel = .025f, ResistPerTier = .25f, ArmorPerTier = .15f;
         internal const int MaxTier = 10;
 
         internal static float Resist(int attackerLevel, int tier) =>

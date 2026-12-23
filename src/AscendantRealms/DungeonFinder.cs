@@ -57,20 +57,20 @@ namespace AscendantRealms
         }
 
         // Starts a dungeon run: to the entrance, also from inside the same dungeon, so everything is there again.
-        internal bool TryRun(Stats player, TravelZones.Area area, DungeonRuns.Kind kind, int mask, out string message)
+        internal bool TryRun(Stats player, TravelZones.Area area, DungeonRuns.Kind kind, int mask, out string message, DungeonTrials.Trial trial = null)
         {
             message = DungeonRuns.Block(area, kind) ?? TravelBlock(player);
             if (message != null) return false;
             if (SceneManager.GetActiveScene().name != area.Scene)
             {
                 if (!TryEnter(player, area, out message)) return false;
-                DungeonRuns.Prepare(area, kind, mask, stay: false);
+                DungeonRuns.Prepare(area, kind, mask, stay: false, trial);
                 return true;
             }
             // Other players here would be left behind: the area is only reset.
             bool stay = CoopInvites.Running && DungeonClear.PlayersHere(area.Scene).Any();
             if (!stay && !Travel(area.Scene, area.Entrance, area.Sun, area.Heading, out message)) return false;
-            DungeonRuns.Prepare(area, kind, mask, stay);
+            DungeonRuns.Prepare(area, kind, mask, stay, trial);
             return true;
         }
 
@@ -138,9 +138,9 @@ namespace AscendantRealms
 
 public partial class AscendantRealmsPlugin
 {
-    private static readonly string[] FinderTabs = { "Dungeons", "Raids", "Zone journal" };
+    private static readonly string[] FinderTabs = { "Dungeons", "Raids", "Zone journal", "Contracts" };
     private readonly DungeonFinder dungeonFinder = new DungeonFinder();
-    private bool showDungeonFinder, finderRaids, finderZones;
+    private bool showDungeonFinder, finderRaids, finderZones, finderTrials;
     private string finderSearch = "", finderMessage;
     private Vector2 finderScroll;
     private TravelZones.Area finderSelected;
@@ -157,7 +157,7 @@ public partial class AscendantRealmsPlugin
     internal void ShowFinderForTest(TravelZones.Area area)
     {
         open = showDungeonFinder = area != null;
-        finderRaids = finderJournal = finderZones = finderRuns = false;
+        finderRaids = finderJournal = finderZones = finderRuns = finderTrials = false;
         finderSelected = area;
     }
 
@@ -176,15 +176,21 @@ public partial class AscendantRealmsPlugin
         AtlasBoardSkin.Header(new Rect(21, 71, 1158, 41));
         Text(new Rect(40, 73, 600, 37), "Dungeon Finder", heading, AtlasBoardSkin.Light);
 
-        var difficulty = HeroicRewards.ActiveTier;
+        var difficulty = DungeonContracts.ContractTier;
         Text(new Rect(862, 75, 292, 32), difficulty == 0 ? "Normal difficulty" : $"Heroic Tier {difficulty}",
             detail, AtlasBoardSkin.Gold);
 
-        int tab = theme.Tabs(new Rect(41, 126, 330, 30), finderZones ? 2 : finderRaids ? 1 : 0, FinderTabs);
+        int tab = theme.Tabs(new Rect(41, 126, 400, 30), finderTrials ? 3 : finderZones ? 2 : finderRaids ? 1 : 0, FinderTabs);
         bool raids = tab == 1;
         finderZones = tab == 2;
-        string query = GUI.TextField(new Rect(484, 127, 217, 27), finderSearch, 72);
-        Text(new Rect(386, 126, 98, 30), "Find an area", detail, AtlasBoardSkin.Muted);
+        if (finderTrials != (tab == 3)) { finderTrials = tab == 3; trialMessage = null; }
+        if (finderTrials)
+        {
+            DrawDungeonTrials(player);
+            return;
+        }
+        string query = GUI.TextField(new Rect(550, 127, 151, 27), finderSearch, 72);
+        Text(new Rect(454, 126, 96, 30), "Find an area", detail, AtlasBoardSkin.Muted);
         if (finderRaids != raids || query != finderSearch)
         {
             finderRaids = raids;
@@ -303,7 +309,7 @@ public partial class AscendantRealmsPlugin
     {
         journalText ??= new GUIStyle(detail) { wordWrap = true, alignment = TextAnchor.UpperLeft };
         const float width = 655;
-        int tier = HeroicRewards.ActiveTier;
+        int tier = DungeonContracts.ContractTier;
         int kind = theme.Tabs(new Rect(40, 174, 260, 30), (int)runKind, new[] { "Timed run", "Boss rush" });
         if (kind != (int)runKind) { runKind = (DungeonRuns.Kind)kind; runMessage = null; }
         Text(new Rect(316, 174, 380, 30), $"{area.Name} · {TierLadder.TierName(tier)}", detail, AtlasBoardSkin.Gold);

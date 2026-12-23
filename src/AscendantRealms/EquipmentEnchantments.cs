@@ -17,7 +17,10 @@ namespace AscendantRealms
             Quickstrike, Vicious, Spellward, Elementward, Antivenom, Voidward, Fleet,
             Siphoning, Restoring, Hamstring, Steadfast, Farcast, Vitality, Reservoir,
             Striking, Plated, Resonant, Assault, Spellwoven, Lingering, Forceful, SpellPrecision, Withering, SpellFerocity,
-            Holy, Haste
+            Holy, Haste,
+            Stormbound, Blazing, Frostbound, Tidal, Venomous, Astral, Eldritch, Abyssal, Sanguine, Primal, Empowered, Focused,
+            Piercing, Unravelling, Flurry, Fateful, Brisk, Ironclad, Bulwark, Elusive, Thorned, Prismatic,
+            Renewing, Merciful, Thrifty, Packguard, Hearty, Feral, Savage, Rending, Leeching, Auric, Learned, Enduring, Defiant
         }
         internal const string EssenceId = "ar_enchanting_essence";
         internal const int MaxTier = 10;
@@ -48,6 +51,7 @@ namespace AscendantRealms
 
         internal static float Weight(Kind kind)
         {
+            if (ExtraOf(kind) is Extra extra) return extra.Weight;
             switch (kind)
             {
                 case Kind.Arcane:
@@ -73,7 +77,7 @@ namespace AscendantRealms
                 case Kind.Spellward:
                 case Kind.Elementward:
                 case Kind.Antivenom:
-                case Kind.Voidward:
+                case Kind.Voidward: return .3f;       // resistances taper from the first point
                 case Kind.Restoring: return .4f;
                 case Kind.Striking:
                 case Kind.Resonant:
@@ -108,6 +112,9 @@ namespace AscendantRealms
                 case Kind.Voidward:
                 case Kind.Restoring: return Mathf.Max(1f, Mathf.Round(value));
                 case Kind.Siphoning: return Mathf.Round(value * 4f) / 4f;
+                case Kind.Unravelling:
+                case Kind.Thorned:
+                case Kind.Prismatic: return Mathf.Max(1f, Mathf.Round(value));
                 default: return Mathf.Round(value * 2f) / 2f;
             }
         }
@@ -128,9 +135,8 @@ namespace AscendantRealms
 
         internal static string Description(Kind kind, int tier, int rank = 0, int hands = 1)
         {
-            bool flat = (kind >= Kind.Spellward && kind <= Kind.Voidward)
-                || kind == Kind.Siphoning || kind == Kind.Restoring || (kind >= Kind.Vitality && kind <= Kind.Assault);
-            string effect = Effects[(int)kind];
+            bool flat = IsFlat(kind);
+            string effect = EffectOf(kind);
             float amount = RankedPercent(kind, tier, rank, hands);
             if (kind == Kind.Siphoning && amount % 1f != 0f) effect += " on average";
             return $"{Name(kind)} {Roman(tier)} · +{amount:0.##}{(flat ? "" : "%")} {effect}";
@@ -139,13 +145,12 @@ namespace AscendantRealms
         // One stat line for a dungeon affix of this kind: the amount with its unit and what it does.
         internal static string AffixSummary(Kind kind, float amount)
         {
-            bool flat = (kind >= Kind.Spellward && kind <= Kind.Voidward)
-                || kind == Kind.Siphoning || kind == Kind.Restoring || (kind >= Kind.Vitality && kind <= Kind.Assault);
-            return $"+{amount:0.##}{(flat ? "" : "%")} {Effects[(int)kind]}";
+            return $"+{amount:0.##}{(IsFlat(kind) ? "" : "%")} {EffectOf(kind)}";
         }
 
         internal static string ItemStatClarification(Kind kind)
         {
+            if (ExtraOf(kind) is Extra extra) return extra.Note;
             switch (kind)
             {
                 case Kind.Arcane: return $"Damage over time uses {WorldrootGameplay.PeriodicSpellPowerPercent}% of this bonus. Direct heals and healing over time use one-third of this bonus.";
@@ -181,13 +186,13 @@ namespace AscendantRealms
             int rank = Math.Max(0, EquipmentFusion.RankOf(quality));
             var stat = SecondaryItemStat(item, quality, kind, tier);
             if (stat.Field != null)
-                return $"{Name(kind)} {Roman(tier)} · {Effects[(int)kind]} {BracketedStat(stat.Base, stat.Bonus, stat.Unit)}";
+                return $"{Name(kind)} {Roman(tier)} · {EffectOf(kind)} {BracketedStat(stat.Base, stat.Bonus, stat.Unit)}";
             if (kind == Kind.Assault)
             {
                 float raw = RankedPercent(kind, tier, rank, Hands(item));
                 int applied = Mathf.RoundToInt(StackedBonus(kind, raw));
                 if (applied != Mathf.RoundToInt(raw))
-                    return $"{Name(kind)} {Roman(tier)} · +{raw:0.##} base {Effects[(int)kind]} (+{applied} worn alone)";
+                    return $"{Name(kind)} {Roman(tier)} · +{raw:0.##} base {EffectOf(kind)} (+{applied} worn alone)";
             }
             return Description(kind, tier, rank, Hands(item));
         }
@@ -299,6 +304,7 @@ namespace AscendantRealms
 
         private static bool CanApply(Item item, Kind kind)
         {
+            if (ExtraOf(kind) is Extra extra) return Fits(extra, item);
             int slot = Convert.ToInt32(item.RequiredSlot);
             bool weapon = slot >= 13 && slot <= 15;
             var piece = (Item.SlotType)slot;
@@ -546,6 +552,17 @@ namespace AscendantRealms
                 case Kind.Steadfast:
                 case Kind.Farcast: return AtlasPassives.Taper(total, 5f, 10f);
                 case Kind.Siphoning: return AtlasPassives.Taper(total, 3f, 3f);
+                case Kind.Piercing:
+                case Kind.Elusive:
+                case Kind.Unravelling: return AtlasPassives.Taper(total, 10f, 15f);
+                case Kind.Thorned:
+                case Kind.Fateful:
+                case Kind.Merciful:
+                case Kind.Enduring:
+                case Kind.Defiant:
+                case Kind.Prismatic:
+                case Kind.Focused:
+                case Kind.Primal: return total;
                 case Kind.Restoring:
                 case Kind.Assault: return AtlasPassives.Taper(total, 7f, 7f);
                 case Kind.Vicious:

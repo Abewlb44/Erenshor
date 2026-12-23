@@ -54,7 +54,8 @@ namespace AscendantRealms
                 progress), 0, 100);
             int native = nativeHealingAscension
                 ? 20 * Mathf.Clamp(caster.MySkills?.GetAscensionRank(NativeAscensionId) ?? 0, 0, 3) : 0;
-            return (Mathf.Clamp((rating + RebirthBonuses.CriticalChance(caster.MyStats)) * .25f + native, 0,
+            return (Mathf.Clamp((rating + RebirthBonuses.CriticalChance(caster.MyStats)) * .25f + native
+                + EquipmentEnchantments.Bonus(caster.MyStats, EquipmentEnchantments.Kind.Merciful), 0,
                 RebirthBonuses.HealCriticalCap - exceptional), exceptional);
         }
 

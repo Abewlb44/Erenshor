@@ -96,6 +96,9 @@ namespace AscendantRealms
                 Check(EquipmentEnchantments.DescribeItemSecondary(primary.MyItem, 1, EquipmentEnchantments.Kind.Arcane, 5).Contains($"+{two:0.##}%"), $"{type}: and say so");
             }
 
+            // --- Every enchantment ------------------------------------------------------------------------------------------
+            foreach (var step in EnchantmentTest.Steps(player, Wear, pieces.Concat(GameData.ItemDB.ItemDB.Where(item => item != null)).ToList(), home, log, Check)) yield return step;
+
             // --- Cast speed -------------------------------------------------------------------------------------------------
             var castTime = AccessTools.Field(typeof(CastSpell), "castTime");
             var target = player;

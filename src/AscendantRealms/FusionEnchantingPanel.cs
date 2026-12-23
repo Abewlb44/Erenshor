@@ -104,20 +104,22 @@ namespace AscendantRealms
         {
             EnchantCard(new Rect(WorkbenchX, 381, WorkbenchWidth, 145), "Secondary enchantment");
             var options = EquipmentEnchantments.Options(item).ToArray();
-            int selected = Array.IndexOf(options, chosenEnchant ?? current);
-            if ((!enchanted && !chosenEnchant.HasValue) || selected < 0) selected = 0;
-            int columns = Math.Min(5, options.Length);
-            int rows = (options.Length + columns - 1) / columns;
-            for (int row = 0; row < rows; row++)
+            var choice = chosenEnchant ?? current;
+            if (!enchanted && !chosenEnchant.HasValue || !options.Contains(choice)) choice = options[0];
+            // One row of categories, and up to two rows with the effects of the open one.
+            var categories = options.Select(EquipmentEnchantments.CategoryOf).Distinct().OrderBy(category => category).ToArray();
+            int open = Array.IndexOf(categories, EquipmentEnchantments.CategoryOf(choice));
+            int turned = theme.Tabs(new Rect(417, 412, 529, 21), open, categories.Select(EquipmentEnchantments.CategoryName).ToArray(), gap: 4);
+            var effects = options.Where(kind => EquipmentEnchantments.CategoryOf(kind) == categories[turned]).ToArray();
+            if (turned != open) choice = effects[0];
+            const int columns = 6;
+            for (int start = 0; start < effects.Length; start += columns)
             {
-                int start = row * columns;
-                int count = Math.Min(columns, options.Length - start);
-                var labels = options.Skip(start).Take(count).Select(EquipmentEnchantments.Name).ToArray();
-                float width = (529f + 4f) * count / columns - 4f;
-                int clicked = theme.Tabs(new Rect(417, 412 + row * 23, width, 21), selected - start, labels, gap: 4);
-                if (clicked >= 0 && clicked < count) selected = start + clicked;
+                int count = Math.Min(columns, effects.Length - start), chosen = Array.IndexOf(effects, choice) - start;
+                int clicked = theme.Tabs(new Rect(417, 436 + start / columns * 22, 533f * count / columns - 4f, 20), chosen,
+                    effects.Skip(start).Take(count).Select(EquipmentEnchantments.Name).ToArray(), gap: 4);
+                if (clicked != chosen && clicked >= 0 && clicked < count) choice = effects[start + clicked];
             }
-            var choice = options[selected];
             chosenEnchant = choice;
 
             bool replace = enchanted && choice != current;

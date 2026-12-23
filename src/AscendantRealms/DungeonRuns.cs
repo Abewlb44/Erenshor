@@ -32,6 +32,11 @@ namespace AscendantRealms
         {
             internal int Id, Mask, Tier, Deaths, FromHandle, Handle, Done, Total;
             internal string Scene, Host;
+            // The dungeon contract it is run for, whether that can no longer be met, and whether it was.
+            internal DungeonTrials.Trial Trial;
+            internal bool Lost, Met;
+            // What the host told about their contract.
+            internal string Told;
             internal Kind Kind;
             internal Phase Phase;
             // When this phase began, and how long the run took once it is over.
@@ -60,7 +65,17 @@ namespace AscendantRealms
         internal static float Elapsed => run == null ? 0f : run.Phase == Phase.Over ? run.Time : run.Phase == Phase.Running ? Time.unscaledTime - run.Since + run.Deaths * DeathPenalty : 0f;
 
         internal static bool Runnable(string scene) => DungeonClear.IsDungeon(scene) && scene != "Detention"
-            && !(scene == DungeonLoot.IslandTombScene && HeroicRewards.ActiveTier == 0);
+            && !(scene == DungeonLoot.IslandTombScene && DungeonContracts.ContractTier == 0);
+
+        // The curses in force: those of the contract being run, until it is lost.
+        internal static DungeonTrials.Curse Curses => run?.Trial != null && run.Phase == Phase.Running && !run.Lost ? run.Trial.Curses : DungeonTrials.Curse.None;
+        internal static DungeonTrials.Trial Trial => run?.Trial;
+
+        internal static void AddWaiting(IEnumerable<(Item Item, int Quality)> items)
+        {
+            waiting.AddRange(items.Where(entry => entry.Item != null && entry.Quality > 0));
+            Save();
+        }
 
         // Dungeons known to have a single boss cannot be rushed.
         internal static bool CanRush(string scene) => TierBossMechanics.Bosses(scene).Count() != 1;
@@ -87,12 +102,12 @@ namespace AscendantRealms
             return null;
         }
 
-        internal static void Prepare(TravelZones.Area area, Kind kind, int mask, bool stay)
+        internal static void Prepare(TravelZones.Area area, Kind kind, int mask, bool stay, DungeonTrials.Trial trial = null)
         {
             var scene = SceneManager.GetActiveScene();
             run = new Run
             {
-                Id = UnityEngine.Random.Range(1, int.MaxValue), Scene = area.Scene, Kind = kind, Mask = mask & DungeonTwists.MaskFor(area.Scene), Tier = HeroicRewards.ActiveTier,
+                Id = UnityEngine.Random.Range(1, int.MaxValue), Scene = area.Scene, Kind = kind, Mask = mask & DungeonTwists.MaskFor(area.Scene), Tier = HeroicRewards.ActiveTier, Trial = trial,
                 Phase = Phase.Travelling, Since = Time.unscaledTime, FromHandle = stay ? 0 : scene.handle
             };
             result = null;
@@ -129,6 +144,7 @@ namespace AscendantRealms
             {
                 run.Deaths++;
                 UpdateSocialLog.LogAdd($"Dungeon run: a death costs {DeathPenalty:0} seconds.", "yellow");
+                if (run.Trial != null && !run.Lost) run.Lost = DungeonTrials.Died(run.Trial, run.Deaths);
             }
             wasAlive = alive;
             if (run.Phase == Phase.Countdown)
@@ -162,7 +178,14 @@ namespace AscendantRealms
                 UpdateSocialLog.LogAdd("Only the host of this dungeon can start a run.", "yellow");
                 return;
             }
-            if (HeroicRewards.ActiveTier != run.Tier) { run = null; return; }
+            // Towns can read a lower tier than the one chosen, so the dungeon's own counts.
+            run.Tier = HeroicRewards.ActiveTier;
+            if (run.Trial != null && DungeonTrials.Block(run.Trial, run.Tier) is string refused)
+            {
+                run = null;
+                UpdateSocialLog.LogAdd("Dungeon contract: " + refused, "yellow");
+                return;
+            }
             if (!DungeonClear.BeginRun()) return;
             run.Handle = scene.handle;
             run.Phase = Phase.Countdown;
@@ -178,7 +201,7 @@ namespace AscendantRealms
             if (run.Kind == Kind.Rush)
             {
                 var all = Rushable(scene);
-                if (all.Count < 2) { End("Fewer than two bosses are here now: no boss rush."); return; }
+                if (all.Count < 2) { if (run.Trial != null) DungeonTrials.NoRush(run.Trial); End("Fewer than two bosses are here now: no boss rush."); return; }
                 foreach (var one in all) bosses.Enqueue(one);
                 run.Total = all.Count;
                 (run.Gold, run.Silver) = RushTimes(run.Total);
@@ -192,6 +215,7 @@ namespace AscendantRealms
             run.Phase = Phase.Running;
             run.Since = Time.unscaledTime;
             tellAt = 0f;
+            if (run.Trial != null) DungeonTrials.Begun(run.Trial);
             TierBossMechanics.Announce("Go!", AtlasBoardSkin.Gold);
             UpdateSocialLog.LogAdd($"The clock is running. Gold: {ContractTracker.Clock(run.Gold)}, silver: {ContractTracker.Clock(run.Silver)}.", "yellow");
         }
@@ -277,6 +301,7 @@ namespace AscendantRealms
         {
             if (run == null) return;
             if (why != null) UpdateSocialLog.LogAdd("Dungeon run: " + why, "yellow");
+            if (run.Trial != null && run.Phase == Phase.Running) DungeonTrials.GivenUp(run.Trial, run.Lost);
             run.Time = Elapsed;
             run.Phase = Phase.Over;
             run.Won = false;
@@ -302,7 +327,8 @@ namespace AscendantRealms
             int twists = Count(run.Mask);
             bool record = Note(run.Scene, run.Kind, run.Tier, time, twists, medal);
             string pay;
-            if (!TierLadder.NearLevel(run.Scene, player) && !LevelSync.WholeVisit)
+            bool counts = TierLadder.NearLevel(run.Scene, player) || LevelSync.WholeVisit;
+            if (!counts)
                 pay = "This dungeon is far below your level, so it only counts for your records. Level sync makes it pay.";
             else
             {
@@ -314,7 +340,9 @@ namespace AscendantRealms
                 pay = $"{DungeonContracts.SealName(seals, run.Tier)}, {essence} essence and {items.Count} piece{(items.Count == 1 ? "" : "s")} of gear.";
             }
             Save();
-            result = $"{medal}! {ContractTracker.Clock(time)}{(record ? " · new record" : "")}";
+            if (run.Trial != null) run.Met = DungeonTrials.Finished(run.Trial, run.Scene, run.Tier, medal, run.Lost, counts) != null;
+            else if (run.Host != null && counts && run.Told != null && run.Told.Length == 3 && run.Told[0] == 'D' && run.Told[2] == '1') DungeonTrials.GuestMet(run.Told[1] - '0', run.Scene, run.Tier);
+            result = $"{medal}! {ContractTracker.Clock(time)}{(run.Trial != null ? run.Met ? " · contract met" : " · contract not met" : record ? " · new record" : "")}";
             resultUntil = Time.unscaledTime + 45f;
             TierBossMechanics.Announce($"{Name(run.Kind)} complete: {medal}!", ColorOf(medal));
             UpdateSocialLog.LogAdd($"{Name(run.Kind)} complete in {ContractTracker.Clock(time)}: {medal}{(record ? ", a new record" : "")}. {pay}", "yellow");
@@ -327,12 +355,12 @@ namespace AscendantRealms
 
         internal static (int Seals, int Essence) Pay(string scene, Kind kind, int tier, Medal medal, int twists)
         {
-            // Every twist adds something, also beyond the best grade.
+            // Every twist adds something, also beyond the best grade and where the amounts are small.
             float score = (int)medal - 1 + twists / 2f;
             Today();
             float share = (kind == Kind.Rush ? .6f : 1f) * (paidToday.Contains(scene + ":" + kind) ? .5f : 1f);
             return (Math.Max(1, Mathf.RoundToInt(Along(new[] { 1f, 2f, 3f, 5f, 10f }, score) * (1f + tier / 6f) * share)),
-                Math.Max(1, Mathf.RoundToInt(Along(new[] { 2f, 3f, 5f, 10f, 20f }, score) * (1f + .25f * tier) * share)));
+                Math.Max(1, Mathf.RoundToInt(Along(new[] { 2f, 3f, 5f, 10f, 20f }, score) * (1f + .25f * tier) * share)) + twists);
         }
 
         private static float Along(float[] steps, float at)
@@ -470,7 +498,8 @@ namespace AscendantRealms
         // --- Co-op ----------------------------------------------------------------------------------------------------------
 
         // The zone owner runs it. The others get its twists and clock, and their own reward and record at the end.
-        // RUN|scene|id|kind|twists|tier|phase|won|seconds|gold|silver|done|total
+        // RUN|scene|id|kind|twists|tier|phase|won|seconds|gold|silver|done|total|contract
+        // The contract is D, its grade and whether it was met.
         private static void Tell()
         {
             tellAt = Time.unscaledTime + 1f;
@@ -480,7 +509,8 @@ namespace AscendantRealms
 
         private static string Write() => string.Join("|", new object[]
             {
-                run.Id, (int)run.Kind, run.Mask, run.Tier, (int)run.Phase, run.Won ? 1 : 0, run.Phase == Phase.Countdown ? Time.unscaledTime - run.Since : Elapsed, run.Gold, run.Silver, run.Done, run.Total
+                run.Id, (int)run.Kind, run.Mask, run.Tier, (int)run.Phase, run.Won ? 1 : 0, run.Phase == Phase.Countdown ? Time.unscaledTime - run.Since : Elapsed, run.Gold, run.Silver, run.Done, run.Total,
+                run.Trial?.Daily == true ? $"D{(int)run.Trial.Grade}{(run.Met ? 1 : 0)}" : "-"
             }.Select(value => value is float number ? number.ToString("0.#", CultureInfo.InvariantCulture) : Convert.ToString(value, CultureInfo.InvariantCulture)));
 
         private static float[] Numbers(string[] parts)
@@ -516,6 +546,7 @@ namespace AscendantRealms
             run.Done = (int)told[9];
             run.Total = (int)told[10];
             run.Seen = Time.unscaledTime;
+            run.Told = parts.Length > 13 ? parts[13] : null;
             if (phase == Phase.Over)
             {
                 if (told[5] == 1f) Finish(told[6]);
@@ -553,7 +584,7 @@ namespace AscendantRealms
         {
             get
             {
-                float height = (Going || Ended ? 58f : 0f) + (waiting.Count > 0 ? 34f : 0f) + (confirmEnd && Going ? 30f : 0f) + 12f;
+                float height = (Going || Ended ? run.Trial != null ? 76f : 58f : 0f) + (waiting.Count > 0 ? 34f : 0f) + (confirmEnd && Going ? 30f : 0f) + 12f;
                 float top = DungeonClear.IsDungeon(SceneManager.GetActiveScene().name) ? DungeonClear.PanelBottom + 6f : 60f;
                 return new Rect((Screen.width - 292f) / 2f, top, 292f, height);
             }
@@ -575,7 +606,7 @@ namespace AscendantRealms
                 {
                     var medal = Ended ? MedalFor(run.Time, run.Gold, run.Silver) : run.Phase == Phase.Running ? MedalFor(Elapsed, run.Gold, run.Silver) : Medal.None;
                     GUI.contentColor = ColorOf(medal);
-                    GUI.Label(new Rect(x, y, width - 118f, 24f), Ended ? result : Name(run.Kind), theme.RowName);
+                    GUI.Label(new Rect(x, y, Ended ? width : width - 118f, 24f), Ended ? result : Name(run.Kind), theme.RowName);
                     if (!Ended)
                     {
                         GUI.Label(new Rect(x + width - 114f, y, 58f, 24f), run.Phase == Phase.Countdown ? ContractTracker.Clock(Countdown - (Time.unscaledTime - run.Since)) : Watch(Elapsed), theme.ResourceAmount);
@@ -590,6 +621,12 @@ namespace AscendantRealms
                     GUI.contentColor = AtlasBoardSkin.Muted;
                     GUI.Label(new Rect(x, y + 40f, width, 18f), (run.Mask == 0 ? "No twists" : Count(run.Mask) > 3 ? $"{Count(run.Mask)} twists" : DungeonTwists.Names(run.Mask)) + (run.Deaths > 0 ? $" · deaths {run.Deaths}" : ""), line);
                     y += 60f;
+                    if (run.Trial != null)
+                    {
+                        GUI.contentColor = run.Lost || Ended && !run.Met ? new Color(1f, .45f, .4f) : AtlasBoardSkin.Gold;
+                        GUI.Label(new Rect(x, y - 2f, width, 18f), Ended ? DungeonTrials.Title(run.Trial) : DungeonTrials.Status(run.Trial, run.Lost, run.Deaths), line);
+                        y += 18f;
+                    }
                     GUI.contentColor = tint;
                     if (confirmEnd && Going)
                     {

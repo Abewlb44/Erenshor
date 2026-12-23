@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using HarmonyLib;
+using UnityEngine;
+
+namespace AscendantRealms
+{
+    // Part of gear=1: every stat, damage type and buff has an enchantment, it fits something, and wearing it changes the stat it names.
+    internal static class EnchantmentTest
+    {
+        internal static IEnumerable<object> Steps(Stats player, Action<ItemIcon, Item> wear, List<Item> pieces, string home, Action<string> log, Action<bool, string> Check)
+        {
+            const int tier = 4;
+            var caster = player.Myself;
+            var bags = GameData.PlayerInv;
+            var kinds = (EquipmentEnchantments.Kind[])Enum.GetValues(typeof(EquipmentEnchantments.Kind));
+            Check(kinds.All(kind => EquipmentEnchantments.Description(kind, 5).Length > 10 && EquipmentEnchantments.Percent(kind, 1) > 0f
+                && Enumerable.Range(2, 9).All(at => EquipmentEnchantments.Percent(kind, at) >= EquipmentEnchantments.Percent(kind, at - 1))), $"{kinds.Length} enchantments, each growing with its tier");
+            var schools = Enumerable.Range((int)AtlasStat.LightningDamage, 9).Select(index => (AtlasStat)index).ToArray();
+            var gear = pieces.Where(EquipmentEnchantments.Eligible).ToList();
+            var fits = kinds.ToDictionary(kind => kind, kind => gear.FirstOrDefault(item => EquipmentEnchantments.Options(item).Contains(kind)
+                && item.RequiredSlot != Item.SlotType.Secondary && !item.Relic));
+            foreach (var kind in kinds.Where(kind => fits[kind] == null)) fits[kind] = gear.FirstOrDefault(item => EquipmentEnchantments.Options(item).Contains(kind));
+            Check(fits.All(entry => entry.Value != null), "each fits some equipment" + string.Join("", fits.Where(entry => entry.Value == null).Select(entry => " " + entry.Key)));
+            int most = gear.GroupBy(item => (item.RequiredSlot, item.ThisWeaponType, item.Shield, item.IsWand, item.WeaponDmg > 0)).Max(group =>
+                EquipmentEnchantments.Options(group.First()).GroupBy(EquipmentEnchantments.CategoryOf).Max(category => category.Count()));
+            Check(most <= 12, $"at most {most} effects in one category, and the altar has room for 12");
+            yield return null;
+
+            var atlas = UnityEngine.Object.FindObjectOfType<AscendantRealmsPlugin>();
+            var foe = UnityEngine.Object.FindObjectsOfType<NPC>().FirstOrDefault(npc => DungeonClear.Combatant(npc) && npc.GetComponent<Character>()?.Alive == true && npc.AggroTable != null);
+            float Raw(AtlasStat stat) => DungeonLoot.AttunedBonus(stat);
+            var dodge = AccessTools.DeclaredMethod(typeof(FusionGameplay), "PlayerDodgeRoll");
+            var extraStrike = AccessTools.DeclaredMethod(typeof(FusionGameplay), "RollRebirthExtraStrike");
+            float School(AtlasStat school) => WorldrootGameplay.StackedSpellDamage(player, "-", false, school) - WorldrootGameplay.StackedSpellDamage(player, "-", false);
+            var read = new Dictionary<EquipmentEnchantments.Kind, Func<float>>
+            {
+                [EquipmentEnchantments.Kind.Stormbound] = () => School(AtlasStat.LightningDamage), [EquipmentEnchantments.Kind.Blazing] = () => School(AtlasStat.FireDamage),
+                [EquipmentEnchantments.Kind.Frostbound] = () => School(AtlasStat.FrostDamage), [EquipmentEnchantments.Kind.Tidal] = () => School(AtlasStat.WaterDamage),
+                [EquipmentEnchantments.Kind.Venomous] = () => School(AtlasStat.PoisonDamage), [EquipmentEnchantments.Kind.Astral] = () => School(AtlasStat.ArcaneDamage),
+                [EquipmentEnchantments.Kind.Eldritch] = () => School(AtlasStat.MagicDamage), [EquipmentEnchantments.Kind.Abyssal] = () => School(AtlasStat.VoidDamage),
+                [EquipmentEnchantments.Kind.Sanguine] = () => School(AtlasStat.BloodDamage),
+                [EquipmentEnchantments.Kind.Primal] = () => DungeonLoot.SignatureSpellBonus(player, "-", false, null, GameData.DamageType.Elemental) - DungeonLoot.SignatureSpellBonus(player, "-", false, null, GameData.DamageType.Magic),
+                [EquipmentEnchantments.Kind.Empowered] = () => RebirthBonuses.DamagePercent(player), [EquipmentEnchantments.Kind.Focused] = () => EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Focused),
+                [EquipmentEnchantments.Kind.Piercing] = () => player.ArmorPenPercentage, [EquipmentEnchantments.Kind.Unravelling] = () => RebirthBonuses.SpellPenetration(player),
+                [EquipmentEnchantments.Kind.Flurry] = () => Enumerable.Range(0, 20000).Count(_ => (bool)extraStrike.Invoke(null, new object[] { 99, 0, 100, player })) / 200f,
+                [EquipmentEnchantments.Kind.Fateful] = () => DungeonGearBonuses.AdjustProcChance(10f, player), [EquipmentEnchantments.Kind.Brisk] = () => Raw(AtlasStat.Recovery),
+                [EquipmentEnchantments.Kind.Ironclad] = () => Raw(AtlasStat.Armor), [EquipmentEnchantments.Kind.Bulwark] = () => DungeonLoot.BlockChance(),
+                [EquipmentEnchantments.Kind.Elusive] = () => (int)dodge.Invoke(null, new object[] { 5, caster }), [EquipmentEnchantments.Kind.Thorned] = () => player.GetCurrentDS(),
+                [EquipmentEnchantments.Kind.Prismatic] = () => new[] { player.GetCurrentMR(), player.GetCurrentER(), player.GetCurrentPR(), player.GetCurrentVR() }.Sum() / 4f,
+                [EquipmentEnchantments.Kind.Renewing] = () => Raw(AtlasStat.Regeneration), [EquipmentEnchantments.Kind.Merciful] = () => HealingCriticals.Chances(caster, false).Critical,
+                [EquipmentEnchantments.Kind.Thrifty] = () => Raw(AtlasStat.ManaEfficiency), [EquipmentEnchantments.Kind.Packguard] = () => Raw(AtlasStat.CompanionGuard),
+                [EquipmentEnchantments.Kind.Hearty] = () => DungeonLoot.PetBonus(DungeonLoot.PetStat.Health), [EquipmentEnchantments.Kind.Feral] = () => DungeonLoot.PetBonus(DungeonLoot.PetStat.Haste),
+                [EquipmentEnchantments.Kind.Savage] = () => DungeonLoot.PetBonus(DungeonLoot.PetStat.Critical), [EquipmentEnchantments.Kind.Rending] = () => DungeonLoot.PetBonus(DungeonLoot.PetStat.CriticalDamage),
+                [EquipmentEnchantments.Kind.Leeching] = () => DungeonLoot.PetBonus(DungeonLoot.PetStat.Leech), [EquipmentEnchantments.Kind.Auric] = () => Raw(AtlasStat.AuraPotency),
+                [EquipmentEnchantments.Kind.Learned] = () => 100f * RebirthBonuses.XpMultiplier(player), [EquipmentEnchantments.Kind.Enduring] = () => player.CurrentMaxStamina,
+                [EquipmentEnchantments.Kind.Defiant] = () =>
+                {
+                    if (foe == null) return 0f;
+                    foe.AggroTable.Clear();
+                    foe.ManageAggro(1000, caster);
+                    float hate = (foe.GetAggroSlot(caster)?.Hate ?? 0) / 10f;
+                    foe.AggroTable.Clear();
+                    return hate;
+                }
+            };
+            var added = kinds.Where(kind => kind > EquipmentEnchantments.Kind.Haste).ToArray();
+            Check(added.All(read.ContainsKey), "every new enchantment has a reading");
+            int wrong = 0;
+            foreach (var kind in added.Where(kind => read.ContainsKey(kind) && fits[kind] != null))
+            {
+                var item = fits[kind];
+                var slot = bags.EquipmentSlots.FirstOrDefault(one => one != null && (one.ThisSlotType == item.RequiredSlot
+                    || item.RequiredSlot == Item.SlotType.PrimaryOrSecondary && one.ThisSlotType == Item.SlotType.Primary));
+                if (slot == null) { log($"  {kind}: no slot for {item.ItemName} ({item.RequiredSlot})"); wrong++; continue; }
+                var (was, count) = (slot.MyItem, slot.Quantity);
+                wear(slot, item);
+                yield return null;
+                float before = read[kind]();
+                wear(slot, GameData.ItemDB.GetItemByID(EquipmentEnchantments.AffixId(item.Id, kind, tier, EquipmentEnchantments.Primary.Charisma, "")));
+                yield return null;
+                float gain = read[kind]() - before, wanted = EquipmentEnchantments.Percent(kind, tier) * EquipmentEnchantments.Hands(item);
+                // A tenth of a 10% chance; stamina starts at 100.
+                if (kind == EquipmentEnchantments.Kind.Fateful) gain *= 10f;
+                bool fine = gain > 0f && gain <= wanted * 1.1f + 1f && gain >= wanted * .5f - 1f;
+                if (!fine) wrong++;
+                log($"  {(fine ? "" : "WRONG ")}{EquipmentEnchantments.Description(kind, tier, 0, EquipmentEnchantments.Hands(item))} on {item.RequiredSlot}: {gain:+0.##;-0.##}");
+                wear(slot, was);
+                slot.Quantity = count;
+            }
+            Check(wrong == 0, $"wearing each of the {added.Length} new enchantments raises its stat ({wrong} wrong)");
+            Check(schools.All(school => EquipmentEnchantments.HasAtlas(school)) && ((DungeonLoot.PetStat[])Enum.GetValues(typeof(DungeonLoot.PetStat))).All(EquipmentEnchantments.HasPet), "every spell school and pet stat is covered");
+
+            // The altar, with the weapon that has the most effects.
+            var weapon = gear.Where(item => item.RequiredSlot == Item.SlotType.Primary || item.RequiredSlot == Item.SlotType.PrimaryOrSecondary).OrderByDescending(item => EquipmentEnchantments.Options(item).Count()).First();
+            var bag = bags.StoredSlots.First(one => one != null && !one.TrashSlot);
+            var (kept, keptCount) = (bag.MyItem, bag.Quantity);
+            bag.MyItem = weapon; bag.Quantity = 1;
+            foreach (var kind in new[] { EquipmentEnchantments.Kind.Abyssal, EquipmentEnchantments.Kind.Precise })
+            {
+                atlas.ShowAltarForTest(bag, kind);
+                yield return new WaitForSecondsRealtime(.5f);
+                ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-gear-altar-{kind}.png"));
+                yield return new WaitForSecondsRealtime(.5f);
+            }
+            atlas.ShowAltarForTest(null, default);
+            bag.MyItem = kept; bag.Quantity = keptCount;
+        }
+    }
+}

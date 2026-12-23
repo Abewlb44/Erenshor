@@ -27,7 +27,7 @@ namespace AscendantRealms
                 sections.Add(new AtlasTextSection($"Character rebirths · {rebirths:N0}",
                     $"Level-1 base bonuses · +{hp} HP · +{mana} mana · +{stamina} stamina",
                     $"+{3f * progress:0.##}% damage and healing · +{progress:0.##} pp crit chance",
-                    $"Resistance {50f + 10f * progress:0.##} soft / {85f + 3f * progress:0.##}% hard",
+                    $"Resistance limit {RebirthBonuses.ResistanceCap(progress):0.##}%",
                     $"Incoming damage {35f + 5f * progress:0.##}% soft / {45f + 5f * progress:0.##}% hard",
                     $"+{5f * progress:0.##}% character and spell XP · +{3d * rebirths:N0}% of base coin"));
             }

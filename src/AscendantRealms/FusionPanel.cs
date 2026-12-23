@@ -29,6 +29,13 @@ namespace AscendantRealms
             status = null;
         }
 
+        internal void ShowAltarForTest(ItemIcon slot, EquipmentEnchantments.Kind kind)
+        {
+            SelectTab(3);
+            enchantTarget = slot;
+            chosenEnchant = kind;
+        }
+
         internal void Draw(AtlasUiTheme ui)
         {
             theme = ui;

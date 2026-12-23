@@ -880,11 +880,14 @@ namespace AscendantRealms
                 Check(counts.Contains(2) && counts.Contains(4), $"trash pieces carry 2 affixes and Tier 7 boss pieces 4 ({string.Join(",", counts)})");
 
                 // Equip a piece with a constellation affix and one with an enchantment affix and see the totals move.
+                int wasRank = 1;
                 (Item Piece, ItemIcon Slot, Item Was) Wear(Item piece)
                 {
                     var slot = Slot(piece.RequiredSlot);
                     if (slot == null) return default;
                     var was = slot.MyItem;
+                    wasRank = slot.Quantity;
+                    slot.Quantity = 1;
                     slot.MyItem = piece;
                     inv.UpdatePlayerInventory();
                     EquipmentEnchantments.Invalidate();
@@ -894,6 +897,7 @@ namespace AscendantRealms
                 {
                     if (worn.Slot == null) return;
                     worn.Slot.MyItem = worn.Was ?? inv.Empty;
+                    worn.Slot.Quantity = wasRank;
                     inv.UpdatePlayerInventory();
                     EquipmentEnchantments.Invalidate();
                 }
@@ -1281,6 +1285,8 @@ namespace AscendantRealms
             if (progression == null || !progression.EnsureProfile(player)) throw new InvalidOperationException("Heroic progression unavailable: " + status);
             if (progression.Difficulty != tier && !progression.ChangeTier(player, tier) || HeroicRewards.ActiveTier != tier)
                 throw new InvalidOperationException("Could not set Heroic Tier " + tier);
+            // An earlier test may have left level sync on, which changes what outgrown dungeons drop.
+            if (LevelSync.On) { GameData.InCombat = false; LevelSync.Set(false); log($"Level sync was on: now {LevelSync.On}"); }
             log($"Heroic Tier {HeroicRewards.ActiveTier} active");
             yield return new WaitForSecondsRealtime(2f);
 
@@ -1319,6 +1325,13 @@ namespace AscendantRealms
             if (settings.TryGetValue("runs", out var runsSetting) && (runsSetting == "1" || runsSetting == "rush"))
             {
                 foreach (var step in DungeonRunsTest.Steps(scene, tier, player, home, log, Check, runsSetting == "rush")) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            if (settings.TryGetValue("trials", out var trialsSetting) && trialsSetting == "1")
+            {
+                foreach (var step in DungeonTrialsTest.Steps(scene, tier, player, home, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

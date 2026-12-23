@@ -139,7 +139,7 @@ namespace AscendantRealms
         internal static float PetBonus(PetStat stat)
         {
             RefreshAffixes();
-            float total = PetStatTotals[(int)stat];
+            float total = PetStatTotals[(int)stat] + EquipmentEnchantments.PetBonus(stat);
             return stat switch
             {
                 PetStat.Haste => AtlasPassives.Taper(total, 50f, 30f),

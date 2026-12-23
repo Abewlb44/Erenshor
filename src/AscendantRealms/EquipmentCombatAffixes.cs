@@ -33,6 +33,7 @@ namespace AscendantRealms
                 prefix: PatchMethod(nameof(BoostWeaponCritical)));
             foreach (string method in new[] { "CalcMeleeDamage", "CalcBowDamage" })
                 harmony.Patch(AccessTools.DeclaredMethod(typeof(Stats), method), postfix: PatchMethod(nameof(AddFlatWeaponDamage)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(NPC), nameof(NPC.ManageAggro), new[] { typeof(int), typeof(Character) }), prefix: PatchMethod(nameof(RaiseThreat)));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(NPC), "UpdateNav"),
                 transpiler: PatchMethod(nameof(ApplyCombatMovementSpeed)));
             foreach (var method in AccessTools.GetDeclaredMethods(typeof(CastSpell)).Where(method =>
@@ -100,6 +101,12 @@ namespace AscendantRealms
                 new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(FusionGameplay), nameof(ApplyPlayerHasteCurve))),
                 new CodeInstruction(OpCodes.Brtrue, afterClamp) });
             return code;
+        }
+
+        private static void RaiseThreat(ref int __0, Character __1)
+        {
+            var player = GameData.PlayerStats;
+            if (__0 > 0 && __1 != null && __1 == player?.Myself) __0 = Scale(__0, EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Defiant));
         }
 
         private static void EnterWeaponHit(Stats ___myStats, out bool __state)
@@ -172,6 +179,8 @@ namespace AscendantRealms
         private static int DealWandDamage(Character target, int amount, bool fromPlayer, GameData.DamageType element,
             Character source, float resistMod, int baseDamage)
         {
+            if (fromPlayer && amount > 0 && source != null && source == GameData.PlayerStats?.Myself)
+                amount = Scale(amount, EquipmentEnchantments.Bonus(GameData.PlayerStats, EquipmentEnchantments.Kind.Focused));
             // Wand bolts never crit in the base game; inside Banner of Conviction they can, for +50% plus the Banner's crit damage.
             float banner = amount > 0 && source != null && !Friendly(target, source) ? AuraStatFor(source.MyStats, AuraStat.CritChance) : 0f;
             bool critical = banner > 0f && UnityEngine.Random.value * 100f < banner;

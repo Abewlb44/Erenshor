@@ -21,7 +21,9 @@ namespace AscendantRealms
             internal float Share;
         }
 
-        private static bool Shown => DungeonContracts.Ready && DungeonContracts.Active.Any() && GameData.PlayerStats != null
+        // The week's gauntlet is listed once it is under way.
+        private static bool Running => DungeonTrials.Ready && DungeonTrials.Weekly.Begun && !DungeonTrials.Weekly.Finished;
+        private static bool Shown => DungeonContracts.Ready && (DungeonContracts.Active.Any() || Running) && GameData.PlayerStats != null
             && !GameData.Zoning && !GameData.InCharSelect;
 
         private static DungeonContracts.Contract[] Listed
@@ -86,7 +88,7 @@ namespace AscendantRealms
             get
             {
                 Restore();
-                float height = HeadHeight + (folded ? 6f : Listed.Sum(HeightOf) + 6f);
+                float height = HeadHeight + (folded ? 6f : Listed.Sum(HeightOf) + (Running ? 40f + LineHeight + Gap : 0f) + 6f);
                 return new Rect(Mathf.Clamp(place.x, 0f, Mathf.Max(0f, Screen.width - Width)), Mathf.Clamp(place.y, 0f, Mathf.Max(0f, Screen.height - height)), Width, height);
             }
         }
@@ -131,6 +133,29 @@ namespace AscendantRealms
                 GUI.Label(new Rect(x, y, width - 30f, 24f), $"Contracts{(ready > 0 ? $" · {ready} ready" : folded ? $" ({listed.Length})" : "")}", title);
                 if (folded) return;
                 y = panel.y + HeadHeight;
+                void Bar(Step step)
+                {
+                    GUI.color = new Color(0f, 0f, 0f, .45f);
+                    GUI.DrawTexture(new Rect(x, y + 16f, width, 3f), Texture2D.whiteTexture);
+                    GUI.color = step.Share >= 1f ? new Color(.45f, .8f, .4f) : new Color(.9f, .66f, .25f);
+                    GUI.DrawTexture(new Rect(x, y + 16f, width * step.Share, 3f), Texture2D.whiteTexture);
+                    GUI.color = fill;
+                    GUI.contentColor = step.Share >= 1f ? new Color(.62f, .92f, .55f) : AtlasBoardSkin.Light;
+                    GUI.Label(new Rect(x, y - 2f, width - 64f, 18f), step.Text, line);
+                    GUI.Label(new Rect(x + width - 62f, y - 2f, 62f, 18f), step.Count, right);
+                    y += LineHeight;
+                }
+                if (Running)
+                {
+                    var weekly = DungeonTrials.Weekly;
+                    GUI.contentColor = AscendantRealmsPlugin.GradeColor(DungeonContracts.Grade.Grand);
+                    GUI.Label(new Rect(x, y, width, 21f), "Weekly gauntlet", title);
+                    GUI.contentColor = weekly.Left == 1 ? new Color(1f, .45f, .4f) : AtlasBoardSkin.Muted;
+                    GUI.Label(new Rect(x, y + 20f, width, 18f), $"{weekly.Left} {(weekly.Left == 1 ? "life" : "lives")} left · ends in {Clock(DungeonContracts.GrandSecondsLeft)}", line);
+                    y += 40f;
+                    Bar(new Step { Text = "Next: " + DungeonContracts.ZoneName(weekly.Next.Scene), Count = $"{weekly.Won}/{weekly.Runs.Count}", Share = (float)weekly.Won / weekly.Runs.Count });
+                    y += Gap;
+                }
                 foreach (var contract in listed)
                 {
                     GUI.contentColor = AscendantRealmsPlugin.GradeColor(contract.Grade);
@@ -140,18 +165,7 @@ namespace AscendantRealms
                     GUI.Label(new Rect(x, y + 20f, width, 18f), text, line);
                     y += 40f;
                     if (!contract.Done)
-                        foreach (var step in Steps(contract))
-                        {
-                            GUI.color = new Color(0f, 0f, 0f, .45f);
-                            GUI.DrawTexture(new Rect(x, y + 16f, width, 3f), Texture2D.whiteTexture);
-                            GUI.color = step.Share >= 1f ? new Color(.45f, .8f, .4f) : new Color(.9f, .66f, .25f);
-                            GUI.DrawTexture(new Rect(x, y + 16f, width * step.Share, 3f), Texture2D.whiteTexture);
-                            GUI.color = fill;
-                            GUI.contentColor = step.Share >= 1f ? new Color(.62f, .92f, .55f) : AtlasBoardSkin.Light;
-                            GUI.Label(new Rect(x, y - 2f, width - 64f, 18f), step.Text, line);
-                            GUI.Label(new Rect(x + width - 62f, y - 2f, 62f, 18f), step.Count, right);
-                            y += LineHeight;
-                        }
+                        foreach (var step in Steps(contract)) Bar(step);
                     y += Gap;
                 }
             }

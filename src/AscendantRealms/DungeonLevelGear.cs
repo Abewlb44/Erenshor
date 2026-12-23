@@ -162,10 +162,7 @@ namespace AscendantRealms
             item.Wis = Scale(template.Wis);
             item.Cha = Scale(template.Cha);
             item.Res = Scale(template.Res);
-            item.MR = Scale(template.MR);
-            item.ER = Scale(template.ER);
-            item.PR = Scale(template.PR);
-            item.VR = Scale(template.VR);
+            // Resistances stay the template's own: they come from every slot and add up fast enough.
             item.ItemValue = Mathf.Max(1, Mathf.RoundToInt(template.ItemValue * budget));
             if (signature)
             {

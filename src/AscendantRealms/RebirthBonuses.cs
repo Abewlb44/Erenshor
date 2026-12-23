@@ -23,7 +23,7 @@ namespace AscendantRealms
             return actor != null && player != null && (actor == player.Myself || actor.Master == player.Myself) ? player : null;
         }
         internal static int Attribute(Stats player) => Mathf.RoundToInt(10f * Progress(player));
-        internal static float DamagePercent(Stats player) => 3f * Progress(player);
+        internal static float DamagePercent(Stats player) => 3f * Progress(player) + EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Empowered);
         internal static float CriticalChance(Stats player) =>
             Progress(player) + DungeonGearBonuses.Bonus(player, DungeonGearBonuses.Kind.CriticalChance);
         internal static float CriticalDamagePercent(Stats player) =>
@@ -50,13 +50,14 @@ namespace AscendantRealms
             return Mathf.Min(threshold, ceiling);
         }
         internal static float HealingPercent(Stats player) => 3f * Progress(player);
-        internal static float XpMultiplier(Stats player) => 1f + .05f * Progress(player);
+        internal static float XpMultiplier(Stats player) => 1f + .05f * Progress(player)
+            + EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Learned) / 100f;
         internal static float VitalPercent(Stats player) => 10f * Progress(player);
         internal static float RegenPercent(Stats player) => 5f * Progress(player);
         internal static float MovePercent(Stats player) => 3f * Progress(player);
         internal static float RangePercent(Stats player) => 3f * Progress(player);
-        internal static float ArmorPenetration(Stats player) => 2f * Progress(player);
-        internal static float SpellPenetration(Stats player) => 2f * Progress(player);
+        internal static float ArmorPenetration(Stats player) => 2f * Progress(player) + EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Piercing);
+        internal static float SpellPenetration(Stats player) => 2f * Progress(player) + EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Unravelling);
 
         internal static int BaseHealth(Stats stats) => stats.BaseHP + 5
             + 2 * stats.BaseEnd * Mathf.Clamp(stats.CharacterClass.EndBenefit, 1, 40) / 100;
@@ -93,7 +94,11 @@ namespace AscendantRealms
             return soft + Mathf.Min(raw - soft, gain);
         }
 
-        internal static float Resistance(float raw, float progress) => raw <= 50f ? raw : RaisedCurve(raw, 50f, 85f, 60f, 88f, progress);
+        // Every point is worth a little less than the last, from the first one: 20 points stop 16%, 40 stop 27%, 80 stop 40%
+        // and 160 stop 53%. No amount reaches the limit.
+        internal const float ResistanceLimit = 80f, ResistanceHalfway = 80f;
+        internal static float ResistanceCap(float progress) => ResistanceLimit + 3f * progress;
+        internal static float Resistance(float raw, float progress) => raw <= 0f ? raw : ResistanceCap(progress) * raw / (raw + ResistanceHalfway);
         internal static float Avoidance(float raw, float progress) => RaisedCurve(raw, 30f, 55f, 32f, 60f, progress);
         internal static float Haste(float raw, float progress) => raw <= 45f ? raw : RaisedCurve(raw, 45f, 75f, 50f, 80f, progress);
         internal static float SharedGuard(float raw, float progress) => RaisedCurve(raw, 35f, 45f, 40f, 50f, progress);

@@ -277,7 +277,7 @@ namespace AscendantRealms
 
         private static void AfterCalcStats(Stats __instance, ref int ___CurrentMaxMana, ref int ___CurrentAC, ref int ___CurrentRes,
             ref int ___CurrentMR, ref int ___CurrentER, ref int ___CurrentPR, ref int ___CurrentVR,
-            ref float ___actualRunSpeed, ref int ___CurrentMaxStamina, ref int ___AtkRollModifier, ref float ___ArmorPenPercentage)
+            ref float ___actualRunSpeed, ref int ___CurrentMaxStamina, ref int ___AtkRollModifier, ref float ___ArmorPenPercentage, ref int ___CurrentDS)
         {
             FusionGameplay.ApplySummonRankStats(__instance, ref ___CurrentAC, ___CurrentMaxMana, ref ___CurrentMR, ref ___CurrentER,
                 ___CurrentPR, ___CurrentVR);
@@ -301,17 +301,24 @@ namespace AscendantRealms
             ___CurrentER += Mathf.RoundToInt(CombinedBonus(__instance, AtlasStat.ElementalResistance, EquipmentEnchantments.Kind.Elementward));
             ___CurrentPR += Mathf.RoundToInt(CombinedBonus(__instance, AtlasStat.PoisonResistance, EquipmentEnchantments.Kind.Antivenom));
             ___CurrentVR += Mathf.RoundToInt(CombinedBonus(__instance, AtlasStat.VoidResistance, EquipmentEnchantments.Kind.Voidward));
+            int prismatic = Mathf.RoundToInt(EquipmentEnchantments.Bonus(__instance, EquipmentEnchantments.Kind.Prismatic));
+            ___CurrentMR += prismatic;
+            ___CurrentER += prismatic;
+            ___CurrentPR += prismatic;
+            ___CurrentVR += prismatic;
+            ___CurrentDS += Mathf.RoundToInt(EquipmentEnchantments.Bonus(__instance, EquipmentEnchantments.Kind.Thorned));
             ___actualRunSpeed *= 1f + EquipmentEnchantments.Bonus(__instance, EquipmentEnchantments.Kind.Fleet) / 100f;
             float progress = RebirthBonuses.Progress(__instance);
             float vital = .1f * progress;
-            ___CurrentMaxStamina = RebirthBonuses.BaseStamina + Mathf.RoundToInt(RebirthBonuses.BaseStamina * vital);
+            ___CurrentMaxStamina = RebirthBonuses.BaseStamina + Mathf.RoundToInt(RebirthBonuses.BaseStamina
+                * (vital + EquipmentEnchantments.Bonus(__instance, EquipmentEnchantments.Kind.Enduring) / 100f));
+            ___ArmorPenPercentage += RebirthBonuses.ArmorPenetration(__instance);
             if (progress <= 0f) return;
             __instance.CurrentMaxHP += Mathf.RoundToInt(RebirthBonuses.BaseHealth(__instance) * vital);
             ___CurrentMaxMana += Mathf.RoundToInt(RebirthBonuses.BaseMana(__instance) * vital);
             ___CurrentAC += Mathf.RoundToInt(8f * progress);
             ___CurrentRes += Mathf.RoundToInt(2f * progress);
             ___AtkRollModifier += Mathf.RoundToInt(2f * progress);
-            ___ArmorPenPercentage += RebirthBonuses.ArmorPenetration(__instance);
             ___actualRunSpeed *= 1f + RebirthBonuses.MovePercent(__instance) / 100f;
         }
 

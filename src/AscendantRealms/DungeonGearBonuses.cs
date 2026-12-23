@@ -93,6 +93,8 @@ namespace AscendantRealms
         internal static float AdjustProcChance(float chance, Stats stats)
         {
             int bonus = Bonus(stats, Kind.ProcChance);
+            chance *= 1f + EquipmentEnchantments.Bonus(stats, EquipmentEnchantments.Kind.Fateful) / 100f;
+            if (chance > 100f) return 100f;
             return chance <= 0f || bonus == 0 ? chance : Mathf.Min(100f, chance + Mathf.Min(8, bonus));
         }
 

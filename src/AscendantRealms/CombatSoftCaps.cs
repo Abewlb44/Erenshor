@@ -76,9 +76,6 @@ namespace AscendantRealms
             return code;
         }
 
-        internal static float EffectiveResistance(float resistance) => resistance <= 50f ? resistance
-            : AtlasPassives.Taper(resistance, 50f, 35f);
-
         [HarmonyPriority(Priority.Last)]
         [HarmonyAfter("com.sedating.erenshordifficulty")]
         private static void ApplyPlayerResistanceCap(Character __instance, int __1, ref float __result)
@@ -115,6 +112,8 @@ namespace AscendantRealms
             var game = active;
             int bonus = game?.FortressDodgeFor(defender, GameData.PlayerStats?.Myself) ?? 0;
             if (game?.HasBoon(defender, Boon.Veil) == true) bonus += game.veilDodge;
+            if (defender != null && defender == GameData.PlayerStats?.Myself)
+                bonus += Mathf.RoundToInt(EquipmentEnchantments.Bonus(GameData.PlayerStats, EquipmentEnchantments.Kind.Elusive));
             return bonus == 0 ? PlayerAvoidanceRoll(chance, defender)
                 : Mathf.RoundToInt(RebirthBonuses.Avoidance(chance + bonus,
                     RebirthBonuses.Progress(RebirthBonuses.OwnerStats(defender))));

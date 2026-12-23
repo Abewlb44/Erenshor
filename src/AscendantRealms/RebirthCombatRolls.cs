@@ -125,9 +125,10 @@ namespace AscendantRealms
         private static bool RollRebirthWeaponChance(int nativeRoll, int threshold, int denominator, Stats stats, bool dualWield)
         {
             float progress = RebirthBonuses.Progress(stats);
-            if (progress <= 0f || denominator <= 0) return nativeRoll < threshold;
+            float flurry = dualWield ? 0f : EquipmentEnchantments.Bonus(stats, EquipmentEnchantments.Kind.Flurry);
+            if (progress <= 0f && flurry <= 0f || denominator <= 0) return nativeRoll < threshold;
             float chance = Mathf.Clamp(threshold * 100f / denominator, 0f, 100f);
-            float extra = dualWield ? RebirthBonuses.DualWield(chance, progress) : RebirthBonuses.ExtraStrike(chance, progress);
+            float extra = dualWield ? RebirthBonuses.DualWield(chance, progress) : Mathf.Min(100f, RebirthBonuses.ExtraStrike(chance, progress) + flurry);
             // Preserve earned native odds; the extra rebirth roll observes the cap without lowering an existing class chance.
             return nativeRoll < threshold || (extra > chance && UnityEngine.Random.value < (extra - chance) / (100f - chance));
         }

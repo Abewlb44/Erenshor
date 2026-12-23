@@ -109,6 +109,8 @@ namespace AscendantRealms
             }
             var loot = AccessTools.DeclaredMethod(typeof(LootTable), "InitLootTable");
             DungeonLoot.Install(harmony);
+            LootQuality.Install(harmony);
+            CombinedLoot.Install(harmony);
             harmony.Patch(loot, transpiler: new HarmonyMethod(typeof(HeroicRewards), nameof(PatchBaseLootOdds)),
                 postfix: new HarmonyMethod(typeof(HeroicRewards), nameof(AfterLoot))
             {
@@ -323,6 +325,7 @@ namespace AscendantRealms
         private static void AfterLoot(LootTable __instance)
         {
             if (DungeonClear.Rerolling) return;
+            LootQuality.Settle(__instance);
             if (!IsEnemyLoot(__instance)) return;
             int tier = activeTier?.Invoke() ?? 0;
             var roll = coinRolls.GetValue(__instance, _ => new CoinRoll());
@@ -362,6 +365,41 @@ namespace AscendantRealms
                 int quality = loot.ActualDropsQual[i];
                 if (quality == 1 && EquipmentFusion.CanFuse(loot.ActualDrops[i]))
                     loot.ActualDropsQual[i] = EquipmentFusion.StandardQuality(RollEquipmentRank(tier, roll()));
+            }
+        }
+
+        // Elites with perks: each piece of gear they drop has this chance to arrive fused, warlords and secret bosses more. The
+        // ranks follow the same limits as every other drop at that tier: up to the tier itself, and rarely one above it.
+        internal static float EliteFusedChance(int tier, bool great) => Mathf.Min(.9f, (great ? .65f : .45f) + .03f * Mathf.Clamp(tier, 0, 10));
+
+        internal static int RollEliteRank(int tier, bool great, float chance, Func<float> roll)
+        {
+            if (chance >= EliteFusedChance(tier, great)) return 0;
+            int Rank()
+            {
+                float total = 0f;
+                for (int rank = 1; rank < RankedDropWeights.Length; rank++) total += Mathf.Max(tier, 1) >= rank ? RankedDropWeights[rank] : RankedDropChance(tier, rank) > 0f ? RankedDropWeights[rank] * .06f : 0f;
+                float left = roll() * total;
+                for (int rank = 1; rank < RankedDropWeights.Length; rank++)
+                {
+                    float weight = Mathf.Max(tier, 1) >= rank ? RankedDropWeights[rank] : RankedDropChance(tier, rank) > 0f ? RankedDropWeights[rank] * .06f : 0f;
+                    if (left < weight) return rank;
+                    left -= weight;
+                }
+                return 1;
+            }
+            // Warlords and secret bosses keep the better of two rolls.
+            return great ? Math.Max(Rank(), Rank()) : Rank();
+        }
+
+        internal static void FuseEliteDrops(LootTable loot, bool great, int tier, Func<float> roll)
+        {
+            if (loot.ActualDrops == null || loot.ActualDropsQual == null || loot.ActualDrops.Count != loot.ActualDropsQual.Count) return;
+            for (int i = 0; i < loot.ActualDrops.Count; i++)
+            {
+                if (!EquipmentFusion.CanFuse(loot.ActualDrops[i])) continue;
+                int rank = RollEliteRank(tier, great, roll(), roll);
+                if (rank > Math.Max(0, EquipmentFusion.RankOf(loot.ActualDropsQual[i]))) loot.ActualDropsQual[i] = EquipmentFusion.StandardQuality(rank);
             }
         }
 

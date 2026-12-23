@@ -495,8 +495,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
             if (parent < 0) continue;
             var from = points[parent];
             var hue = Tint(parent);
-            hue.a = .59f;
-            AtlasBoardSkin.Line(from, points[id], hue, 1.65f);
+            DrawLink(from, points[id], hue, atlas.Count(parent) > 0, atlas.Count(id) > 0);
             var midpoint = Vector2.Lerp(from, points[id], .54f);
             nodeArt.Draw(midpoint, 13 * Mathf.Clamp(zoom, .8f, 1.25f),
                 atlas.ColorIndex(parent), 0, false, true, false);
@@ -509,14 +508,52 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
             var hit = NodeBounds(point, size);
             int owned = atlas.Count(id);
             bool hover = hit.Contains(Event.current.mousePosition);
+            if (owned > 0) nodeArt.DrawOwnedGlow(point, size, atlas.ColorIndex(id), .55f + .45f * owned / GrandAtlas.NodeCount);
             DrawNode(point, size, id, anchor ? 2 : 1, owned > 0, true, hover);
-            var label = new Rect(point.x - 68, point.y + size / 2f - 3, 136, 25);
-            Text(label, atlas.BranchName(id), centered, owned > 0 || hover ? AtlasBoardSkin.Gold : AtlasBoardSkin.Light);
+            if (owned > 0) AtlasNodeArt.DrawProgress(point, size / 2f + 5f, owned, GrandAtlas.NodeCount, atlas.ColorIndex(id));
+            else nodeArt.DrawOwnership(point, size, false, false, hover);
+            var label = new Rect(point.x - 68, point.y + size / 2f + (owned > 0 ? 4 : -3), 136, 25);
+            Text(label, atlas.BranchName(id), centered, owned > 0 || hover ? AtlasBoardSkin.Gold : AtlasBoardSkin.Muted);
+            if (owned > 0)
+                Text(new Rect(point.x - 68, label.y + 17, 136, 21), owned >= GrandAtlas.NodeCount ? "Complete" : $"{owned} / {GrandAtlas.NodeCount}", centered, AtlasBoardSkin.Light);
             if (GUI.Button(hit, GUIContent.none, GUIStyle.none)
                 || GUI.Button(label, GUIContent.none, GUIStyle.none))
                 SelectBranch(id);
         }
     }
+
+    // A path between two owned ends shines gold, a path leading out of one stays coloured, and the rest is faint.
+    private static void DrawLink(Vector2 from, Vector2 to, Color hue, bool first, bool second)
+    {
+        if (first && second)
+        {
+            var glow = Color.Lerp(hue, AtlasBoardSkin.Gold, .5f);
+            glow.a = .30f;
+            AtlasBoardSkin.Line(from, to, glow, 8f);
+            AtlasBoardSkin.Line(from, to, Color.Lerp(hue, new Color(1f, .9f, .6f), .65f), 3f);
+            return;
+        }
+        hue.a = first || second ? .62f : .26f;
+        AtlasBoardSkin.Line(from, to, hue, 1.65f);
+    }
+
+#if !KRAKENGARD_FIXTURE
+    // Test only: shows the map (or one constellation) with these nodes owned. Null puts everything back.
+    internal void ShowMapForTest(int constellation, Func<int, int, bool> owned)
+    {
+        if (mapBefore != null) { Array.Copy(mapBefore, mapShown.Owned, mapBefore.Length); mapBefore = null; }
+        open = owned != null;
+        if (owned == null) return;
+        OpenInventoryWorkspace(-1);
+        mapShown = atlas = worldroot.CurrentAtlas;
+        mapBefore = (bool[,])mapShown.Owned.Clone();
+        for (int id = 0; id < GrandAtlas.Specs.Length; id++)
+            for (int i = 0; i < GrandAtlas.NodeCount; i++) mapShown.Owned[id, i] = owned(id, i);
+        SelectBranch(constellation);
+    }
+    private bool[,] mapBefore;
+    private GrandAtlas mapShown;
+#endif
 
     private void DrawBranch()
     {
@@ -525,10 +562,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
         Color theme = Tint(branch);
         foreach (var (first, second) in GrandAtlas.Connections)
         {
-            Color edge = theme;
-            bool a = atlas.Owned[branch, first], b = atlas.Owned[branch, second];
-            edge.a = a && b ? 1f : a || b ? .77f : .43f;
-            AtlasBoardSkin.Line(points[first], points[second], edge, a && b ? 2.45f : 1.65f);
+            DrawLink(points[first], points[second], theme, atlas.Owned[branch, first], atlas.Owned[branch, second]);
         }
         int hovered = -1;
         float hoverSize = 0f;
@@ -539,7 +573,10 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
             float size = AtlasNodeArt.Size(tier) * Mathf.Clamp(zoom, .85f, 1.35f);
             var hit = NodeBounds(point, Mathf.Max(size, 29f));
             bool hover = hit.Contains(Event.current.mousePosition);
-            DrawNode(point, size, branch, tier, atlas.Owned[branch, i], atlas.Ready(branch, i), i == node || hover, i);
+            bool owned = atlas.Owned[branch, i], ready = atlas.Ready(branch, i), selected = i == node || hover;
+            if (owned) nodeArt.DrawOwnedGlow(point, size, atlas.ColorIndex(branch));
+            DrawNode(point, size, branch, tier, owned, ready, selected, i);
+            nodeArt.DrawOwnership(point, size, owned, ready, selected);
             int step = GrandAtlas.Step(i);
             if (!GrandAtlas.IsSecondary(i) && !GrandAtlas.IsLink(i) && (step == 5 || step == GrandAtlas.KeystoneStep))
                 Text(new Rect(point.x - 13, point.y + size / 2f, 26, 19), step.ToString(), centered, AtlasBoardSkin.Muted);

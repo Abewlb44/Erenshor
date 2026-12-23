@@ -75,9 +75,11 @@ namespace AscendantRealms
                     var details = itemDescriptions.GetValue(__instance,
                         _ => new TooltipDescription(detailWindow, ___Lore, ___ItemName, ___Lore));
                     string lore = dungeonGear || equippedEffects ? DungeonTooltipLore(__0, __2) : ___Lore.text;
+                    if (dungeonGear || equippedEffects) lore = TooltipColors.Paint(lore);
                     if (fullTitleNeeded) lore = ___ItemName.text + (string.IsNullOrEmpty(lore) ? "" : "\n\n" + lore);
-                    details.Show(__instance, ___RootCanvasRect, dungeonGear ? "Dungeon gear" : equippedEffects ? "Equipment effects" : "Item details", lore);
+                    details.Show(__instance, ___RootCanvasRect, RarityHeading(__0, __2, dungeonGear ? "Dungeon gear" : equippedEffects ? "Equipment effects" : "Item details"), lore);
                 }
+                TintTitle(__0, __2, ___ItemName);
                 return;
             }
             var window = ___ParentWindow.transform as RectTransform;
@@ -97,7 +99,21 @@ namespace AscendantRealms
             string affixes = AffixStatLines(__0, __2, kind, tier, primary, spellId, ___ActiveStat);
             if (clippedTitle) affixes += "\n\n" + itemTitle;
             description.Show(__instance, ___RootCanvasRect, $"Enchantments  Tier {EquipmentEnchantments.Roman(tier)}{rankLabel}",
-                affixes + (nativeLore.Length == 0 ? "" : "\n\n" + nativeLore));
+                affixes + (nativeLore.Length == 0 ? "" : "\n\n" + TooltipColors.Paint(nativeLore)));
+            TintTitle(__0, __2, ___ItemName);
+        }
+
+        // Gear with a rarity shows its name, and the name of its rarity, in the same colour as its loot glow.
+        private static string RarityHeading(Item item, int quality, string heading)
+        {
+            int rarity = LootBeamRarity(item, quality);
+            return rarity == 0 ? heading : TooltipColors.Tag(RareLootBeam.NameFor(rarity), RareLootBeam.HexFor(rarity)) + "  " + heading;
+        }
+
+        private static void TintTitle(Item item, int quality, TMP_Text title)
+        {
+            int rarity = LootBeamRarity(item, quality);
+            if (rarity > 0 && title.text.IndexOf("<color", StringComparison.Ordinal) < 0) title.text = TooltipColors.Tag(title.text, RareLootBeam.HexFor(rarity));
         }
 
         private static bool HasEquipmentEffects(Item item) => item != null
@@ -148,8 +164,7 @@ namespace AscendantRealms
         private static string AffixStatLines(Item item, int quality, EquipmentEnchantments.Kind kind, int tier, EquipmentEnchantments.Primary primary,
             string spellId, Color valueColor)
         {
-            string color = ColorUtility.ToHtmlStringRGB(valueColor);
-            string Row(string label, string value) => $"{label}:  <color=#{color}>{value}</color>";
+            string Row(string label, string value) => $"{TooltipColors.Tag(label, TooltipColors.Gold)}  <b>{TooltipColors.Affix(value)}</b>";
             string clarification = EquipmentEnchantments.ItemStatClarification(kind);
             return Row("Primary", EquipmentEnchantments.DescribeItemPrimary(item, quality, primary, tier)) + "\n"
                 + Row("Secondary", EquipmentEnchantments.DescribeItemSecondary(item, quality, kind, tier)) + "\n"

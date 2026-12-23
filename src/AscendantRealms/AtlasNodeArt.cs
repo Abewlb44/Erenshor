@@ -19,7 +19,8 @@ namespace AscendantRealms
             new Color32(222, 187, 116, 255), new Color32(169, 173, 255, 255)
         };
         private readonly Texture2D[,] frames = new Texture2D[Palette.Length, 3];
-        private Texture2D selection;
+        private Texture2D selection, halo, veil, ring;
+        private static readonly Color OwnedGold = new Color(1f, .82f, .36f);
 
         internal static Color Tint(int branch) => Palette[branch];
         internal static int Tier(int node) => GrandAtlas.NodeTier(node);
@@ -49,6 +50,52 @@ namespace AscendantRealms
                 if (jewel == null)
                     frames[branch, 0] = jewel = Texture("Atlas owned jewel", (x, y) => Sample(x, y, Tint(branch), 0));
                 DrawCentered(point + new Vector2(0f, size * .40f), tier == 0 ? 7 : 12, jewel, new Color(1f, .95f, .74f));
+            }
+        }
+
+        // Drawn under a node with a point in it: a glow in the constellation's colour, warmed with gold.
+        internal void DrawOwnedGlow(Vector2 point, float size, int branch, float strength = 1f)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            if (halo == null) halo = Texture("Atlas owned glow", (x, y) =>
+            {
+                float fall = Mathf.Clamp01(1f - Mathf.Sqrt(x * x + y * y));
+                return new Color(1f, 1f, 1f, Mathf.Clamp01(fall * 1.9f) * fall);
+            });
+            var hue = Color.Lerp(Tint(branch), OwnedGold, .45f);
+            hue.a = strength;
+            DrawCentered(point, size * 1.95f, halo, hue);
+        }
+
+        // Drawn over a node: a gold ring when it is owned, a shadow when it is still out of reach.
+        internal void DrawOwnership(Vector2 point, float size, bool owned, bool ready, bool selected)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            if (owned)
+            {
+                if (ring == null) ring = Texture("Atlas owned ring", (x, y) =>
+                    new Color(1f, 1f, 1f, Mathf.Clamp01(1f - Mathf.Abs(Mathf.Sqrt(x * x + y * y) - .9f) * 16f)));
+                DrawCentered(point, size + 9f, ring, OwnedGold);
+            }
+            else if (!selected)
+            {
+                if (veil == null) veil = Texture("Atlas unowned shadow", (x, y) =>
+                    new Color(.02f, .024f, .045f, Mathf.Clamp01((1f - Mathf.Sqrt(x * x + y * y)) * 7f)));
+                DrawCentered(point, size, veil, new Color(1f, 1f, 1f, ready ? .30f : .58f));
+            }
+        }
+
+        // Around an invested constellation: one mark for each of its nodes, lit for those with a point.
+        internal static void DrawProgress(Vector2 point, float radius, int owned, int total, int branch)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            var lit = Color.Lerp(Tint(branch), OwnedGold, owned >= total ? 1f : .55f);
+            for (int i = 0; i < total; i++)
+            {
+                float angle = (i / (float)total) * 2f * Mathf.PI - Mathf.PI / 2f;
+                var at = point + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+                float half = i < owned ? 2.1f : 1.1f;
+                AtlasBoardSkin.Fill(new Rect(at.x - half, at.y - half, half * 2f, half * 2f), i < owned ? lit : new Color(.55f, .58f, .68f, .5f));
             }
         }
 
@@ -144,7 +191,8 @@ namespace AscendantRealms
         {
             foreach (var frame in frames)
                 if (frame != null) Object.Destroy(frame);
-            if (selection != null) Object.Destroy(selection);
+            foreach (var texture in new[] { selection, halo, veil, ring })
+                if (texture != null) Object.Destroy(texture);
         }
     }
 }

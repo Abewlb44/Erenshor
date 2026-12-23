@@ -580,6 +580,8 @@ namespace AscendantRealms
                 if (Champions.EmptySplit(loot, defeated)) return loot;
                 DungeonLoot.ReplaceRolledGear(loot, HeroicRewards.ActiveTier);
                 Champions.AddReward(loot, defeated);
+                if (Champions.IsChampion(defeated)) HeroicRewards.FuseEliteDrops(loot, (Champions.TraitsOf(defeated) & (Champions.Trait.Warlord | Champions.Trait.Secret)) != 0,
+                    HeroicRewards.ActiveTier, () => UnityEngine.Random.value);
                 game.TryDropKeystoneScroll(loot, defeated, defeated.LastHitBy);
                 ShowRareLootBeam(loot, defeated);
             }

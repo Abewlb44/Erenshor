@@ -1308,6 +1308,32 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // map=1: pictures of the Ascension map with nothing, some and all of a constellation owned, then stop.
+            if (settings.TryGetValue("map", out var mapSetting) && mapSetting == "1")
+            {
+                var atlasPlugin = UnityEngine.Object.FindObjectOfType<AscendantRealmsPlugin>();
+                bool Some(int id, int i) => id == 0 || id == 3 && GrandAtlas.Step(i) <= 4 || id == 6 && GrandAtlas.Step(i) <= 2 || id == 1 && GrandAtlas.Step(i) <= 6;
+                foreach (var (shot, shown) in new[] { ("map", -1), ("branch", 1), ("branch-new", 9) })
+                {
+                    atlasPlugin.ShowMapForTest(shown, Some);
+                    yield return new WaitForSecondsRealtime(1f);
+                    ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-{shot}.png"));
+                    yield return new WaitForSecondsRealtime(.6f);
+                }
+                atlasPlugin.ShowMapForTest(-1, null);
+                Check(true, "map pictures taken");
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            // loot=1: drop quality, glows, elites, the combined loot window and coloured descriptions, then stop.
+            if (settings.TryGetValue("loot", out var lootSetting) && lootSetting == "1")
+            {
+                foreach (var step in LootTest.Steps(scene, tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             // levelling=1: levelling gear, champions and the boss moves of this tier, then stop.
             if (settings.TryGetValue("levelling", out var levellingSetting) && levellingSetting == "1")
             {

@@ -731,6 +731,8 @@ namespace AscendantRealms
                     ((float[])AccessTools.Field(gameType, "reaverCooldowns").GetValue(game))[(int)tTorment] = 0f;
                     AccessTools.Field(gameType, "masteryCreditWindows").GetValue(game).GetType().GetMethod("Clear").Invoke(AccessTools.Field(gameType, "masteryCreditWindows").GetValue(game), null);
                     caster.MyStats.CurrentMana = caster.MyStats.GetCurrentMaxMana();
+                    // Another test may have left it at the highest level, where nothing more is earned.
+                    if (Xp().Level == SpellMasteryBook.MaxLevel) AccessTools.Method(tBook.GetType(), "RebirthSkill").Invoke(tBook, new object[] { tKey, true });
                     var tBefore = Xp();
                     bool tCast = (bool)AccessTools.Method(gameType, "CastReaverArt").Invoke(game, new object[] { tTorment });
                     var tAfter = Xp();
@@ -1228,6 +1230,13 @@ namespace AscendantRealms
             if (settings.TryGetValue("reaver", out var reaverSetting) && reaverSetting == "1")
             {
                 foreach (var step in ReaverSteps(player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+            // spellxp=1: which spells and keystones earn spell XP when really cast, then stop.
+            if (settings.TryGetValue("spellxp", out var experienceSetting) && experienceSetting == "1")
+            {
+                foreach (var step in FusionGameplay.SpellExperienceSteps(player, scene, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

@@ -373,6 +373,10 @@ namespace AscendantRealms
             && (spell.Type == Spell.SpellType.Heal || spell.TargetHealing > 0 || spell.CasterHealing > 0 || spell.StatusEffectToApply?.TargetHealing > 0
                 || spell.StatusEffectToApply?.CasterHealing > 0);
 
+        // Dark Ritual, Dark Pact, Emit Vitae and the like: the game files them under heals, but they restore mana.
+        internal static bool RestoresMana(Spell spell) => spell != null && !spell.WornEffect && !IsNativeSummon(spell)
+            && spell.Type == Spell.SpellType.Heal && spell.MyDamageType == GameData.DamageType.Magic;
+
         internal static bool IsDamageSpell(Spell spell) => spell != null && !spell.WornEffect && !IsNativeSummon(spell)
             && (spell.TargetDamage > 0 || spell.StatusEffectToApply?.TargetDamage > 0 || spell.BleedDamagePercent > 0 || spell.StatusEffectToApply?.BleedDamagePercent > 0 || spell.Lifetap
                 || spell.Type == Spell.SpellType.Damage || EffectAliases.ContainsValue(spell.Id ?? ""));
@@ -637,7 +641,7 @@ namespace AscendantRealms
             if (result != null) game.Queue(result);
             if (__state.MasteryEvents > 0)
                 AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell), __state.MasteryEvents);
-            else if (lunarMadness)
+            else if (lunarMadness || RestoresMana(__state.Spell) && __state.TradedForMana())
                 AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell));
             else if (IsUtilitySpell(__state.Spell) && !IsDefensiveSpell(__state.Spell)
                 && (result != null || __state.Spell.Type == Spell.SpellType.Beneficial
@@ -1100,7 +1104,7 @@ namespace AscendantRealms
             internal bool EquipmentStatusApplied => EquipmentRecipients?.Count > 0;
             private readonly NPC petBefore;
             private readonly float oldDuration;
-            private readonly int oldMana, oldHealth, oldEffects;
+            private readonly int oldMana, oldHealth, oldEffects, oldCasterHealth;
             private readonly Vector3 castPosition;
 
             internal ResolveFrame(ResolveFrame parent, Spell spell, Character caster, Stats target)
@@ -1113,6 +1117,7 @@ namespace AscendantRealms
                 oldDuration = Duration();
                 oldMana = target.CurrentMana;
                 oldHealth = target.CurrentHP;
+                oldCasterHealth = caster.MyStats.CurrentHP;
                 oldEffects = ActiveStatusCount(target);
                 castPosition = caster.transform.position;
             }
@@ -1125,6 +1130,10 @@ namespace AscendantRealms
                 float current = Duration();
                 return current > oldDuration ? current : 0f;
             }
+
+            // The cast paid health or gave mana. At full mana it still pays.
+            internal bool TradedForMana() => Caster.MyStats.CurrentHP < oldCasterHealth
+                || Caster.MyStats.CurrentMana > StartingCasterMana || Target.CurrentMana > oldMana;
 
             internal void Observe(SpellEvent item) { if (Best == null || item.Amount > Best.Amount) Best = item; }
 

@@ -230,6 +230,7 @@ namespace AscendantRealms
 
         private static string MasterySpellName(string key)
         {
+            if (TryReaverMasteryKey(key, out var reaver)) return ReaverArtName(reaver);
             if (key.StartsWith("spell_", StringComparison.Ordinal))
                 return SpellConstellations.FromKey(key)?.SpellName
                     ?? EquippedProcMasterySpells(GameData.PlayerStats).FirstOrDefault(spell => MasteryKey(spell) == key)?.SpellName
@@ -325,6 +326,27 @@ namespace AscendantRealms
 
         internal static int RankedNativeManaRestore(int amount, int rank) =>
             rank <= 0 || amount <= 0 ? amount : amount + Math.Max(rank, Mathf.RoundToInt(amount * rank * .02f));
+
+        // Mana restoring spells gain as much mana from mastery as healing spells gain health.
+        internal static int ManaMasteryBonus(Stats caster, Spell spell)
+        {
+            var game = active;
+            return game == null || !RestoresMana(spell) || game.GetLedger(caster) == null ? 0
+                : Mathf.RoundToInt(MasteryBonus(game.MasteryPower(MasteryKey(spell)), healing: true, periodic: false));
+        }
+
+        // What a Reaver keystone gains from this much mastery.
+        private static IEnumerable<string> ReaverMasteryLines(ReaverArt art, float power)
+        {
+            var info = ReaverArts[(int)art];
+            if (info.Power > 0)
+            {
+                if (art != ReaverArt.MutualTorment) yield return $"+{MasteryBonus(power, false, false):0.###} direct damage";
+                yield return $"+{MasteryBonus(power, false, true):0.###} damage/tick";
+            }
+            if (info.Role == ReaverRole.Warden || info.Power == 0)
+                yield return $"+{MasteryBonus(power, true, false):0.###} ward strength";
+        }
 
         internal static float DirectHealingMasteryBonus(Stats caster, Spell spell)
         {
@@ -526,20 +548,8 @@ namespace AscendantRealms
                         $"{Math.Min(5, game.MasteryLevel(key) / 10)}/5 mastery tiers unlocked" },
                     new[] { $"+{MasteryBonus(game.currentMastery.BankedPower(key), false, false):0.###} direct damage" });
             if (TryReaverMasteryKey(key, out var reaverArt))
-            {
-                var info = ReaverArts[(int)reaverArt];
-                IEnumerable<string> Lines(float power)
-                {
-                    if (info.Power > 0)
-                    {
-                        if (reaverArt != ReaverArt.MutualTorment) yield return $"+{MasteryBonus(power, false, false):0.###} direct damage";
-                        yield return $"+{MasteryBonus(power, false, true):0.###} damage/tick";
-                    }
-                    if (info.Role == ReaverRole.Warden || info.Power == 0)
-                        yield return $"+{MasteryBonus(power, true, false):0.###} ward strength";
-                }
-                return (Lines(game.currentMastery.RunPower(key)).ToArray(), Lines(game.currentMastery.BankedPower(key)).ToArray());
-            }
+                return (ReaverMasteryLines(reaverArt, game.currentMastery.RunPower(key)).ToArray(),
+                    ReaverMasteryLines(reaverArt, game.currentMastery.BankedPower(key)).ToArray());
             bool keystone = Decode(spell.Id, KeystonePrefix, out int branch, out int node);
             bool summon = IsMasterySummon(spell, keystone, branch, node);
             bool utility = keystone ? IsUtilityKeystone(branch, node) : IsUtilitySpell(spell);
@@ -573,6 +583,8 @@ namespace AscendantRealms
                 current.AddRange(MasteryGainLines(run, hit, dots, heal, hots, utility, summon));
                 banked.AddRange(MasteryGainLines(permanent, hit, dots, heal, hots, utility, summon));
             }
+            if (!keystone && RestoresMana(spell))
+                Pair(MasteryBonus(run, true, false), MasteryBonus(permanent, true, false), " mana restored");
             if (summon)
             {
                 var (runStats, bankedStats) = mastery.SummonStatBonuses(key);

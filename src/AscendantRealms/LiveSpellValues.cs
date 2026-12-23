@@ -71,7 +71,7 @@ namespace AscendantRealms
             {
                 int maxMana = PreviewRecipient(caster, EnchantRange(spell.SpellRange, caster)).GetCurrentMaxMana();
                 int mana = spell.PercentManaRestoration > 0 ? (int)(spell.PercentManaRestoration / 100f * maxMana) : spell.Mana;
-                if (mana > 0) yield return $"Restores {RankedNativeManaRestore(mana, rank)} mana";
+                if (mana > 0) yield return $"Restores {RankedNativeManaRestore(mana, rank) + ManaMasteryBonus(caster, spell)} mana";
             }
 
             var attached = AttachedEffect(spell);

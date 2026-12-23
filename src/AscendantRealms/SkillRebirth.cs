@@ -38,6 +38,13 @@ namespace AscendantRealms
                 if (run > 0) yield return $"+{MasteryBonus(run, false, false):0.###} direct damage";
                 yield break;
             }
+            if (TryReaverMasteryKey(key, out var reaverArt))
+            {
+                float run = game.currentMastery.RunPower(key) * (SpellMasteryBook.RebirthRetention / 100f);
+                if (run > 0)
+                    foreach (string line in ReaverMasteryLines(reaverArt, run)) yield return line;
+                yield break;
+            }
             bool keystone = Decode(spell.Id, KeystonePrefix, out int branch, out int node);
             bool summon = IsMasterySummon(spell, keystone, branch, node);
             bool utility = keystone ? IsUtilityKeystone(branch, node) : IsUtilitySpell(spell);
@@ -57,6 +64,7 @@ namespace AscendantRealms
                 int mana = game.CosmicManaMastery().Current;
                 if (mana > 0) yield return $"+{mana * retention:0.###} flat mana per cast, split across pulses";
             }
+            if (!keystone && RestoresMana(spell) && power > 0) yield return $"+{MasteryBonus(power * retention, true, false):0.###} mana restored";
             if (rescue && power > 0) yield return $"+{power * retention:0.###} flat healing per rescue";
             if (pact && power > 0)
                 yield return $"+{power * PactDamagePerMastery * retention:0.###} burst damage · +{power * PactHealPerMastery * retention:0.###} burst healing";

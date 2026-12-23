@@ -68,6 +68,42 @@ namespace AscendantRealms
             };
             var added = kinds.Where(kind => kind > EquipmentEnchantments.Kind.Haste).ToArray();
             Check(added.All(read.ContainsKey), "every new enchantment has a reading");
+            // Every enchantment, old and new, moves a line of the stat sheet, unless the equipment panel already shows its stat.
+            var plugin = UnityEngine.Object.FindObjectOfType<AscendantRealmsPlugin>();
+            var fusionGame = (FusionGameplay)AccessTools.Field(typeof(AscendantRealmsPlugin), "fusion").GetValue(plugin);
+            var world = (WorldrootGameplay)AccessTools.Field(typeof(AscendantRealmsPlugin), "worldroot").GetValue(plugin);
+            string[] Sheet() => StatSheet.Read(player, world.CurrentAtlas, fusionGame).SelectMany(group => group.Rows.Select(entry => group.Title + "|" + entry.Name + "|" + entry.Value)).ToArray();
+            var onPanel = new[] { EquipmentEnchantments.Kind.Vitality, EquipmentEnchantments.Kind.Reservoir, EquipmentEnchantments.Kind.Plated, EquipmentEnchantments.Kind.Resonant, EquipmentEnchantments.Kind.Assault };
+            var unseen = new List<string>();
+            foreach (var kind in kinds.Where(kind => fits[kind] != null))
+            {
+                var item = fits[kind];
+                var slot = bags.EquipmentSlots.FirstOrDefault(one => one != null && (one.ThisSlotType == item.RequiredSlot
+                    || item.RequiredSlot == Item.SlotType.PrimaryOrSecondary && one.ThisSlotType == Item.SlotType.Primary));
+                if (slot == null) { unseen.Add(kind + " (no slot)"); continue; }
+                var (was, count) = (slot.MyItem, slot.Quantity);
+                wear(slot, item);
+                yield return null;
+                var before = Sheet();
+                wear(slot, GameData.ItemDB.GetItemByID(EquipmentEnchantments.AffixId(item.Id, kind, tier, EquipmentEnchantments.Primary.Charisma, "")));
+                player.CalcStats();
+                yield return new WaitForSeconds(.05f);
+                var moved = Sheet().Except(before).Select(entry => entry.Substring(entry.IndexOf('|') + 1).Replace("|", " ")).ToArray();
+                if (moved.Length == 0 && !onPanel.Contains(kind)) unseen.Add(kind.ToString());
+                log($"  sheet {kind}: {string.Join(", ", moved.Take(4))}");
+                wear(slot, was);
+                slot.Quantity = count;
+            }
+            Check(unseen.Count == 0, "the stat sheet shows every enchantment" + string.Join("", unseen.Select(name => " " + name)));
+            foreach (float at in new[] { 0f, 2000f })
+            {
+                plugin.ShowStatSheetForTest(true, at);
+                yield return new WaitForSecondsRealtime(.6f);
+                ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-gear-stats-{at:0}.png"));
+                yield return new WaitForSecondsRealtime(.4f);
+            }
+            plugin.ShowStatSheetForTest(false);
+
             int wrong = 0;
             foreach (var kind in added.Where(kind => read.ContainsKey(kind) && fits[kind] != null))
             {

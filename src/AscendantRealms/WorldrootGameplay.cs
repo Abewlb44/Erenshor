@@ -221,7 +221,7 @@ namespace AscendantRealms
             CombinedBonus(stats, AtlasStat.MeleeDamage, EquipmentEnchantments.Kind.Forceful)
             + FusionGameplay.StonebreakPhysicalBonus(stats);
 
-        private static float RegenBonus(Stats stats, AtlasStat stat) => AtlasPassives.Diminish(stat,
+        internal static float RegenBonus(Stats stats, AtlasStat stat) => AtlasPassives.Diminish(stat,
             (AtlasFor(stats)?.RawPassive(stat) ?? 0) + RebirthBonuses.RegenPercent(stats)
             + (stat == AtlasStat.ManaRegeneration ? EquipmentEnchantments.RawBonus(stats, EquipmentEnchantments.Kind.Spiritual) : 0f))
             // Squire's Discipline sits outside the regeneration taper so its full early bonus applies.
@@ -332,6 +332,9 @@ namespace AscendantRealms
             float discount = RebirthBonuses.RaisedCurve(percent + 2f * progress, 35f, 60f, 38f, 65f, progress);
             return Math.Max(1, ScalePercent(cost, -discount));
         }
+
+        // What a spell costs after the bonuses that apply to all of them, in percent of its price.
+        internal static float DiscountedManaPercent(Stats stats) => DiscountMana(10000, Bonus(stats, AtlasStat.ManaEfficiency), stats) / 100f;
 
         private static int CastingMana(Spell spell, CastSpell caster)
         {

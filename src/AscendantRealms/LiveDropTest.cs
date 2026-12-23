@@ -1606,6 +1606,7 @@ namespace AscendantRealms
             if (weapon == null) yield break;
             int before = DungeonLoot.AttunedBonus(stat);
             mainHand.MyItem = weapon;
+            mainHand.Quantity = 1; // not the fusion rank of the last weapon held here
             mainHand.UpdateSlotImage();
             var parts = UnityEngine.Object.FindObjectsOfType<ModularParts>().FirstOrDefault(found => !found.isSimPlayer);
             parts?.UpdatePlayerVisuals(inventory.EquipmentSlots);

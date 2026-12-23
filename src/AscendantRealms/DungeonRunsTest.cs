@@ -156,6 +156,15 @@ namespace AscendantRealms
             Check(DungeonRuns.Stage == DungeonRuns.Phase.Over && DungeonClear.CompletedHere(scene), "a full clear finishes the run");
             var record = DungeonRuns.RecordOf(scene, DungeonRuns.Kind.Timed, tier);
             Check(record != null && record.BestTwists == DungeonRuns.Count(all) && record.HardTwists == record.BestTwists && record.BestMedal == DungeonRuns.Medal.Gold, "it is a record");
+            int twistCount = DungeonRuns.Count(all), earned = DungeonRuns.Coins;
+            var coffer = DungeonRuns.Chest != null ? DungeonRuns.Chest.GetComponent<ClearanceCoffer>() : null;
+            Check(coffer != null && coffer.Grade == DungeonRuns.ChestGrade(DungeonRuns.Medal.Gold, twistCount) && !coffer.Opened && Vector3.Distance(coffer.transform.position, caster.transform.position) < 5f, $"a {(coffer != null ? ClearanceCoffer.Names[coffer.Grade] : "no chest")} stands by the player");
+            Check(earned > 0 && earned == DungeonRuns.GoldFor(player.Level, tier, DungeonRuns.Medal.Gold, twistCount, 1f), $"with {earned} gold in it");
+            Check(DungeonRuns.Returning && DungeonRuns.ReturnIn > 50f && DungeonRuns.Back.Scene == scene, $"and the way back is open ({DungeonRuns.ReturnIn:0} s)");
+            bool richer = true;
+            foreach (DungeonRuns.Medal medal in new[] { DungeonRuns.Medal.Silver, DungeonRuns.Medal.Gold })
+                for (int count = 0; count <= 7; count++) richer &= DungeonRuns.ChestGrade(medal, count) >= DungeonRuns.ChestGrade(medal - 1, count) && (count == 0 || DungeonRuns.ChestGrade(medal, count) >= DungeonRuns.ChestGrade(medal, count - 1));
+            Check(richer && DungeonRuns.ChestGrade(DungeonRuns.Medal.Bronze, 0) == 0 && DungeonRuns.ChestGrade(DungeonRuns.Medal.Gold, 4) == ClearanceCoffer.Best, "a better run never gets a poorer chest");
             Check(DungeonContracts.SealsAt(tier) == seals + due.Seals, $"it pays the seals shown (+{due.Seals})");
             var waiting = (List<(Item Item, int Quality)>)AccessTools.Field(typeof(DungeonRuns), "waiting").GetValue(null);
             log("  rewards: " + string.Join(", ", waiting.Select(entry => $"{entry.Item.ItemName} ({entry.Quality})")));
@@ -170,7 +179,7 @@ namespace AscendantRealms
             int count2 = waiting.Count;
             string names = string.Join(",", waiting.Select(entry => entry.Item.Id + entry.Quality));
             DungeonRuns.Reload();
-            Check(waiting.Count == count2 && string.Join(",", waiting.Select(entry => entry.Item.Id + entry.Quality)) == names, "waiting rewards are saved and loaded");
+            Check(DungeonRuns.Coins == earned && waiting.Count == count2 && string.Join(",", waiting.Select(entry => entry.Item.Id + entry.Quality)) == names, "waiting rewards are saved and loaded");
             record = DungeonRuns.RecordOf(scene, DungeonRuns.Kind.Timed, tier);
             Check(record != null && record.BestTwists == DungeonRuns.Count(all) && DungeonRuns.Pay(scene, DungeonRuns.Kind.Timed, tier, DungeonRuns.Medal.Gold, DungeonRuns.Count(all)).Seals == again.Seals, "so are records and today's runs");
 
@@ -180,16 +189,27 @@ namespace AscendantRealms
             GameData.InCombat = false;
             // Full bags: nothing is lost.
             var held = bags.StoredSlots.Where(slot => slot != null && !slot.TrashSlot).Select(slot => (Slot: slot, slot.MyItem, slot.Quantity)).ToArray();
-            var filler = held.Select(entry => entry.MyItem).First(item => item != null && item != bags.Empty && !item.Stackable);
+            var filler = GameData.ItemDB.ItemDB.First(item => item != null && item != bags.Empty && !item.Stackable && item.RequiredSlot == Item.SlotType.Chest);
             foreach (var entry in held) if (entry.MyItem == bags.Empty) entry.Slot.MyItem = filler;
+            int gearLeft = waiting.Count(entry => !entry.Item.Stackable), purseGold = bags.Gold;
             string full = DungeonRuns.TakeAll();
-            Check(full != null && waiting.Count(entry => !entry.Item.Stackable) == count2 - 1, "with full bags the gear waits: " + full);
+            Check(bags.Gold == purseGold + earned && DungeonRuns.Coins == 0 && (coffer == null || coffer.Opened), $"opening it pays the gold once (+{bags.Gold - purseGold})");
+            Check(full != null && waiting.Count(entry => !entry.Item.Stackable) == gearLeft, "with full bags the gear waits: " + full);
             foreach (var entry in held.Take(10)) entry.Slot.MyItem = bags.Empty;
             left = DungeonRuns.TakeAll();
             Check(left == null && DungeonRuns.Waiting == 0, "with room everything is taken " + left);
 
             Check(!finder.TryRun(player, area, DungeonRuns.Kind.Rush, 0, out refused), "not while the clear chest is full: " + refused);
+            // The minute is over: not while the clear chest is full, then at once.
+            var origin = DungeonRuns.Back.Landing;
+            AccessTools.Field(typeof(DungeonRuns), "returnAt").SetValue(null, Time.unscaledTime - 1f);
+            yield return new WaitForSecondsRealtime(.4f);
+            Check(DungeonRuns.Returning, "the return waits for the clear chest");
             DungeonClear.EmptyChestForTest();
+            GameData.InCombat = false;
+            float backBy = Time.realtimeSinceStartup + 8f;
+            while (Time.realtimeSinceStartup < backBy && DungeonRuns.Returning) { GameData.InCombat = false; yield return null; }
+            Check(!DungeonRuns.Returning && Vector3.Distance(caster.transform.position, origin) < 3f, $"then the player is back where the run began ({Vector3.Distance(caster.transform.position, origin):0.0} m)");
             yield return new WaitForSecondsRealtime(.6f);
             }
             // --- A boss rush ------------------------------------------------------------------------------------------------
@@ -267,6 +287,53 @@ namespace AscendantRealms
             ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-runs-records.png"));
             yield return new WaitForSecondsRealtime(.7f);
             plugin.ShowFinderForTest(null);
+
+            // --- The five chests, closed and open ---------------------------------------------------------------------------
+            var stage = new GameObject("Chest gallery");
+            stage.transform.position = caster.transform.position + 300f * Vector3.up;
+            var chests = new List<ClearanceCoffer>();
+            for (int grade = 0; grade <= ClearanceCoffer.Best; grade++)
+            {
+                var one = new GameObject("Gallery chest");
+                one.transform.SetParent(stage.transform, false);
+                one.transform.localPosition = new Vector3((grade - 2) * 3.1f, 0, 0);
+                one.transform.localRotation = Quaternion.Euler(0, 180f, 0);
+                ClearanceCoffer.Attach(one, grade);
+                chests.Add(one.GetComponent<ClearanceCoffer>());
+            }
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.SetParent(stage.transform, false);
+            floor.transform.localPosition = new Vector3(0, -.5f, 0);
+            floor.transform.localScale = new Vector3(40f, 1f, 40f);
+            floor.GetComponent<Renderer>().material.color = new Color(.25f, .24f, .23f);
+            var lens = new GameObject("Gallery camera").AddComponent<Camera>();
+            lens.transform.SetParent(stage.transform, false);
+            lens.transform.localPosition = new Vector3(0, 4.3f, -9.2f);
+            lens.transform.localRotation = Quaternion.Euler(22f, 0, 0);
+            lens.fieldOfView = 58f;
+            lens.depth = 100;
+            yield return new WaitForSecondsRealtime(1.6f);
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-chests-closed.png"));
+            yield return new WaitForSecondsRealtime(.5f);
+            foreach (var one in chests) one.Open();
+            yield return new WaitForSecondsRealtime(1f);
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-chests-open.png"));
+            yield return new WaitForSecondsRealtime(.5f);
+            Check(chests.Zip(chests.Skip(1), (a, b) => b.transform.localScale.x > a.transform.localScale.x && b.GetComponentsInChildren<MeshFilter>().Sum(part => part.sharedMesh.vertexCount) > a.GetComponentsInChildren<MeshFilter>().Sum(part => part.sharedMesh.vertexCount)).All(more => more), "each chest is larger and holds more than the last");
+            UnityEngine.Object.Destroy(stage);
+
+            // --- And back to another zone -----------------------------------------------------------------------------------
+            var port = TravelZones.Find("Azure");
+            if (rushOnly && port != null)
+            {
+                DungeonRuns.Back = new DungeonFinder.Place { Scene = port.Scene, Landing = port.Entrance, Sun = port.Sun, Heading = port.Heading };
+                GameData.InCombat = false;
+                caster.Alive = true;
+                DungeonRuns.GoBack();
+                float until = Time.realtimeSinceStartup + 40f;
+                while (Time.realtimeSinceStartup < until && (GameData.Zoning || UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != port.Scene)) yield return null;
+                Check(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == port.Scene && DungeonRuns.Back == null, "a run begun in another zone ends there");
+            }
         }
     }
 }

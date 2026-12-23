@@ -118,6 +118,7 @@ namespace AscendantRealms
         internal static IReadOnlyList<ReaverArt> ReaverAvailableArts { get; } = Enum.GetValues(typeof(ReaverArt)).Cast<ReaverArt>().ToArray();
 
         internal int ReaverSouls => reaverSouls;
+        internal static float HeldSoulPercent => 100f * HeldSoulBonus;
         internal static string ReaverArtName(ReaverArt art) => ReaverConstellations.KeystoneName(ReaverArts[(int)art].Branch, ReaverArts[(int)art].Node);
         internal static ReaverRole ReaverRoleOf(ReaverArt art) => ReaverArts[(int)art].Role;
         private static string ReaverKey(ReaverArt art) => "reaver_" + (int)art;

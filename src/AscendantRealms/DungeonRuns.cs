@@ -59,6 +59,21 @@ namespace AscendantRealms
         private static Character boss;
         private static int finished;
 
+        // Where the player was before the run, and when it takes them back there. Staying clears it.
+        internal static DungeonFinder.Place Back;
+        internal static string LastScene { get; private set; }
+        internal const float ReturnDelay = 60f;
+        private static float returnAt;
+        private static string returnBlocked;
+        internal static bool Returning => Back != null && returnAt > 0f && LastScene == SceneManager.GetActiveScene().name;
+        internal static float ReturnIn => returnAt - Time.unscaledTime;
+
+        // The run's own chest, at the player's feet, and the gold in it.
+        private static GameObject chest;
+        private static int coins;
+        internal static GameObject Chest => chest;
+        internal static int Coins => coins;
+
         internal static bool Going => run != null && (run.Phase == Phase.Countdown || run.Phase == Phase.Running);
         internal static Phase Stage => run?.Phase ?? Phase.None;
         internal static int Waiting => waiting.Count;
@@ -123,9 +138,10 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             string profile = FusionTestSession.StoragePath(player);
-            if (profile == null || GameData.InCharSelect) { path = null; run = null; return; }
+            if (profile == null || GameData.InCharSelect) { path = null; run = null; Back = null; returnAt = 0f; return; }
             string file = profile + ".dungeon-runs-v1";
             if (path != file) { path = file; run = null; result = null; Load(); }
+            TakeBack(player);
             if (run == null) return;
             var scene = SceneManager.GetActiveScene();
             if (run.Host != null) { Follow(scene); return; }
@@ -158,6 +174,46 @@ namespace AscendantRealms
                 run.Done = DungeonClear.PercentDone;
                 if (DungeonClear.CompletedHere(scene.name)) Finish(Elapsed);
             }
+        }
+
+        // Once the run is won the player goes back where they were, when the minute is over, nothing attacks and the dungeon's
+        // chest is empty. The run's own rewards travel with them.
+        private static void TakeBack(Stats player)
+        {
+            if (returnAt <= 0f || GameData.Zoning) return;
+            if (Back == null || LastScene != SceneManager.GetActiveScene().name || Stage == Phase.Travelling || Going) { if (!Going && Stage != Phase.Travelling) Back = null; returnAt = 0f; return; }
+            if (Time.unscaledTime < returnAt) return;
+            returnBlocked = GameData.InCombat ? "Finish the fight to go back" : DungeonClear.UnclaimedLoot ? "Empty the clear chest to go back" : player.Myself == null || !player.Myself.Alive ? "You are dead" : null;
+            if (returnBlocked == null) GoBack();
+        }
+
+        internal static void GoBack()
+        {
+            if (Back == null) return;
+            if (!AscendantRealmsPlugin.ReturnFromRun(Back, out string message)) { returnBlocked = message; returnAt = Mathf.Max(returnAt, Time.unscaledTime + 2f); return; }
+            Back = null;
+            returnAt = 0f;
+            returnBlocked = null;
+        }
+
+        internal static void Stay() { Back = null; returnAt = 0f; returnBlocked = null; }
+
+        // The better the medal and the more twists, the richer the chest.
+        internal static int ChestGrade(Medal medal, int twists) => Mathf.Clamp((int)medal - 1 + (twists + 1) / 2, 0, ClearanceCoffer.Best);
+
+        internal static int GoldFor(int level, int tier, Medal medal, int twists, float share) =>
+            Mathf.RoundToInt((60f + 14f * Mathf.Max(1, level)) * (1f + .35f * tier) * new[] { 1f, 1.8f, 3f, 5f, 8f }[ChestGrade(medal, twists)] * share);
+
+        private static void PlaceChest(int grade)
+        {
+            if (chest != null) UnityEngine.Object.Destroy(chest);
+            var me = GameData.PlayerStats.Myself.transform;
+            chest = new GameObject("Dungeon run chest");
+            chest.transform.position = DungeonClear.ChestPosition(me.position + 1.2f * me.forward, me.position);
+            var toPlayer = Vector3.ProjectOnPlane(me.position - chest.transform.position, Vector3.up);
+            if (toPlayer.sqrMagnitude > .01f) chest.transform.rotation = Quaternion.LookRotation(toPlayer);
+            ClearanceCoffer.Attach(chest, grade);
+            KeystoneVisuals.GroundPulse(chest.transform.position, ClearanceCoffer.Shine[grade], 3f + .7f * grade, KeystoneParticles.Motion.Impact);
         }
 
         private static void Arrive(Scene scene, Stats player)
@@ -320,6 +376,10 @@ namespace AscendantRealms
             run.Time = time;
             run.Phase = Phase.Over;
             run.Won = true;
+            LastScene = run.Scene;
+            if (run.Host != null) Back = null;
+            returnAt = Back != null ? Time.unscaledTime + ReturnDelay : 0f;
+            returnBlocked = null;
             confirmEnd = false;
             tellAt = 0f;
             ClearBosses();
@@ -327,17 +387,23 @@ namespace AscendantRealms
             int twists = Count(run.Mask);
             bool record = Note(run.Scene, run.Kind, run.Tier, time, twists, medal);
             string pay;
+            int grade = ChestGrade(medal, twists);
             bool counts = TierLadder.NearLevel(run.Scene, player) || LevelSync.WholeVisit;
             if (!counts)
                 pay = "This dungeon is far below your level, so it only counts for your records. Level sync makes it pay.";
             else
             {
                 var (seals, essence, items) = RewardFor(run.Scene, run.Kind, run.Tier, medal, twists, player);
+                int gold = GoldFor(player?.Level ?? 1, run.Tier, medal, twists, Share(run.Scene, run.Kind));
                 DungeonContracts.AddSeals(seals, run.Tier);
+                coins += gold;
+                // From the golden chest up there is an enchanting gem in it as well.
+                if (grade >= 2 && EquipmentEnchantments.Material(grade == ClearanceCoffer.Best ? EquipmentEnchantments.PrismaticGemId : EquipmentEnchantments.RunedGemId) is Item jewel) waiting.Add((jewel, grade == 3 ? 2 : 1));
                 if (EquipmentEnchantments.Essence() is Item stone) waiting.Add((stone, essence));
                 waiting.AddRange(items);
                 paidToday.Add(run.Scene + ":" + run.Kind);
-                pay = $"{DungeonContracts.SealName(seals, run.Tier)}, {essence} essence and {items.Count} piece{(items.Count == 1 ? "" : "s")} of gear.";
+                PlaceChest(grade);
+                pay = $"{ClearanceCoffer.Names[grade]}: {DungeonContracts.SealName(seals, run.Tier)}, {gold:N0} gold, {essence} essence and {items.Count} piece{(items.Count == 1 ? "" : "s")} of gear.";
             }
             Save();
             if (run.Trial != null) run.Met = DungeonTrials.Finished(run.Trial, run.Scene, run.Tier, medal, run.Lost, counts) != null;
@@ -358,9 +424,16 @@ namespace AscendantRealms
             // Every twist adds something, also beyond the best grade and where the amounts are small.
             float score = (int)medal - 1 + twists / 2f;
             Today();
-            float share = (kind == Kind.Rush ? .6f : 1f) * (paidToday.Contains(scene + ":" + kind) ? .5f : 1f);
+            float share = Share(scene, kind);
             return (Math.Max(1, Mathf.RoundToInt(Along(new[] { 1f, 2f, 3f, 5f, 10f }, score) * (1f + tier / 6f) * share)),
                 Math.Max(1, Mathf.RoundToInt(Along(new[] { 2f, 3f, 5f, 10f, 20f }, score) * (1f + .25f * tier) * share)) + twists);
+        }
+
+        // A rush is shorter, and the second of a kind in a day pays half.
+        private static float Share(string scene, Kind kind)
+        {
+            Today();
+            return (kind == Kind.Rush ? .6f : 1f) * (paidToday.Contains(scene + ":" + kind) ? .5f : 1f);
         }
 
         private static float Along(float[] steps, float at)
@@ -392,6 +465,18 @@ namespace AscendantRealms
             var inventory = GameData.PlayerInv;
             if (inventory == null || GameData.Zoning) return "Try again in a moment.";
             string full = null;
+            if (chest != null && chest.GetComponent<ClearanceCoffer>() is ClearanceCoffer coffer && !coffer.Opened)
+            {
+                coffer.Open();
+                UnityEngine.Object.Destroy(chest, 25f);
+            }
+            if (coins > 0)
+            {
+                inventory.Gold += coins;
+                UpdateSocialLog.LogAdd($"You take {coins:N0} gold from the chest.", "yellow");
+                coins = 0;
+                Save();
+            }
             int before = waiting.Count;
             for (int i = waiting.Count - 1; i >= 0; i--)
                 if (DungeonContracts.Give(inventory, new List<(Item Item, int Count)> { waiting[i] }, out string message)) waiting.RemoveAt(i);
@@ -428,6 +513,7 @@ namespace AscendantRealms
             records.Clear();
             paidToday.Clear();
             waiting.Clear();
+            coins = 0;
             unknown.Clear();
             paidDay = 0;
             try
@@ -449,6 +535,7 @@ namespace AscendantRealms
                             paidDay = long.Parse(fields[1], CultureInfo.InvariantCulture);
                             foreach (string entry in fields[2].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) paidToday.Add(entry);
                         }
+                        else if (fields[0] == "coins" && fields.Length >= 2) coins = Math.Max(0, int.Parse(fields[1], CultureInfo.InvariantCulture));
                         else if (fields[0] == "reward" && fields.Length >= 3)
                         {
                             var item = GameData.ItemDB?.GetItemByID(Uri.UnescapeDataString(fields[1]));
@@ -472,6 +559,7 @@ namespace AscendantRealms
                 text.Append(FormattableString.Invariant($"best|{entry.Key}|{record.Best:0.0}|{record.BestTwists}|{(int)record.BestMedal}|{record.HardTime:0.0}|{record.HardTwists}|{(int)record.HardMedal}\n"));
             }
             text.Append(FormattableString.Invariant($"day|{paidDay}|{string.Join(",", paidToday)}\n"));
+            if (coins > 0) text.Append(FormattableString.Invariant($"coins|{coins}\n"));
             foreach (var (item, quality) in waiting) text.Append(FormattableString.Invariant($"reward|{Uri.EscapeDataString(item.Id)}|{quality}\n"));
             foreach (string line in unknown) text.Append(line).Append('\n');
             try { SaveFile.Write(path, text.ToString()); }
@@ -576,7 +664,8 @@ namespace AscendantRealms
         };
 
         private static bool Ended => run?.Phase == Phase.Over && result != null && Time.unscaledTime < resultUntil;
-        private static bool Visible => !GameData.Zoning && !GameData.InCharSelect && path != null && (Going || Ended || waiting.Count > 0);
+        private static bool HasPay => waiting.Count > 0 || coins > 0;
+        private static bool Visible => !GameData.Zoning && !GameData.InCharSelect && path != null && (Going || Ended || HasPay || Returning);
         private static GUIStyle line;
         private static string takeMessage;
 
@@ -584,7 +673,7 @@ namespace AscendantRealms
         {
             get
             {
-                float height = (Going || Ended ? run.Trial != null ? 76f : 58f : 0f) + (waiting.Count > 0 ? 34f : 0f) + (confirmEnd && Going ? 30f : 0f) + 12f;
+                float height = (Going || Ended ? run.Trial != null ? 76f : 58f : 0f) + (HasPay ? 34f : 0f) + (Returning ? 52f : 0f) + (confirmEnd && Going ? 30f : 0f) + 12f;
                 float top = DungeonClear.IsDungeon(SceneManager.GetActiveScene().name) ? DungeonClear.PanelBottom + 6f : 60f;
                 return new Rect((Screen.width - 292f) / 2f, top, 292f, height);
             }
@@ -636,10 +725,24 @@ namespace AscendantRealms
                     }
                 }
                 GUI.contentColor = tint;
-                if (waiting.Count > 0 && GUI.Button(new Rect(x, y + 1f, width, 27f), takeMessage != null && Time.unscaledTime < resultUntil ? takeMessage : $"Take run rewards ({waiting.Count})", theme.Action))
+                if (HasPay)
                 {
-                    takeMessage = TakeAll();
-                    if (takeMessage != null) resultUntil = Mathf.Max(resultUntil, Time.unscaledTime + 4f);
+                    var coffer = chest != null ? chest.GetComponent<ClearanceCoffer>() : null;
+                    string label = coffer != null && !coffer.Opened ? "Open the " + ClearanceCoffer.Names[coffer.Grade].ToLowerInvariant() : $"Take run rewards ({waiting.Count})";
+                    if (GUI.Button(new Rect(x, y + 1f, width, 27f), takeMessage != null && Time.unscaledTime < resultUntil ? takeMessage : label, theme.Action))
+                    {
+                        takeMessage = TakeAll();
+                        if (takeMessage != null) resultUntil = Mathf.Max(resultUntil, Time.unscaledTime + 4f);
+                    }
+                    y += 34f;
+                }
+                if (Returning)
+                {
+                    GUI.contentColor = AtlasBoardSkin.Light;
+                    GUI.Label(new Rect(x, y, width, 18f), returnBlocked ?? $"Back to {Back.Name} in {Watch(Mathf.Max(0f, ReturnIn))}", line);
+                    GUI.contentColor = tint;
+                    if (GUI.Button(new Rect(x, y + 20f, width / 2f - 3f, 25f), "Go back now", theme.Action)) GoBack();
+                    else if (GUI.Button(new Rect(x + width / 2f + 3f, y + 20f, width / 2f - 3f, 25f), "Stay here", theme.Tab)) Stay();
                 }
             }
             finally { GUI.contentColor = tint; }

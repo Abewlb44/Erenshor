@@ -1016,7 +1016,7 @@ namespace AscendantRealms
             Check(totalCorpseGold > 0 && live.GoldRemaining == totalCorpseGold / 2,
                 $"Chest gold is {live.GoldRemaining:N0}, half of {totalCorpseGold:N0} original corpse gold rounded down across the run");
             var chest = (GameObject)chestField.GetValue(null);
-            Check(chest.GetComponent<ClearanceCoffer>() != null && chest.GetComponentsInChildren<MeshRenderer>().Length == 2,
+            Check(chest.GetComponent<ClearanceCoffer>() != null && chest.GetComponentsInChildren<MeshRenderer>().Length == 3,
                 "The clearance coffer uses a three-dimensional body and hinged lid");
             var rewards = (List<(Item Item, int Quality)>)rewardsField.GetValue(null);
             Check(rewards.Count > 0 && rewards.All(entry => DungeonClear.EligibleReward(entry.Item)), $"Rolled {rewards.Count} eligible items into the chest");

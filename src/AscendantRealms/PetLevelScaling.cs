@@ -16,7 +16,7 @@ namespace AscendantRealms
             return t * t * (3f - 2f * t);
         }
 
-        private static float PetLevelDamage(Stats owner) =>
+        internal static float PetLevelDamage(Stats owner) =>
             owner == null ? 0f : PetLevelDamagePercent * PetLevelPower(owner.Level);
 
         private static void ApplyPetLevelGrowth(Stats pet, ref int armor)

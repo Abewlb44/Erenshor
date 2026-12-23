@@ -11,7 +11,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
  GrandAtlas atlas; bool open; int branch=-1,node=0,rankPreview; float zoom=1; Vector2 pan,benefitsScroll; string status="";
  GUIStyle title,heading,detail,centered;
  AtlasUiTheme theme;
- static readonly string[] Workspaces={ "Constellations", "Fusion", "Heroic", "Skill Rebirth", "Dungeon Finder" };
+ static readonly string[] Workspaces={ "Constellations", "Fusion", "Heroic", "Skill Rebirth", "Dungeons", "Stats" };
+ internal const int StatsPage = 100;
  readonly AtlasBoardSkin skin=new AtlasBoardSkin();
  readonly AtlasNodeArt nodeArt=new AtlasNodeArt();
  readonly AtlasTalentIcons talentIcons = new AtlasTalentIcons();
@@ -140,14 +141,15 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
  {
      var atlasView = activeAtlas;
      if (atlasView == null || !FusionTestSession.IsActive(GameData.PlayerStats)) return;
-     atlasView.showFusion = page >= 0;
+     atlasView.showStatSheet = page == StatsPage;
+     atlasView.showFusion = page >= 0 && page != StatsPage;
      atlasView.showHeroic = false;
      atlasView.showSkillRebirth = false;
      atlasView.showDungeonFinder = false;
      atlasView.showSpellCatalog = false;
      atlasView.showPaladinSkills = false;
      if (page < 0) atlasView.ResetKeystoneRankPreview();
-     if (page >= 0) atlasView.fusionPanel.SelectTab(page);
+     if (atlasView.showFusion) atlasView.fusionPanel.SelectTab(page);
      atlasView.open = true;
  }
 
@@ -397,20 +399,22 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
         string pointText = $"{availablePoints} available · {atlas.Earned}/{GrandAtlas.Cap} earned";
         if (atCap && atlas.Earned < GrandAtlas.Cap)
             pointText += $" · {(worldroot?.AtlasExperience ?? 0) % GrandAtlas.XpPerPoint:N0}/{GrandAtlas.XpPerPoint:N0} XP";
-        if (!showFusion && !showHeroic && !showSkillRebirth && !showDungeonFinder)
-            Text(new Rect(310, 17, 290, 29), pointText, centered, AtlasBoardSkin.Gold);
+        if (!showFusion && !showHeroic && !showSkillRebirth && !showDungeonFinder && !showStatSheet)
+            Text(new Rect(240, 17, 290, 29), pointText, centered, AtlasBoardSkin.Gold);
         bool wasInFusion = showFusion;
-        int workspace = theme.Tabs(new Rect(614, 16, 511, 29),
-            showDungeonFinder ? 4 : showSkillRebirth ? 3 : showHeroic ? 2 : showFusion ? 1 : 0, Workspaces);
+        int workspace = theme.Tabs(new Rect(536, 16, 594, 29),
+            showStatSheet ? 5 : showDungeonFinder ? 4 : showSkillRebirth ? 3 : showHeroic ? 2 : showFusion ? 1 : 0, Workspaces);
         showFusion = workspace == 1;
         showHeroic = workspace == 2;
         showSkillRebirth = workspace == 3;
         showDungeonFinder = workspace == 4;
+        showStatSheet = workspace == 5;
         if (wasInFusion && !showFusion) ResetKeystoneRankPreview();
         if (GUI.Button(new Rect(1140, 16, 38, 29), new GUIContent("×", "Close (Esc)"))) open = false;
         if (showHeroic) { DrawHeroicProgression(); return; }
         if (showSkillRebirth) { DrawSkillRebirth(); return; }
         if (showDungeonFinder) { DrawDungeonFinder(); return; }
+        if (showStatSheet) { DrawStatSheet(); return; }
         if (showFusion)
         {
             skin.Panel(new Rect(18, 68, 1164, 653));

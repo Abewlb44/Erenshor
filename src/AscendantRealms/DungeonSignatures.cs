@@ -214,6 +214,13 @@ namespace AscendantRealms
 
         private static float SignatureAtlasBonus(AtlasStat stat) => SignatureAtlasTotals[(int)stat];
 
+        internal static IEnumerable<(string Name, float Percent)> ActiveSignatureLines(Stats player)
+        {
+            if (!FusionTestSession.IsActive(player)) return Array.Empty<(string, float)>();
+            RefreshAffixes();
+            return activeSignatures.GroupBy(one => one.Effect.Covers).Select(group => ("Signature: " + group.Key, group.Sum(one => one.Percent))).ToArray();
+        }
+
         // Extra damage percent from equipped signatures for a spell or art.
         internal static int SignatureSpellBonus(Stats caster, string spellId, bool periodic, AtlasStat? school, GameData.DamageType type)
         {

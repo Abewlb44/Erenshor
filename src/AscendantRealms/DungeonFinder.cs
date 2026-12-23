@@ -61,16 +61,63 @@ namespace AscendantRealms
         {
             message = DungeonRuns.Block(area, kind) ?? TravelBlock(player);
             if (message != null) return false;
+            var back = BackFromRun(player);
             if (SceneManager.GetActiveScene().name != area.Scene)
             {
                 if (!TryEnter(player, area, out message)) return false;
                 DungeonRuns.Prepare(area, kind, mask, stay: false, trial);
+                DungeonRuns.Back = back;
                 return true;
             }
             // Other players here would be left behind: the area is only reset.
             bool stay = CoopInvites.Running && DungeonClear.PlayersHere(area.Scene).Any();
             if (!stay && !Travel(area.Scene, area.Entrance, area.Sun, area.Heading, out message)) return false;
             DungeonRuns.Prepare(area, kind, mask, stay, trial);
+            DungeonRuns.Back = stay ? null : back;
+            return true;
+        }
+
+        // Where a run began. Started inside a dungeon that was itself reached with the finder, it is where that trip began: the
+        // dungeon would be full of enemies again.
+        internal sealed class Place
+        {
+            internal string Scene;
+            internal Vector3 Landing;
+            internal bool Sun;
+            internal float Heading;
+            internal string Name => TravelZones.Find(Scene)?.Name ?? DungeonContracts.ZoneName(Scene);
+        }
+
+        private Place BackFromRun(Stats player)
+        {
+            var actor = player.Myself.transform;
+            string here = SceneManager.GetActiveScene().name;
+            if (DungeonClear.IsDungeon(here) && ReturnName(player) != null)
+                return new Place { Scene = trip.Origin, Landing = trip.Landing, Sun = trip.Sun, Heading = trip.Heading };
+            // Another run straight after the last keeps the first starting place.
+            if (DungeonRuns.Back != null && here == DungeonRuns.LastScene) return DungeonRuns.Back;
+            return new Place { Scene = here, Landing = actor.position, Sun = GameData.usingSun, Heading = actor.eulerAngles.y };
+        }
+
+        internal bool ReturnFromRun(Stats player, Place back, out string message)
+        {
+            message = back == null ? "There is nowhere to return to." : TravelBlock(player);
+            if (message != null) return false;
+            if (back.Scene == SceneManager.GetActiveScene().name)
+            {
+                // Begun in this very dungeon.
+                var actor = player.Myself.transform;
+                var controller = actor.GetComponent<CharacterController>();
+                if (controller != null) controller.enabled = false;
+                actor.SetPositionAndRotation(back.Landing + .2f * Vector3.up, Quaternion.Euler(0, back.Heading, 0));
+                if (controller != null) controller.enabled = true;
+                Physics.SyncTransforms();
+                return true;
+            }
+            if (!Application.CanStreamedLevelBeLoaded(back.Scene)) { message = "That place cannot be reached now."; return false; }
+            if (!Travel(back.Scene, back.Landing, back.Sun, back.Heading, out message)) return false;
+            trip = null;
+            UpdateSocialLog.LogAdd(new ChatLogLine($"Returning to {back.Name}.", ChatLogLine.LogType.SystemMessages, "yellow"));
             return true;
         }
 
@@ -140,6 +187,11 @@ public partial class AscendantRealmsPlugin
 {
     private static readonly string[] FinderTabs = { "Dungeons", "Raids", "Zone journal", "Contracts" };
     private readonly DungeonFinder dungeonFinder = new DungeonFinder();
+    internal static bool ReturnFromRun(DungeonFinder.Place back, out string message)
+    {
+        message = "Try again in a moment.";
+        return activeAtlas != null && activeAtlas.dungeonFinder.ReturnFromRun(GameData.PlayerStats, back, out message);
+    }
     private bool showDungeonFinder, finderRaids, finderZones, finderTrials;
     private string finderSearch = "", finderMessage;
     private Vector2 finderScroll;
@@ -157,6 +209,7 @@ public partial class AscendantRealmsPlugin
     internal void ShowFinderForTest(TravelZones.Area area)
     {
         open = showDungeonFinder = area != null;
+        showStatSheet = false;
         finderRaids = finderJournal = finderZones = finderRuns = finderTrials = false;
         finderSelected = area;
     }

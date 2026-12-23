@@ -199,6 +199,7 @@ namespace AscendantRealms
                 if (agent == null || !agent.enabled || !agent.Warp(at)) foe.transform.position = at;
                 foe.MyStats.CurrentMaxHP = foe.MyStats.CurrentHP = 5000000;
                 foe.MyStats.SpellShield = 0;
+                foreach (string resist in new[] { "CurrentMR", "CurrentER", "CurrentPR", "CurrentVR" }) AccessTools.Field(typeof(Stats), resist).SetValue(foe.MyStats, 0); // the echo is tested here, not the resist roll
                 player.CurrentHP = Mathf.Max(1, player.CurrentMaxHP / 3);
                 player.CurrentMana = player.GetCurrentMaxMana();
                 CurrentResonance(player) = 30;

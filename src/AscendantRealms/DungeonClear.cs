@@ -486,7 +486,8 @@ namespace AscendantRealms
             }
             Vector3 towardPlayer = Vector3.ProjectOnPlane(player.position - root.transform.position, Vector3.up);
             if (towardPlayer.sqrMagnitude > .01f) root.transform.rotation = Quaternion.LookRotation(towardPlayer);
-            ClearanceCoffer.Attach(root, root.scene.name);
+            // A raid's chest is a grade richer, and so is every third Heroic Tier's.
+            ClearanceCoffer.Attach(root, (outdoor ? 0 : 1) + (tier + 2) / 3 - (tier >= 10 ? 1 : 0) + (IsRaid(root.scene.name) ? 1 : 0));
             return root;
         }
 

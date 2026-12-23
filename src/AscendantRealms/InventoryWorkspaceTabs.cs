@@ -10,7 +10,7 @@ namespace AscendantRealms
     {
         private static readonly (string Label, int Page, float Width)[] Workspaces =
         {
-            ("Constellations", -1, 1.35f), ("Fusion", 0, .76f), ("Enchanting", 3, 1.10f)
+            ("Constellations", -1, 1.35f), ("Fusion", 0, .76f), ("Enchanting", 3, 1.10f), ("Stats", AscendantRealmsPlugin.StatsPage, .66f)
         };
 
         internal static GameObject Create(RectTransform inventoryWindow)

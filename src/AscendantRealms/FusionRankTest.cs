@@ -124,6 +124,10 @@ namespace AscendantRealms
                 lines.Add(Applied());
             }
             log($"  {testCharm.ItemName} worn, by rank: {string.Join(" | ", lines.Select(line => string.Join("/", line)))}");
+            // Rank by rank: exactly 1 more in each stat the charm has, up to the game's limit, and nothing in the others.
+            int[] room = names.Select((name, i) => 40 - Convert.ToInt32(AccessTools.Field(typeof(Class), name + "Benefit").GetValue(player.CharacterClass)) - spentBefore[i]).ToArray();
+            Check(ranks.All(rank => names.Select((name, i) => lines[rank][i] == (before[i] <= 0f ? 0 : Math.Max((int)before[i], Math.Min((int)before[i] + rank, room[i])))).All(fine => fine)), $"each rank of a worn charm adds 1 to its stats (room {string.Join("/", room)})");
+            Check(charms.All(charm => names.Concat(new[] { "Mitigation", "Resist" }).Select(name => Raw(charm, name)).All(value => ranks.All(rank => Mathf.Approximately(CharmRanks.CharmValue(value, rank), value > 0f ? value + rank : value)))), "every charm gains 1 in each of its stats per rank");
             Check(lines[0].Zip(before, (now, value) => now == (int)value).All(same => same) && lines[10].Sum() > lines[5].Sum() && lines[5].Sum() > lines[0].Sum(), "a fused charm gives more when worn");
             Check(names.Select((name, i) => Convert.ToInt32(AccessTools.Field(typeof(Class), name + "Benefit").GetValue(player.CharacterClass)) + lines[10][i] + spentBefore[i] <= 40 || lines[10][i] == (int)before[i]).All(fine => fine)
                 && Spent().SequenceEqual(spentBefore), "it stays within the game's limit and keeps the spent points");

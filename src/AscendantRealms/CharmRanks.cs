@@ -31,8 +31,8 @@ namespace AscendantRealms
         internal static bool IsCharm(Item item) => item != null && item.RequiredSlot == Item.SlotType.Charm;
         internal static bool HasScaling(Item item) => CharmScaling.Any(field => (float)field.GetValue(item) > 0f);
 
-        internal static float CharmValue(float value, int rank) =>
-            value <= 0f || rank <= 0 ? value : value + (float)Math.Ceiling(Math.Round(value * EquipmentFusion.Growth(rank), 3));
+        // Every rank adds 1 to each stat the charm has. A share of values this small would leave most ranks without any gain.
+        internal static float CharmValue(float value, int rank) => value <= 0f || rank <= 0 ? value : value + rank;
 
         private static void WearCharmRank(Inventory __instance, out (Item Item, float[] Values) __state)
         {

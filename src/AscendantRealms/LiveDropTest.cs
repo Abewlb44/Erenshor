@@ -1269,7 +1269,7 @@ namespace AscendantRealms
             // spellxp=1: which spells and keystones earn spell XP when really cast, then stop.
             if (settings.TryGetValue("spellxp", out var experienceSetting) && experienceSetting == "1")
             {
-                foreach (var step in FusionGameplay.SpellExperienceSteps(player, scene, log, Check)) yield return step;
+                foreach (var step in FusionGameplay.SpellExperienceSteps(player, scene, log, Check, harmony)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

@@ -606,6 +606,7 @@ namespace AscendantRealms
 
         private static bool ResolveSavedItem(ItemDatabase __instance, string __0, ref Item __result)
         {
+            if (DungeonMaps.TryItem(__0, out var map)) { __result = map; return false; }
             if (IsLevelId(__0)) return (__result = ResolveLevelGear(__instance, __0)) == null;
             if (IsSecretId(__0)) return (__result = ResolveSecret(__instance, __0)) == null;
             if (IsAreaId(__0)) return (__result = ResolveArea(__instance, __0)) == null;

@@ -406,6 +406,7 @@ namespace AscendantRealms
             }
             finally { resonanceCast = previousResonance; }
             AddMasteryExperience(caster, ReaverMasteryKey(art));
+            BossBoons.KeystoneUsed(ReaverMasteryKey(art), mana, ReaverPayoff(art));
             // Builder → payoff combo: the next Detonator or Reaper within 6s deals 15% more; a different family adds a Soul.
             if (info.Role == ReaverRole.Builder) reaverCombo = (art, Time.time + ReaverComboWindow);
             else if (ReaverPayoff(art) && reaverCombo.Until > Time.time)

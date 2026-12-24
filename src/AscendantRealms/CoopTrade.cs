@@ -146,6 +146,8 @@ namespace AscendantRealms
                     Champions.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (text.StartsWith(ZoneMarker + "VOWS|", StringComparison.Ordinal))
                     RaidVows.Receive(text.Substring(ZoneMarker.Length).Split('|'));
+                else if (text.StartsWith(ZoneMarker + "BOON|", StringComparison.Ordinal))
+                    BossBoons.Receive(text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("CURSE|", StringComparison.Ordinal))
                     EnemyCurses.Receive(text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("EVENT|", StringComparison.Ordinal))

@@ -53,6 +53,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install dungeon twists. " + exception); }
      try { EnemyCurses.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install enemy curses. " + exception); }
+     try { BossBoons.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install boss boons. " + exception); }
      try { LevelSync.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install level sync. " + exception); }
      try { SavedSpellsKeeper.Install(atlasInput); }
@@ -108,6 +110,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      DungeonTwists.Tick();
      Champions.Tick();
      RaidVows.Tick();
+     DungeonMaps.Tick();
+     BossBoons.Tick();
      EnemyCurses.Tick();
      ZoneEvents.Tick();
      WorldBoss.Tick();
@@ -209,6 +213,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              DrawBossBanner();
              DungeonClear.Draw(skin, theme);
              RaidVows.Draw(skin, theme);
+             BoonPanel.Draw(skin, theme);
              ZoneEvents.Draw(skin, theme);
              WorldBoss.Draw(skin, theme);
              DungeonRuns.Draw(skin, theme);
@@ -246,6 +251,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (!open && DungeonClear.Covers(position)) return true;
      if (!open && ZoneEvents.Covers(position)) return true;
      if (!open && RaidVows.Covers(position)) return true;
+     if (!open && BoonPanel.Covers(position)) return true;
      if (!open && WorldBoss.Covers(position)) return true;
      if (!open && DungeonRuns.Covers(position)) return true;
      if (!open && ContractTracker.Covers(position)) return true;

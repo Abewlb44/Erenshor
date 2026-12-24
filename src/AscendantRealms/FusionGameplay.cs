@@ -1773,6 +1773,7 @@ namespace AscendantRealms
                     GenerateAscensionResource(player, branch);
                 ApplyKeystoneCastRank(player, branch, node, rank, ally, hostile, pet);
                 if (MasteryOnKeystoneCast(branch, node)) AddMasteryExperience(player.Myself, AbilityKey(branch, node));
+                if (!IsRebirthRescue(branch, node)) BossBoons.KeystoneUsed(AbilityKey(branch, node), manaCost);
             }
             finally
             {
@@ -2150,6 +2151,7 @@ namespace AscendantRealms
             bool wasPeriodic = periodicKeystoneHit;
             addedDamage = true;
             periodicKeystoneHit = periodic;
+            BossBoons.Critical = critical > 1f;
             try
             {
                 if (pierceArmor) stonebreakPierceTarget = target.MyStats;
@@ -2165,6 +2167,7 @@ namespace AscendantRealms
             }
             finally
             {
+                BossBoons.Critical = false;
                 stonebreakPierceTarget = previousPierceTarget;
                 periodicKeystoneHit = wasPeriodic;
                 addedDamage = false;

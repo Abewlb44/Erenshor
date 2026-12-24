@@ -57,7 +57,7 @@ namespace AscendantRealms
         }
 
         // Starts a dungeon run: to the entrance, also from inside the same dungeon, so everything is there again.
-        internal bool TryRun(Stats player, TravelZones.Area area, DungeonRuns.Kind kind, int mask, out string message, DungeonTrials.Trial trial = null)
+        internal bool TryRun(Stats player, TravelZones.Area area, DungeonRuns.Kind kind, int mask, out string message, DungeonTrials.Trial trial = null, DungeonMaps.Map map = null)
         {
             message = DungeonRuns.Block(area, kind) ?? TravelBlock(player);
             if (message != null) return false;
@@ -65,14 +65,14 @@ namespace AscendantRealms
             if (SceneManager.GetActiveScene().name != area.Scene)
             {
                 if (!TryEnter(player, area, out message)) return false;
-                DungeonRuns.Prepare(area, kind, mask, stay: false, trial);
+                DungeonRuns.Prepare(area, kind, mask, stay: false, trial, map);
                 DungeonRuns.Back = back;
                 return true;
             }
             // Other players here would be left behind: the area is only reset.
             bool stay = CoopInvites.Running && DungeonClear.PlayersHere(area.Scene).Any();
             if (!stay && !Travel(area.Scene, area.Entrance, area.Sun, area.Heading, out message)) return false;
-            DungeonRuns.Prepare(area, kind, mask, stay, trial);
+            DungeonRuns.Prepare(area, kind, mask, stay, trial, map);
             DungeonRuns.Back = stay ? null : back;
             return true;
         }
@@ -185,7 +185,7 @@ namespace AscendantRealms
 
 public partial class AscendantRealmsPlugin
 {
-    private static readonly string[] FinderTabs = { "Dungeons", "Raids", "Zone journal", "Contracts" };
+    private static readonly string[] FinderTabs = { "Dungeons", "Raids", "Journal", "Contracts", "Maps" };
     private readonly DungeonFinder dungeonFinder = new DungeonFinder();
     internal static bool ReturnFromRun(DungeonFinder.Place back, out string message)
     {
@@ -210,7 +210,7 @@ public partial class AscendantRealmsPlugin
     {
         open = showDungeonFinder = area != null;
         showStatSheet = false;
-        finderJournal = finderZones = finderRuns = finderTrials = false;
+        finderJournal = finderZones = finderRuns = finderTrials = finderMaps = false;
         finderRaids = area != null && DungeonClear.IsRaid(area.Scene);
         finderSelected = area;
     }
@@ -287,10 +287,16 @@ public partial class AscendantRealmsPlugin
 
         DrawFinderDifficulty(player);
 
-        int tab = theme.Tabs(new Rect(41, 126, 400, 30), finderTrials ? 3 : finderZones ? 2 : finderRaids ? 1 : 0, FinderTabs);
+        int tab = theme.Tabs(new Rect(41, 126, 400, 30), finderMaps ? 4 : finderTrials ? 3 : finderZones ? 2 : finderRaids ? 1 : 0, FinderTabs);
         bool raids = tab == 1;
         finderZones = tab == 2;
         if (finderTrials != (tab == 3)) { finderTrials = tab == 3; trialMessage = null; }
+        if (finderMaps != (tab == 4)) { finderMaps = tab == 4; mapMessage = null; }
+        if (finderMaps)
+        {
+            DrawDungeonMaps(player);
+            return;
+        }
         if (finderTrials)
         {
             DrawDungeonTrials(player);

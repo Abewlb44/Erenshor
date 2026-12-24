@@ -15,7 +15,7 @@ namespace AscendantRealms
     // it is met in a single run or not at all. The harder ones also carry curses (EnemyCurses), as some elites do.
     //   Daily: a Veteran, an Elite and an Impossible contract, new at midnight UTC, each paid once. Try as often as you like.
     //   Meeting at least one on days in a row pays more, up to half again.
-    //   Weekly: a gauntlet of five runs, each harder than the last, on one pool of lives. A death, a missed medal or a run
+    //   Weekly: a gauntlet of five runs in different dungeons, the easiest first and each harder than the last, on one pool of lives. A death, a missed medal or a run
     //   given up costs one. Out of lives, it starts over from the first run; what was paid stays paid.
     // Normal and every Heroic Tier have their own three and their own gauntlet, played and paid only there.
     internal static class DungeonTrials
@@ -113,7 +113,8 @@ namespace AscendantRealms
                     offer.Dailies.AddRange(MakeDailies(day, player.Level, tier));
                     changed = true;
                 }
-                if (offer.Weekly.Week == DungeonContracts.CurrentWeek && offer.Weekly.Runs.Count > 0) continue;
+                // One made before the runs went from the easiest dungeon to the hardest is made again, unless it was begun or paid.
+                if (offer.Weekly.Week == DungeonContracts.CurrentWeek && offer.Weekly.Runs.Count > 0 && (offer.Weekly.Begun || offer.Weekly.Paid > 0 || KeepForTest || Climbs(offer.Weekly))) continue;
                 offer.Weekly = MakeGauntlet(DungeonContracts.CurrentWeek, player.Level, tier);
                 changed = true;
             }
@@ -121,13 +122,19 @@ namespace AscendantRealms
         }
 
         // Dungeons for this level, nearest first; always at least three.
-        internal static string[] Places(int level)
+        internal static string[] Places(int level, int least = 3)
         {
             var all = TravelZones.All.Where(area => area.Kind == TravelZones.Category.Dungeon && area.MinLevel > 0 && area.Scene != DungeonLoot.IslandTombScene && DungeonRuns.Runnable(area.Scene))
                 .OrderBy(area => level < area.MinLevel ? area.MinLevel - level : level > area.MaxLevel ? level - area.MaxLevel : 0).ThenBy(area => area.Scene, StringComparer.Ordinal).ToArray();
             int near = all.Count(area => area.MaxLevel >= level - TierLadder.LevelsBelow && area.MinLevel <= level + 2);
-            return all.Take(Math.Max(3, near)).Select(area => area.Scene).ToArray();
+            return all.Take(Math.Max(least, near)).Select(area => area.Scene).ToArray();
         }
+
+        // How hard a dungeon is: by its strongest enemies, then by its weakest.
+        internal static int Hardness(string scene) => TravelZones.Find(scene) is TravelZones.Area area ? area.MaxLevel * 100 + area.MinLevel : 0;
+        internal static bool KeepForTest;
+        internal static bool Climbs(Gauntlet gauntlet) => gauntlet.Runs.Select(run => run.Scene).Distinct().Count() == gauntlet.Runs.Count
+            && gauntlet.Runs.Zip(gauntlet.Runs.Skip(1), (one, next) => Hardness(one.Scene) <= Hardness(next.Scene)).All(good => good);
 
         // The dungeons of the day in one order for all, each tier starting one further on: neighbouring tiers never share a place.
         private static string[] PlacesFor(int seed, int level, int tier)
@@ -156,7 +163,8 @@ namespace AscendantRealms
         {
             int seed = unchecked((int)(week * 104729 + 31));
             var random = new System.Random(unchecked(seed + 15485863 * (tier + 1)));
-            var places = PlacesFor(seed, level, tier);
+            // Five different dungeons at random, the easiest first.
+            var places = Shuffled(Places(level, Stages), random).Take(Stages).OrderBy(Hardness).ToArray();
             var made = new Gauntlet { Week = week, Tier = tier };
             for (int i = 0; i < Stages; i++)
             {
@@ -446,6 +454,7 @@ public partial class AscendantRealmsPlugin
     {
         ShowFinderForTest(null);
         open = showDungeonFinder = finderTrials = show;
+        finderMaps = false;
     }
 
     // The dungeon contracts: the three of the day on the left, the week's gauntlet on the right.
@@ -475,7 +484,7 @@ public partial class AscendantRealmsPlugin
         skin.Panel(new Rect(719, 126, 437, 560));
         Text(new Rect(737, 134, 400, 30), "Weekly gauntlet", heading, AtlasBoardSkin.Gold);
         Text(new Rect(737, 166, 402, 22), $"New in {ContractTracker.Clock(DungeonContracts.GrandSecondsLeft)} · {TierLadder.TierName(weekly.Tier)} · {weekly.Left} of {DungeonTrials.Lives} lives", detail, AtlasBoardSkin.Light);
-        Text(new Rect(737, 190, 402, 58), "Five runs in order, each harder. A death, a missed medal or giving up costs a life. Out of lives, it starts over.", journalText, AtlasBoardSkin.Muted);
+        Text(new Rect(737, 190, 402, 58), "Five different dungeons, from the easiest to the hardest. A death, a missed medal or giving up costs a life. Out of lives, it starts over.", journalText, AtlasBoardSkin.Muted);
         y = 230;
         for (int i = 0; i < weekly.Runs.Count; i++)
         {

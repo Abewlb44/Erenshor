@@ -264,6 +264,9 @@ namespace AscendantRealms
             foreach (string friend in DungeonClear.PlayersHere(zone)) CoopTrade.SendZone(friend, "CURSE", zone, F(at.x), F(at.y), F(at.z), F(radius), F(delay), percent, name);
         }
 
+        // A map's haunted ground.
+        internal static void Erupt(Vector3 at) { if (Champions.Owner) Drop(null, at, 4f, 2.2f, 14, "explosion"); }
+
         private static void Add(Character from, Vector3 at, float radius, float delay, int percent, string name) =>
             Bombs.Add(new Bomb { From = from, At = at, Radius = radius, Delay = delay, Resolve = Time.time + delay, Percent = percent, Name = name });
 

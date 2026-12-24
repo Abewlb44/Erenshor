@@ -591,6 +591,7 @@ namespace AscendantRealms
             open = revealed = exhausted = confirmReset = twistPaid = false;
             tier = HeroicRewards.ActiveTier;
             LevelSync.NewVisit();
+            BossBoons.NewVisit();
             DungeonRuns.AreaReset();
             run = fresh;
             resetRosterAt = Time.unscaledTime + .5f;

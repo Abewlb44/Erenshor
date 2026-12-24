@@ -141,6 +141,7 @@ namespace AscendantRealms
             conviction.Sun = conviction.Moon = 0;
             cast.Orbs = CountedOrbs(held);
             cast.Eclipse = EclipseWith(cast.Sun, cast.Moon);
+            if (cast.Eclipse) BossBoons.EclipseSpent();
             if (cast.Moon > 0)
             {
                 Heal(player.Myself, Mathf.Max(1, Pct(player.CurrentMaxHP, MoonHealPercent * cast.Moon)));

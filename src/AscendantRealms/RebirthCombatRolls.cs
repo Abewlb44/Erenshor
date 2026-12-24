@@ -52,8 +52,12 @@ namespace AscendantRealms
 
         private static bool AddNativeSpellCritical(bool native, CastSpell caster) =>
             native || RebirthBonuses.RollExtraSpellCritical(caster?.MyChar?.MyStats);
-        private static float BoostNativeSpellCritical(float multiplier, CastSpell caster) =>
-            RebirthBonuses.CriticalMultiplier(multiplier, caster?.MyChar?.MyStats);
+        private static float BoostNativeSpellCritical(float multiplier, CastSpell caster)
+        {
+            // Only reached when the spell is critical.
+            if (caster?.MyChar != null && caster.MyChar == GameData.PlayerStats?.Myself) BossBoons.NativeCritical();
+            return RebirthBonuses.CriticalMultiplier(multiplier, caster?.MyChar?.MyStats);
+        }
         private static float CapNativeDirectCritical(float threshold, CastSpell caster) =>
             RebirthBonuses.DirectNativeCriticalThreshold(threshold, caster?.MyChar?.MyStats);
 

@@ -391,7 +391,8 @@ namespace AscendantRealms
         {
             if (item == null || item == empty) return Bag.Backpack;
             if (FusionGameplay.IsKeystoneScroll(item) || FusionGameplay.IsNativeSpellScroll(item) || item.Id == FusionGameplay.RebirthScrollId
-                || FusionGameplay.TryStatScroll(item.Id, out _) || FusionGameplay.TrySpellExperienceScroll(item.Id, out _))
+                || FusionGameplay.TryStatScroll(item.Id, out _) || FusionGameplay.TrySpellExperienceScroll(item.Id, out _)
+                || DungeonMaps.IsMap(item))
                 return Bag.Spells;
             string name = item.ItemName ?? "";
             if (EquipmentEnchantments.IsMaterial(item.Id))

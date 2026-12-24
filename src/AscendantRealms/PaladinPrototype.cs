@@ -442,6 +442,7 @@ namespace AscendantRealms
             resonanceCast = BeginKeystoneResonance(player, PaladinKey(art), PaladinArtName(art));
             try { ReleasePaladinArtCore(player, target, art, rank, mana, ground); }
             finally { resonanceCast = previousResonance; }
+            BossBoons.KeystoneUsed(PaladinKey(art), mana);
         }
 
         private void ReleasePaladinArtCore(Stats player, Character target, PaladinArt art, int rank, int mana, Vector3? ground)

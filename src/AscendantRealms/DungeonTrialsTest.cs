@@ -45,7 +45,8 @@ namespace AscendantRealms
                     string Of(DungeonTrials.Trial one) => one.Scene + one.Kind + one.Twists + one.Curses;
                     differ &= days.Select(set => string.Join("|", set.Select(Of))).Distinct().Count() == days.Length && weeks.Select(set => string.Join("|", set.Select(Of))).Distinct().Count() == weeks.Length;
                     for (int one = 1; one < days.Length; one++)
-                        differ &= Enumerable.Range(0, 3).All(i => days[one][i].Scene != days[one - 1][i].Scene) && Enumerable.Range(0, DungeonTrials.Stages).All(i => weeks[one][i].Scene != weeks[one - 1][i].Scene);
+                        differ &= Enumerable.Range(0, 3).All(i => days[one][i].Scene != days[one - 1][i].Scene);
+                    good &= DungeonTrials.Climbs(week) && week.Runs.Zip(week.Runs.Skip(1), (one, next) => TravelZones.Find(one.Scene).MaxLevel <= TravelZones.Find(next.Scene).MaxLevel).All(up => up);
                     for (int i = 1; i < week.Runs.Count; i++) good &= DungeonTrials.Each(week.Runs[i].Curses).Count() >= DungeonTrials.Each(week.Runs[i - 1].Curses).Count();
                 }
                 log($"  level {level}: {string.Join(", ", DungeonTrials.Places(level))}");
@@ -223,6 +224,10 @@ namespace AscendantRealms
 
             // --- The gauntlet ---------------------------------------------------------------------------------------------------
             var weekly = DungeonTrials.Weekly;
+            Check(DungeonTrials.Climbs(weekly) && weekly.Runs.Count == 5, "the gauntlet climbs: " + string.Join(", ", weekly.Runs.Select(run => $"{TravelZones.Find(run.Scene).Name} ({TravelZones.Find(run.Scene).MinLevel}-{TravelZones.Find(run.Scene).MaxLevel})")));
+            log("  this week: " + string.Join(", ", weekly.Runs.Select(run => $"{TravelZones.Find(run.Scene).Name} ({TravelZones.Find(run.Scene).MinLevel}-{TravelZones.Find(run.Scene).MaxLevel})")));
+            // One dungeon for all of them, to save the travelling.
+            DungeonTrials.KeepForTest = true;
             foreach (var stage in weekly.Runs) { stage.Scene = scene; stage.Kind = DungeonRuns.Kind.Timed; stage.Twists = DungeonTwists.Bit(DungeonTwists.Twist.Brutal); }
             Check(DungeonTrials.Block(weekly.Runs[1], tier) != null, "the runs go in order");
             foreach (var step in Start(weekly.Runs[0])) yield return step;
@@ -257,7 +262,7 @@ namespace AscendantRealms
             yield return new WaitForSecondsRealtime(.7f);
             plugin.ShowTrialsForTest(false);
             weekly.Won = 1;
-            Check(weekly.Won == 1 && weekly.Left == 2 && weekly.Tier == tier && weekly.Runs.Count == DungeonTrials.Stages, "the gauntlet is saved");
+            Check(weekly.Won == 1 && weekly.Left == 2 && weekly.Tier == tier && weekly.Runs.Count == DungeonTrials.Stages, $"the gauntlet is saved ({weekly.Won} won, {weekly.Left} left, tier {weekly.Tier} of {tier}, {weekly.Runs.Count} runs)");
             DungeonTrials.GivenUp(weekly.Next, false);
             DungeonTrials.GivenUp(weekly.Next, false);
             Check(weekly.Won == 0 && weekly.Left == DungeonTrials.Lives && weekly.Paid == 1 && weekly.Tier == tier, "out of lives, it starts over");

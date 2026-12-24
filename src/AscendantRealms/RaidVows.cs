@@ -328,6 +328,7 @@ namespace AscendantRealms
                 return new Rect((Screen.width - width) / 2f, DungeonClear.PanelBottom + 6f, width, Small ? 38f : 62f + RowHeight * All.Length);
             }
         }
+        internal static float PanelBottom => Shown ? Panel.yMax : WorldBoss.PanelBottom;
         internal static bool Covers(Vector2 mouse) => Shown && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
         internal static void MeetForTest() => (champions, foes, bosses) = (ChampionsNeeded, foesNeeded, BossesNeeded);
 

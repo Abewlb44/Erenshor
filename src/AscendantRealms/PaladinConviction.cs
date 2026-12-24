@@ -27,10 +27,12 @@ namespace AscendantRealms
                 || GameData.Zoning || !PaladinPrototypeActive) return;
             var (sun, moon) = ConvictionOrbs;
             bool ready = EclipseWith(sun, moon);
+            var (hadSun, hadMoon) = (sun, moon);
             for (int i = 0; i < gained; i++)
                 if (aspect == CelestialMark.Moon || aspect == CelestialMark.None && moon < sun) moon = Math.Min(MaxConviction, moon + 1);
                 else sun = Math.Min(MaxConviction, sun + 1);
             conviction = (owner, SceneManager.GetActiveScene().handle, sun, moon, Time.time + ConvictionLifetime);
+            BossBoons.OrbsGained(sun - hadSun, moon - hadMoon);
             if (ready || !EclipseWith(sun, moon)) return;
             KeystoneVisuals.EclipseReady(owner.transform);
             ReportSpellResult("Eclipse", "is ready: your next Finisher costs no mana and adds a Holy burst.");

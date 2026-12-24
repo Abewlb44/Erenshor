@@ -35,6 +35,8 @@ namespace AscendantRealms
             // The dungeon contract it is run for, whether that can no longer be met, and whether it was.
             internal DungeonTrials.Trial Trial;
             internal bool Lost, Met;
+            // The dungeon map it was opened with: no clock, but few deaths.
+            internal DungeonMaps.Map Map;
             // What the host told about their contract.
             internal string Told;
             internal Kind Kind;
@@ -85,7 +87,7 @@ namespace AscendantRealms
             && !(scene == DungeonLoot.IslandTombScene && DungeonContracts.ContractTier == 0);
 
         // The curses in force: those of the contract being run, until it is lost.
-        internal static DungeonTrials.Curse Curses => run?.Trial != null && run.Phase == Phase.Running && !run.Lost ? run.Trial.Curses : DungeonTrials.Curse.None;
+        internal static DungeonTrials.Curse Curses => run?.Map != null && run.Phase == Phase.Running ? run.Map.Curses : run?.Trial != null && run.Phase == Phase.Running && !run.Lost ? run.Trial.Curses : DungeonTrials.Curse.None;
         internal static DungeonTrials.Trial Trial => run?.Trial;
 
         internal static void AddWaiting(IEnumerable<(Item Item, int Quality)> items)
@@ -100,6 +102,10 @@ namespace AscendantRealms
         // The twists of the run in this dungeon, or null when it has its usual one.
         internal static int? Mask(Scene place) => run == null || run.Scene != place.name || run.Phase == Phase.None
             || (run.Phase == Phase.Travelling ? place.handle == run.FromHandle : place.handle != run.Handle) ? (int?)null : run.Mask;
+
+        // The map that opened this dungeon, until it is cleared or closed.
+        internal static DungeonMaps.Map MapHere(Scene place) => run?.Map != null && run.Phase != Phase.Over && Mask(place) != null ? run.Map : null;
+
 
         internal static int Count(int mask) { int count = 0; for (; mask != 0; mask &= mask - 1) count++; return count; }
 
@@ -119,12 +125,12 @@ namespace AscendantRealms
             return null;
         }
 
-        internal static void Prepare(TravelZones.Area area, Kind kind, int mask, bool stay, DungeonTrials.Trial trial = null)
+        internal static void Prepare(TravelZones.Area area, Kind kind, int mask, bool stay, DungeonTrials.Trial trial = null, DungeonMaps.Map map = null)
         {
             var scene = SceneManager.GetActiveScene();
             run = new Run
             {
-                Id = UnityEngine.Random.Range(1, int.MaxValue), Scene = area.Scene, Kind = kind, Mask = mask & DungeonTwists.MaskFor(area.Scene), Tier = HeroicRewards.ActiveTier, Trial = trial,
+                Id = UnityEngine.Random.Range(1, int.MaxValue), Scene = area.Scene, Kind = kind, Mask = mask & DungeonTwists.MaskFor(area.Scene), Tier = HeroicRewards.ActiveTier, Trial = trial, Map = map,
                 Phase = Phase.Travelling, Since = Time.unscaledTime, FromHandle = stay ? 0 : scene.handle
             };
             result = null;
@@ -161,7 +167,13 @@ namespace AscendantRealms
             if (wasAlive && !alive && run.Phase == Phase.Running)
             {
                 run.Deaths++;
-                UpdateSocialLog.LogAdd($"Dungeon run: a death costs {DeathPenalty:0} seconds.", "yellow");
+                if (run.Map != null)
+                {
+                    int left = run.Map.Deaths - run.Deaths;
+                    if (left <= 0) { End("The map closes: your deaths have run out. The dungeon stays open, without its dangers and bounties."); return; }
+                    UpdateSocialLog.LogAdd($"Dungeon map: {(left == 1 ? "one more death closes it" : left + " more deaths close it")}.", "yellow");
+                }
+                else UpdateSocialLog.LogAdd($"Dungeon run: a death costs {DeathPenalty:0} seconds.", "yellow");
                 if (run.Trial != null && !run.Lost) run.Lost = DungeonTrials.Died(run.Trial, run.Deaths);
             }
             wasAlive = alive;
@@ -221,21 +233,29 @@ namespace AscendantRealms
             KeystoneVisuals.GroundPulse(chest.transform.position, ClearanceCoffer.Shine[grade], 3f + .7f * grade, KeystoneParticles.Motion.Impact);
         }
 
+        // It never began: a map is given back.
+        private static void Drop()
+        {
+            var map = run?.Host == null ? run?.Map : null;
+            run = null;
+            DungeonMaps.Refund(map);
+        }
+
         private static void Arrive(Scene scene, Stats player)
         {
-            if (Time.unscaledTime - run.Since > 75f) { run = null; UpdateSocialLog.LogAdd("The dungeon run could not start.", "yellow"); return; }
+            if (Time.unscaledTime - run.Since > 75f) { Drop(); UpdateSocialLog.LogAdd("The dungeon run could not start.", "yellow"); return; }
             if (GameData.Zoning || scene.handle == run.FromHandle || Time.unscaledTime < checkAt) return;
             checkAt = Time.unscaledTime + .5f;
             if (scene.name != run.Scene)
             {
                 // Somewhere else than planned.
-                if (Time.unscaledTime - run.Since > 5f && !GameData.Zoning) run = null;
+                if (Time.unscaledTime - run.Since > 5f && !GameData.Zoning) Drop();
                 return;
             }
             if (!DungeonClear.Ready(scene) || player.Myself == null || !player.Myself.Alive) return;
             if (CoopInvites.Running && !CoopDifficulty.CheckZoneOwner())
             {
-                run = null;
+                Drop();
                 UpdateSocialLog.LogAdd("Only the host of this dungeon can start a run.", "yellow");
                 return;
             }
@@ -249,7 +269,7 @@ namespace AscendantRealms
             }
             if (DungeonClear.ResetLocked is string locked)
             {
-                run = null;
+                Drop();
                 UpdateSocialLog.LogAdd("Dungeon run: starting one resets the area. " + locked, "yellow");
                 return;
             }
@@ -259,7 +279,12 @@ namespace AscendantRealms
             run.Since = Time.unscaledTime;
             wasAlive = true;
             ClearBosses();
-            TierBossMechanics.Announce($"{Name(run.Kind)}: get ready!", AtlasBoardSkin.Gold);
+            TierBossMechanics.Announce(run.Map != null ? run.Map.Name : $"{Name(run.Kind)}: get ready!", AtlasBoardSkin.Gold);
+            if (run.Map != null)
+            {
+                UpdateSocialLog.LogAdd($"{run.Map.Name}. Dangers: {DungeonMaps.DangerNames(run.Map)}. {string.Join(" ", DungeonMaps.BountyLines(run.Map))}", "yellow");
+                return;
+            }
             UpdateSocialLog.LogAdd($"{Name(run.Kind)} in {DungeonContracts.ZoneName(run.Scene)}: starts in {Countdown:0} seconds. " + (run.Mask == 0 ? "No twists." : $"Twists: {DungeonTwists.Names(run.Mask)}."), "yellow");
         }
 
@@ -283,6 +308,7 @@ namespace AscendantRealms
             run.Since = Time.unscaledTime;
             tellAt = 0f;
             if (run.Trial != null) DungeonTrials.Begun(run.Trial);
+            if (run.Map != null) { UpdateSocialLog.LogAdd($"The map is open. Clear the dungeon; {(run.Map.Deaths == 1 ? "one death closes" : run.Map.Deaths + " deaths close")} it.", "yellow"); return; }
             TierBossMechanics.Announce("Go!", AtlasBoardSkin.Gold);
             UpdateSocialLog.LogAdd($"The clock is running. Gold: {ContractTracker.Clock(run.Gold)}, silver: {ContractTracker.Clock(run.Silver)}.", "yellow");
         }
@@ -394,6 +420,7 @@ namespace AscendantRealms
             confirmEnd = false;
             tellAt = 0f;
             ClearBosses();
+            if (run.Map != null) { FinishMap(player); return; }
             var medal = MedalFor(time, run.Gold, run.Silver);
             int twists = Count(run.Mask);
             bool record = Note(run.Scene, run.Kind, run.Tier, time, twists, medal);
@@ -424,6 +451,33 @@ namespace AscendantRealms
             resultUntil = Time.unscaledTime + 45f;
             TierBossMechanics.Announce($"{Name(run.Kind)} complete: {medal}!", ColorOf(medal));
             UpdateSocialLog.LogAdd($"{Name(run.Kind)} complete in {ContractTracker.Clock(time)}: {medal}{(record ? ", a new record" : "")}. {pay}", "yellow");
+        }
+
+        // A map pays by its grade and bounties, never less for a second one in a day.
+        private static void FinishMap(Stats player)
+        {
+            var map = run.Map;
+            int level = Math.Max(1, player?.Level ?? 1);
+            if (!TierLadder.NearLevel(run.Scene, player) && !LevelSync.WholeVisit)
+                UpdateSocialLog.LogAdd("Map cleared, but this dungeon is far below your level. Level sync makes it pay.", "yellow");
+            else
+            {
+                var pay = DungeonMaps.Pay(map, run.Tier, level);
+                DungeonContracts.AddSeals(pay.Seals, run.Tier);
+                coins += pay.Gold;
+                if (EquipmentEnchantments.Material(map.Grade == 2 ? EquipmentEnchantments.PrismaticGemId : EquipmentEnchantments.RunedGemId) is Item jewel) waiting.Add((jewel, 1 + map.Grade / 2));
+                if (EquipmentEnchantments.Essence() is Item stone) waiting.Add((stone, pay.Essence));
+                string source = run.Tier >= 1 && DungeonLoot.HasTable(run.Scene) ? LevelSync.GearScene(run.Scene) : run.Scene;
+                var items = AreaLoot.Pieces(source, pay.Pieces, run.Tier, player, level, pay.Grade, () => UnityEngine.Random.Range(1, 100000));
+                waiting.AddRange(items.Select(item => (item, DungeonContracts.QualityFor(item, pay.Grade))));
+                PlaceChest(pay.Chest);
+                DungeonMaps.Cleared(map);
+                UpdateSocialLog.LogAdd($"{map.Name} cleared. {ClearanceCoffer.Names[pay.Chest]}: {DungeonContracts.SealName(pay.Seals, run.Tier)}, {pay.Gold:N0} gold, {pay.Essence} essence and {items.Count} pieces of gear.", "yellow");
+            }
+            Save();
+            result = "Map cleared!";
+            resultUntil = Time.unscaledTime + 45f;
+            TierBossMechanics.Announce("Map cleared!", DungeonMaps.GradeColors[map.Grade]);
         }
 
         // Which contract grade a finish is worth.
@@ -605,7 +659,7 @@ namespace AscendantRealms
         private static string Write() => string.Join("|", new object[]
             {
                 run.Id, (int)run.Kind, run.Mask, run.Tier, (int)run.Phase, run.Won ? 1 : 0, run.Phase == Phase.Countdown ? Time.unscaledTime - run.Since : Elapsed, run.Gold, run.Silver, run.Done, run.Total,
-                run.Trial?.Daily == true ? $"D{(int)run.Trial.Grade}{(run.Met ? 1 : 0)}" : "-"
+                run.Trial?.Daily == true ? $"D{(int)run.Trial.Grade}{(run.Met ? 1 : 0)}" : "-", run.Map?.Id ?? "-"
             }.Select(value => value is float number ? number.ToString("0.#", CultureInfo.InvariantCulture) : Convert.ToString(value, CultureInfo.InvariantCulture)));
 
         private static float[] Numbers(string[] parts)
@@ -628,7 +682,7 @@ namespace AscendantRealms
             {
                 // Arriving after the end is too late for the reward.
                 if (phase == Phase.Over) return;
-                run = new Run { Id = id, Host = from, Scene = scene.name };
+                run = new Run { Id = id, Host = from, Scene = scene.name, Map = parts.Length > 14 ? DungeonMaps.Read(parts[14]) : null };
                 result = null;
             }
             if (run.Phase == Phase.Over) return;
@@ -686,6 +740,7 @@ namespace AscendantRealms
             }
         }
 
+        internal static float PanelBottom => Visible ? Panel.yMax : 0f;
         internal static bool Covers(Vector2 mouse) => Visible && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
 
         internal static void Draw(AtlasBoardSkin skin, AtlasUiTheme theme)
@@ -703,20 +758,20 @@ namespace AscendantRealms
                 {
                     var medal = Ended ? MedalFor(run.Time, run.Gold, run.Silver) : run.Phase == Phase.Running ? MedalFor(Elapsed, run.Gold, run.Silver) : Medal.None;
                     GUI.contentColor = ColorOf(medal);
-                    GUI.Label(new Rect(x, y, Ended ? width : width - 118f, 24f), Ended ? result : Name(run.Kind), theme.RowName);
+                    GUI.Label(new Rect(x, y, Ended ? width : width - 118f, 24f), Ended ? result : run.Map != null ? "Dungeon map" : Name(run.Kind), theme.RowName);
                     if (!Ended)
                     {
-                        GUI.Label(new Rect(x + width - 114f, y, 58f, 24f), run.Phase == Phase.Countdown ? ContractTracker.Clock(Countdown - (Time.unscaledTime - run.Since)) : Watch(Elapsed), theme.ResourceAmount);
+                        if (run.Map == null || run.Phase == Phase.Countdown) GUI.Label(new Rect(x + width - 114f, y, 58f, 24f), run.Phase == Phase.Countdown ? ContractTracker.Clock(Countdown - (Time.unscaledTime - run.Since)) : Watch(Elapsed), theme.ResourceAmount);
                         GUI.contentColor = tint;
                         if (run.Host == null && GUI.Button(new Rect(x + width - 50f, y, 50f, 22f), "End", theme.Tab)) confirmEnd = !confirmEnd;
                     }
                     GUI.contentColor = AtlasBoardSkin.Light;
-                    string goal = run.Phase == Phase.Countdown ? "Get ready" : medal == Medal.Gold ? $"Gold until {ContractTracker.Clock(run.Gold)}"
+                    string goal = run.Phase == Phase.Countdown ? "Get ready" : run.Map != null ? $"Deaths {run.Deaths} of {run.Map.Deaths}" : medal == Medal.Gold ? $"Gold until {ContractTracker.Clock(run.Gold)}"
                         : medal == Medal.Silver ? $"Silver until {ContractTracker.Clock(run.Silver)}" : "Bronze for finishing";
                     string progress = run.Kind == Kind.Rush ? $"Bosses {run.Done}/{run.Total}" : $"Cleared {run.Done}%";
-                    GUI.Label(new Rect(x, y + 24f, width, 18f), Ended ? $"{Name(run.Kind)} · {DungeonContracts.ZoneName(run.Scene)}" : run.Phase == Phase.Countdown ? goal : $"{goal} · {progress}", line);
+                    GUI.Label(new Rect(x, y + 24f, width, 18f), Ended ? $"{(run.Map != null ? "Dungeon map" : Name(run.Kind))} · {DungeonContracts.ZoneName(run.Scene)}" : run.Phase == Phase.Countdown ? goal : $"{goal} · {progress}", line);
                     GUI.contentColor = AtlasBoardSkin.Muted;
-                    GUI.Label(new Rect(x, y + 40f, width, 18f), (run.Mask == 0 ? "No twists" : Count(run.Mask) > 3 ? $"{Count(run.Mask)} twists" : DungeonTwists.Names(run.Mask)) + (run.Deaths > 0 ? $" · deaths {run.Deaths}" : ""), line);
+                    GUI.Label(new Rect(x, y + 40f, width, 18f), run.Map != null ? $"{run.Map.Name}" : (run.Mask == 0 ? "No twists" : Count(run.Mask) > 3 ? $"{Count(run.Mask)} twists" : DungeonTwists.Names(run.Mask)) + (run.Deaths > 0 ? $" · deaths {run.Deaths}" : ""), line);
                     y += 60f;
                     if (run.Trial != null)
                     {

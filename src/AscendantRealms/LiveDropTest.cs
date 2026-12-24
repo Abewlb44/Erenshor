@@ -1492,6 +1492,22 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // boons=1, in a dungeon: every boss boon, then stop.
+            if (settings.TryGetValue("boons", out var boonSetting) && boonSetting == "1")
+            {
+                foreach (var step in BoonTest.Steps(scene, tier, player, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            // maps=1, in a dungeon: dungeon maps from the drop to the chest, then stop.
+            if (settings.TryGetValue("maps", out var mapsSetting) && mapsSetting == "1")
+            {
+                foreach (var step in MapTest.Steps(scene, tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             // raids=1, in a raid: its champions and vows, then stop.
             if (settings.TryGetValue("raids", out var raidSetting) && raidSetting == "1")
             {

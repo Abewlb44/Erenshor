@@ -423,6 +423,21 @@ namespace AscendantRealms
 
         internal static int CountEssence(Inventory inventory) => CountMaterial(inventory, EssenceId);
 
+        internal static bool SpendEssence(Inventory inventory, int amount)
+        {
+            if (inventory == null || CountEssence(inventory) < amount) return false;
+            foreach (var slot in MaterialStacks(inventory, EssenceId).ToArray())
+            {
+                int spent = Math.Min(amount, slot.Quantity);
+                amount -= spent;
+                if (slot.Quantity > spent) slot.Quantity -= spent;
+                else { slot.MyItem = inventory.Empty; slot.Quantity = 1; }
+                if (amount == 0) break;
+            }
+            inventory.UpdatePlayerInventory();
+            return true;
+        }
+
         internal static int CountMaterial(Inventory inventory, string id) => MaterialStacks(inventory, id).Sum(slot => slot.Quantity);
 
         internal static bool Change(Inventory inventory, ItemIcon slot, Kind kind, int tier, out string message, bool random = false)

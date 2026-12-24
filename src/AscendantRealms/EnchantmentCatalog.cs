@@ -83,7 +83,7 @@ namespace AscendantRealms
 
         private static string EffectOf(Kind kind) => ExtraOf(kind)?.Effect ?? Effects[(int)kind];
 
-        private static bool IsFlat(Kind kind) => ExtraOf(kind)?.Flat ?? (kind >= Kind.Spellward && kind <= Kind.Voidward
+        internal static bool IsFlat(Kind kind) => ExtraOf(kind)?.Flat ?? (kind >= Kind.Spellward && kind <= Kind.Voidward
             || kind == Kind.Siphoning || kind == Kind.Restoring || kind >= Kind.Vitality && kind <= Kind.Assault);
 
         private static bool Fits(Extra extra, Item item)

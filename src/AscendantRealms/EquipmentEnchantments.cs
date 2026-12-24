@@ -145,7 +145,7 @@ namespace AscendantRealms
         // One stat line for a dungeon affix of this kind: the amount with its unit and what it does.
         internal static string AffixSummary(Kind kind, float amount)
         {
-            return $"+{amount:0.##}{(IsFlat(kind) ? "" : "%")} {EffectOf(kind)}";
+            return $"+{amount.ToString("0.##", CultureInfo.InvariantCulture)}{(IsFlat(kind) ? "" : "%")} {EffectOf(kind)}";
         }
 
         internal static string ItemStatClarification(Kind kind)

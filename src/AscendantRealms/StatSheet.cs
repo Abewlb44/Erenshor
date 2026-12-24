@@ -152,7 +152,8 @@ namespace AscendantRealms
             var role = Add(player.CharacterClass != null ? $"{player.CharacterClass.DisplayName} bonuses" : "Class bonuses");
             foreach (var (name, value) in new[] { ("Strength", player.StrScaleMod), ("Dexterity", player.DexScaleMod), ("Agility", player.AgiScaleMod), ("Endurance", player.EndScaleMod),
                 ("Intelligence", player.IntScaleMod), ("Wisdom", player.WisScaleMod), ("Charisma", player.ChaScaleMod) }.OrderByDescending(entry => entry.Item2))
-                role.Percent(name + " scaling", value, $"How much of your {name} your class turns into power. The highest is what your class wants most.", signed: false);
+                role.Percent(name + " scaling", value, $"How much of your {name} your class turns into power. The highest is what your class wants most."
+                    + (name is "Strength" or "Dexterity" ? $" In weapon swings, the part above {FusionGameplay.SwingFullValue:0} counts less and less." : ""), signed: false);
             if (atlas.IsReaver && fusion != null)
             {
                 role.Percent("Reaver damage", fusion.ReaverDamagePercent, "Raises every Reaver art: Souls held, Blood Pact and Reaper's Ascension together. A matching weapon style adds to it for its own arts.");

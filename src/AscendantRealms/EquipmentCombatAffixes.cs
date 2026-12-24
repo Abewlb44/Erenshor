@@ -31,6 +31,11 @@ namespace AscendantRealms
                 transpiler: PatchMethod(nameof(ApplyProjectileSustain)));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe)),
                 prefix: PatchMethod(nameof(BoostWeaponCritical)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Stats), "CalcMeleeDamage"), postfix: PatchMethod(nameof(EaseMeleeSwing)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Stats), "CalcBowDamage"), postfix: PatchMethod(nameof(EaseBowShot)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CalcDPSMelee"), postfix: PatchMethod(nameof(EaseMeleeTooltip)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CalcDPSBow"), postfix: PatchMethod(nameof(EaseBowTooltip)));
+            // After the easing: flat weapon damage counts in full.
             foreach (string method in new[] { "CalcMeleeDamage", "CalcBowDamage" })
                 harmony.Patch(AccessTools.DeclaredMethod(typeof(Stats), method), postfix: PatchMethod(nameof(AddFlatWeaponDamage)));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(NPC), nameof(NPC.ManageAggro), new[] { typeof(int), typeof(Character) }), prefix: PatchMethod(nameof(RaiseThreat)));

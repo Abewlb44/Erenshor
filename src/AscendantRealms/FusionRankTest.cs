@@ -90,8 +90,20 @@ namespace AscendantRealms
                     if (!boss) log($"  affix {DungeonLoot.AffixText(affix, amounts[0])}: T0 {amounts[0]}, T5 {amounts[5]}, T10 {amounts[10]}, T10 +10 {amounts[10] * DungeonLoot.AffixPower(10):0.#}");
                     Check(Enumerable.Range(1, 10).All(at => amounts[at] >= amounts[at - 1]) && amounts[0] >= 1, DungeonLoot.AffixText(affix, amounts[0]) + " never shrinks with the tier");
                 }
+            float Boss(DungeonLoot.Affix affix, int at) => DungeonLoot.AffixAmount(affix, at, true);
+            DungeonLoot.Affix Enchant(EquipmentEnchantments.Kind kind) => DungeonLoot.AffixPool.First(affix => affix.Hook == DungeonLoot.AffixHook.Enchant && affix.Enchant == kind);
+            DungeonLoot.Affix Atlas(AtlasStat stat) => DungeonLoot.AffixPool.First(affix => affix.Hook == DungeonLoot.AffixHook.Atlas && affix.Atlas == stat);
+            foreach (bool boss in new[] { false, true })
+                Check(DungeonLoot.AffixPool.Where(affix => affix.Hook == DungeonLoot.AffixHook.Atlas || affix.Hook == DungeonLoot.AffixHook.Enchant && !EquipmentEnchantments.IsFlat(affix.Enchant))
+                    .All(affix => Enumerable.Range(2, 9).All(at => DungeonLoot.AffixAmount(affix, at, boss) > DungeonLoot.AffixAmount(affix, at - 1, boss))), $"every percentage affix grows at every tier ({(boss ? "bosses" : "ordinary enemies")})");
+            foreach (var (kind, stat) in new[] { (EquipmentEnchantments.Kind.Rejuvenating, AtlasStat.Healing), (EquipmentEnchantments.Kind.Withering, AtlasStat.PeriodicDamage), (EquipmentEnchantments.Kind.Beastmaster, AtlasStat.CompanionDamage),
+                (EquipmentEnchantments.Kind.Guardian, AtlasStat.Guard), (EquipmentEnchantments.Kind.Swiftcast, AtlasStat.CastSpeed), (EquipmentEnchantments.Kind.Spiritual, AtlasStat.ManaRegeneration) })
+                Check(Enumerable.Range(1, 10).All(at => Boss(Enchant(kind), at) == Boss(Atlas(stat), at)), $"both {stat} affixes are equally strong ({Boss(Enchant(kind), 10)}% at Tier 10)");
+            Check(Boss(Enchant(EquipmentEnchantments.Kind.Arcane), 10) < Boss(Atlas(AtlasStat.FireDamage), 10), "one school gets more than every school at once");
             string mixed = DungeonLoot.RankedLore("Affixes · +3% attack and cast recovery · +20 HP · +3% block chance (blocks halve a physical hit)", 10);
             Check(mixed == "Affixes · +7.5% attack and cast recovery · +39 HP · +7.5% block chance (blocks halve a physical hit)", "tooltip at +10: " + mixed);
+            string half = DungeonLoot.RankedLore("Affixes · +4.4% healing", 10);
+            Check(half == "Affixes · +11% healing", "a decimal affix at +10: " + half);
             foreach (var (piece, read, label) in new (Item, Func<float>, string)[]
                 { (signature, () => Totals(), "constellation stats"), (enchanting, Enchants, "enchantment stats"), (DungeonLoot.PetPiece("Krakengard", 0, 5), () => Totals(), "pet stats") })
             {

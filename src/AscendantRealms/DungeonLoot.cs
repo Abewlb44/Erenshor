@@ -700,6 +700,13 @@ namespace AscendantRealms
 
         internal static float Budget(int tier, bool boss) => (float)StatBudget(tier, boss);
 
+        // A swing multiplies weapon damage by Strength, which already grows with the budget above. So weapons take the same first
+        // step at Tier 1 and then a small one a tier; on StatBudget a Tier 5 weapon killed ordinary enemies in one hit.
+        private static decimal WeaponBudget(int tier, bool boss) =>
+            tier <= 0 ? 1m : (5m + .4m * (Mathf.Min(tier, TierNames.Length) - 1)) * (boss ? 1.15m : 1m);
+
+        internal static float WeaponBudgetOf(int tier, bool boss) => (float)WeaponBudget(tier, boss);
+
         // Resistance is a percentage with a cap, so on StatBudget one piece would max it. It grows by a fifth of the item's own
         // value a tier instead, slightly slower than enemies push through it (DefensePressure), and the part of an item's own
         // resistance above 12 counts 40%. It takes several pieces at every tier to reach the cap.
@@ -783,7 +790,7 @@ namespace AscendantRealms
 
             decimal budget = StatBudget(tier, family.Boss) * (decimal)table.BudgetScale;
             int Scale(int value) => decimal.ToInt32(Math.Round(value * budget, MidpointRounding.ToEven));
-            item.WeaponDmg = Scale(template.WeaponDmg);
+            item.WeaponDmg = decimal.ToInt32(Math.Round(template.WeaponDmg * WeaponBudget(tier, family.Boss) * (decimal)table.BudgetScale, MidpointRounding.ToEven));
             int vitality = basis.ArmorOrAccessory ? 14 : 9;
             int defenseTier = Math.Max(0, tier - 2);
             bool armor = Defensive(gear);

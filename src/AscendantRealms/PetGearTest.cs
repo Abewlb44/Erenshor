@@ -83,9 +83,13 @@ namespace AscendantRealms
             if (Lost.Count > 7) Lost.RemoveAt(0);
             Lost.Add($"{Time.time:0.00} {__originalMethod.Name} by {__3?.MyStats?.MyName} [{EnemyCurses.On(__3)}] {__state} -> {__instance.MyStats.CurrentHP}");
         }
-        private static void OnDeath(Character __instance)
+        // Real enemies stand around the test pet, and hits far above its health are part of the test: it gets up instead of dying.
+        private static bool OnDeath(Character __instance)
         {
-            if (__instance == watched && watched != null) Lost.Add($"{Time.time:0.00} DEATH at {__instance.MyStats.CurrentHP} of {__instance.MyStats.CurrentMaxHP}: " + string.Join(" < ", new System.Diagnostics.StackTrace(1).GetFrames().Take(6).Select(frame => frame.GetMethod()?.DeclaringType?.Name + "." + frame.GetMethod()?.Name)));
+            if (watched == null || __instance != watched) return true;
+            Lost.Add($"{Time.time:0.00} would have died at {__instance.MyStats.CurrentHP} of {__instance.MyStats.CurrentMaxHP}");
+            __instance.MyStats.CurrentHP = __instance.MyStats.CurrentMaxHP;
+            return false;
         }
 
         internal static IEnumerable<object> Steps(Stats player, Action<string> log, Action<bool, string> Check)
@@ -217,6 +221,8 @@ namespace AscendantRealms
             while (Time.time < until && FusionGameplay.PetProcCounts[(int)DungeonLoot.PetProc.Ironhide] == 0)
             {
                 for (int i = 0; i < 20; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; struck++; int took = Strike(foes[0], pet, 3000); if (took > 0) felt++; hardest = Math.Max(hardest, took); if (!pet.Alive && died == "") died = $"; it died to hit {struck}, which took {took}"; }
+                // The hits far exceed its health, and the game would see it dead in the next frame.
+                pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP;
                 yield return null;
             }
             log($"  Enemy hits on the pet: {felt} of {struck} felt in {Time.time - started:0.0} s, the hardest took {hardest} of {pet.MyStats.CurrentMaxHP}{died}; ward {pet.MyStats.SpellShield}, invulnerable {pet.Invulnerable}, enemy alive {foes[0] != null && foes[0].Alive}, chance {DungeonLoot.PetProcChance(DungeonLoot.PetProc.Ironhide)}, cooldown {FusionGameplay.PetProcCooldownNow}");
@@ -237,6 +243,7 @@ namespace AscendantRealms
                 for (int i = 0; i < 30; i++) Strike(pet, foes[0]);
                 pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP;
                 for (int i = 0; i < 100; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; Strike(foes[0], pet, 3000); }
+                pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP;
                 Place();
                 until = Time.time + .4f;
                 while (Time.time < until) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; yield return null; }
@@ -258,6 +265,8 @@ namespace AscendantRealms
                 for (int i = 0; i < 5; i++) yield return null;
                 readings.Add(pet.MyStats.CurrentMaxHP);
             }
+            watched = null;
+            watch.UnpatchSelf();
             player.Level = ownLevel;
             player.CalcStats();
             Check(readings[1] > readings[0] && readings[2] == readings[0] && DungeonLoot.PetPieces == 0,

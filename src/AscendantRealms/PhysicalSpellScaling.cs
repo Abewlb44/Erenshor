@@ -42,9 +42,39 @@ namespace AscendantRealms
             if (weapon.ThisWeaponType == Item.WeaponType.TwoHandMelee) strength *= 1.2f;
             float dexterity = caster.GetCurrentDex() * caster.DexScaleMod / 200f;
             float stance = (caster.CombatStance ?? GameData.SkillDatabase?.NormalStance)?.DamageMod ?? 1f;
-            float swing = (1f + .4f * (weaponDamage - 1f)) * (strength + dexterity + .25f * caster.Level) * stance;
+            float swing = (1f + .4f * (weaponDamage - 1f)) * (strength + dexterity + .25f * caster.Level) * stance
+                * MeleeShare(caster, weapon.ThisWeaponType == Item.WeaponType.TwoHandMelee);
             return Math.Max(0f, swing + EquipmentEnchantments.Bonus(caster, EquipmentEnchantments.Kind.Striking));
         }
+
+        // Strength and Dexterity multiply weapon damage in a swing, and tiered gear brings hundreds of both. Each counts in full
+        // up to SwingFullValue, about what vanilla gear reaches, and by its square root above it: more always helps, but less.
+        internal const float SwingFullValue = 200f;
+
+        private static float SwingValue(float attribute) => attribute <= SwingFullValue ? attribute : Mathf.Sqrt(attribute * SwingFullValue);
+
+        private static float SwingShare(Stats stats, float strengthWeight, float dexterityWeight)
+        {
+            if (stats == null || !FusionTestSession.IsActive(stats)) return 1f;
+            float strength = Mathf.Max(0, stats.GetCurrentStr()), dexterity = Mathf.Max(0, stats.GetCurrentDex());
+            if (strength <= SwingFullValue && dexterity <= SwingFullValue) return 1f;
+            strengthWeight *= stats.StrScaleMod / 100f;
+            dexterityWeight *= stats.DexScaleMod / 100f;
+            float level = .25f * stats.Level, whole = strength * strengthWeight + dexterity * dexterityWeight + level;
+            return whole <= 0f ? 1f : (SwingValue(strength) * strengthWeight + SwingValue(dexterity) * dexterityWeight + level) / whole;
+        }
+
+        private static float MeleeShare(Stats stats, bool twoHanded) => SwingShare(stats, twoHanded ? 1.2f : 1f, .5f);
+        private static float BowShare(Stats stats) => SwingShare(stats, 1.5f, .4f);
+
+        private static void EaseMeleeSwing(Stats __instance, ref int __result) => __result = Eased(__result,
+            MeleeShare(__instance, __instance != null && __instance.MyInv != null && __instance.MyInv.TwoHandPrimary));
+        private static void EaseBowShot(Stats __instance, ref int __result) => __result = Eased(__result, BowShare(__instance));
+        private static int Eased(int swing, float share) => swing <= 0 ? swing : Math.Max(1, Mathf.RoundToInt(swing * share));
+
+        // The damage per second an item's tooltip promises.
+        private static void EaseMeleeTooltip(ref float __result) => __result = (float)Math.Round(__result * MeleeShare(GameData.PlayerStats, false), 2);
+        private static void EaseBowTooltip(ref float __result) => __result = (float)Math.Round(__result * BowShare(GameData.PlayerStats), 2);
 
         private int AncientShellBurstDamage(Stats caster, int wardCapacity) =>
             Mathf.RoundToInt((wardCapacity * (AncientShellBurstPercent / 100f) + PhysicalSpellFlat(caster, periodic: false))

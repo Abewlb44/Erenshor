@@ -150,7 +150,8 @@ namespace AscendantRealms
             proc.ManaCost = 0;
             proc.NoResonate = true;
             proc.Cooldown = 0;
-            int strike = 16 + 4 * tier + Mathf.RoundToInt(item.WeaponDmg * .55f);
+            // Procs grow with the item's other stats, not with the slower weapon damage.
+            int strike = 16 + 4 * tier + Mathf.RoundToInt(item.WeaponDmg * .55f * DungeonLoot.Budget(tier, false) / DungeonLoot.WeaponBudgetOf(tier, false));
             proc.TargetDamage = buff || mending ? 0 : kind == Effect.Strike ? strike
                 : Mathf.Max(1, strike * (kind is Effect.Venom or Effect.Burn ? 45 : 65) / 100);
             proc.MyDamageType = damageType;

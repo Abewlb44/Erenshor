@@ -83,7 +83,8 @@ namespace AscendantRealms
                 if (item?.Id != null && Bonuses.TryGetValue(EquipmentEnchantments.OriginalId(item), out var bonus) && bonus.Stat == kind)
                     total += Amount(stats, kind, bonus.Value, EquipmentFusion.RankOf(slot.Quantity));
             }
-            return total;
+            // Critical damage multiplies every critical hit, so a set of it counts in full up to 25% and stays under 60%.
+            return kind == Kind.CriticalDamage ? Mathf.RoundToInt(AtlasPassives.Taper(total, 25f, 35f)) : total;
         }
 
 #if KRAKENGARD_FIXTURE

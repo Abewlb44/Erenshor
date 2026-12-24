@@ -126,9 +126,9 @@ namespace AscendantRealms
         }
 
         // Four different affixes, the same for a zone at every tier.
-        private static (Affix Affix, int Amount)[] SecretAffixes(string id)
+        private static (Affix Affix, float Amount)[] SecretAffixes(string id)
         {
-            if (!DecodeSecret(id, out string scene, out int tier, out _)) return Array.Empty<(Affix, int)>();
+            if (!DecodeSecret(id, out string scene, out int tier, out _)) return Array.Empty<(Affix, float)>();
             bool keepsake = IsKeepsake(id);
             var random = new System.Random(DungeonContracts.StableHash((keepsake ? "keepsake " : "relic ") + scene));
             // Life steal and pets do not suit everyone.

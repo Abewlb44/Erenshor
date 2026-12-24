@@ -199,7 +199,7 @@ namespace AscendantRealms
                 {
                     string id = $"{table.Prefix}{scout}_{tier}_0_0";
                     var generated = GameData.ItemDB.GetItemByID(id);
-                    int expected = decimal.ToInt32(Math.Round(template.WeaponDmg * (1 + 4 * tier)
+                    int expected = decimal.ToInt32(Math.Round(template.WeaponDmg * (5m + .4m * (tier - 1))
                         * (decimal)table.BudgetScale, MidpointRounding.ToEven));
                     if (generated == null || generated.WeaponDmg != expected || ItemTier(generated) != tier)
                         throw new InvalidOperationException($"{table.Name} Tier {tier} weapon damage was {generated?.WeaponDmg}, expected {expected}.");

@@ -71,26 +71,66 @@ namespace AscendantRealms
         internal const float BlockReduction = .5f;
         private const float BlockCap = 35f;
 
-        private static readonly Dictionary<string, (Affix Affix, int Amount)[]> AffixCache =
-            new Dictionary<string, (Affix, int)[]>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, (Affix Affix, float Amount)[]> AffixCache =
+            new Dictionary<string, (Affix, float)[]>(StringComparer.Ordinal);
 
         internal static int AffixCount(int tier, bool boss) => !boss ? 2 : tier >= 6 ? 4 : 3;
 
-        // The enchantment tier whose strength one affix has: about half the dungeon tier, a step more from bosses.
-        private static int AffixTier(int tier, bool boss) => Mathf.Clamp((tier + 1) / 2 + (boss ? 1 : 0), 1, 6);
+        // Every slot can carry an affix, while an enchantment only fits a few, so percentages have their own scale here: 3 at
+        // Tier 0 and (8 × share) at Tier 10, a quarter more from bosses. Every tier is a step up.
+        private static float AffixPercent(int tier, bool boss, float share = 1f) =>
+            Tenths((3f + (.8f * share - .3f) * tier) * (boss ? 1.25f : 1f));
+
+        private static float Tenths(float value) => (float)Math.Round(value, 1, MidpointRounding.AwayFromZero);
+
+        // How strong an enchantment stat is next to the constellation stats. Stats that multiply every hit get less.
+        private static float AffixShare(EquipmentEnchantments.Kind kind) => kind switch
+        {
+            EquipmentEnchantments.Kind.Arcane => .8f,           // every school at once
+            EquipmentEnchantments.Kind.Vicious => .8f,          // weapon and spell criticals
+            EquipmentEnchantments.Kind.Holy => .6f,
+            EquipmentEnchantments.Kind.Quickstrike => .6f,
+            EquipmentEnchantments.Kind.Haste => .5f,            // attacks and casts
+            EquipmentEnchantments.Kind.Precise => .5f,
+            EquipmentEnchantments.Kind.SpellPrecision => .5f,
+            EquipmentEnchantments.Kind.Guardian => GuardShare,
+            _ => EquipmentEnchantments.IsFlat(kind) ? 0f : 1f
+        };
+        private const float GuardShare = 1.2f;
+
+        // Stats of the item itself (resists, HP, mana, AC, Resonance) and other flat amounts keep the enchantment's
+        // strength: tier 1 to 5 of it from ordinary enemies, 2 to 6 from bosses, moving a little with every dungeon tier.
+        private static float EnchantStrength(EquipmentEnchantments.Kind kind, int tier, bool boss)
+        {
+            float at = tier < 1 ? 1f : (boss ? 2f : 1f) + (tier - 1) * 4f / 9f;
+            int low = Mathf.Clamp(Mathf.FloorToInt(at + .001f), 1, 6), high = Math.Min(6, low + 1);
+            return Mathf.Lerp(EquipmentEnchantments.Percent(kind, low), EquipmentEnchantments.Percent(kind, high), at - low);
+        }
 
         // A worthwhile start: percentages begin at 3 (pets at 2). Tier 0 is levelling gear.
-        internal static int AffixAmount(Affix affix, int tier, bool boss) => affix.Hook switch
+        internal static float AffixAmount(Affix affix, int tier, bool boss)
         {
-            AffixHook.Atlas => Mathf.RoundToInt((3f + .5f * tier) * (boss ? 1.25f : 1f)),
-            AffixHook.Block => Mathf.RoundToInt(3f + .5f * tier) + (boss ? 1 : 0),
-            AffixHook.Pet => Math.Max(affix.Pet == PetStat.Leech ? 1 : 2, PetStatAmount(affix.Pet, tier, boss ? .95f : .75f)),
-            // Life steal stacks over every slot here, while the enchantment only fits a weapon, so it has its own small scale.
-            AffixHook.Enchant when affix.Enchant == EquipmentEnchantments.Kind.Vampiric =>
-                Math.Max(1, Mathf.RoundToInt((1f + .3f * tier) * (boss ? 1.25f : 1f))),
-            AffixHook.Enchant when affix.Enchant == EquipmentEnchantments.Kind.Siphoning =>
-                Math.Max(1, Mathf.RoundToInt(EquipmentEnchantments.Percent(affix.Enchant, AffixTier(tier, boss)))),
-            _ => Math.Max(3, Mathf.RoundToInt(EquipmentEnchantments.Percent(affix.Enchant, AffixTier(tier, boss))))
+            switch (affix.Hook)
+            {
+                case AffixHook.Atlas: return AffixPercent(tier, boss, affix.Atlas == AtlasStat.Guard ? GuardShare : 1f);
+                case AffixHook.Block: return Mathf.RoundToInt(3f + .5f * tier) + (boss ? 1 : 0);
+                case AffixHook.Pet: return Math.Max(affix.Pet == PetStat.Leech ? 1 : 2, PetStatAmount(affix.Pet, tier, boss ? .95f : .75f));
+            }
+            // Life steal heals from every hit, so it is the smallest.
+            if (affix.Enchant == EquipmentEnchantments.Kind.Vampiric) return Math.Max(1f, Tenths((1f + .3f * tier) * (boss ? 1.25f : 1f)));
+            float share = affix.Hook == AffixHook.Enchant ? AffixShare(affix.Enchant) : 0f;
+            if (share > 0f) return AffixPercent(tier, boss, share);
+            return Math.Max(affix.Enchant == EquipmentEnchantments.Kind.Siphoning ? 1 : 3, Mathf.RoundToInt(EnchantStrength(affix.Enchant, tier, boss)));
+        }
+
+        // The most a full set's affixes add of the stats that multiply every hit: full value up to Start, then less and less.
+        private static readonly (EquipmentEnchantments.Kind Kind, float Start, float Headroom)[] AffixLimits =
+        {
+            (EquipmentEnchantments.Kind.Vampiric, 8f, 4f),
+            (EquipmentEnchantments.Kind.Holy, 25f, 35f),
+            (EquipmentEnchantments.Kind.Vicious, 30f, 45f),
+            (EquipmentEnchantments.Kind.SpellFerocity, 30f, 45f),
+            (EquipmentEnchantments.Kind.Arcane, 60f, 60f)
         };
 
         // Affixes gain more from fusion than the item's own stats: 2.5 times their start at +10. The ones that are part of the
@@ -156,48 +196,52 @@ namespace AscendantRealms
         }
 
         // The affixes of a dungeon item, from its original (not enchanted) ID.
-        private static (Affix Affix, int Amount)[] AffixesOf(string id)
+        private static (Affix Affix, float Amount)[] AffixesOf(string id)
         {
             if (AffixCache.TryGetValue(id, out var cached)) return cached;
             if (IsLevelId(id)) return AffixCache[id] = LevelAffixes(id);
             if (IsSecretId(id)) return AffixCache[id] = SecretAffixes(id);
             if (IsAreaId(id)) return AffixCache[id] = AreaAffixes(id);
             if (!Decode(id, out var table, out int family, out int tier, out int entry, out _))
-                return AffixCache[id] = Array.Empty<(Affix, int)>();
+                return AffixCache[id] = Array.Empty<(Affix, float)>();
             var parts = id.Substring(table.Prefix.Length).Split('_');
             bool boss = table.Families[family].Boss;
             return AffixCache[id] = AffixIndices(table, tier, family, entry, parts.Length == 5 ? parts[4] : "")
                 .Select(index => (AffixPool[index], AffixAmount(AffixPool[index], tier, boss))).ToArray();
         }
 
-        internal static IReadOnlyList<(Affix Affix, int Amount)> ItemAffixes(Item item) =>
-            item?.Id == null ? Array.Empty<(Affix, int)>() : AffixesOf(EquipmentEnchantments.OriginalId(item));
+        internal static IReadOnlyList<(Affix Affix, float Amount)> ItemAffixes(Item item) =>
+            item?.Id == null ? Array.Empty<(Affix, float)>() : AffixesOf(EquipmentEnchantments.OriginalId(item));
 
         private static void ApplyAffixes(Item item)
         {
             var lines = new List<string>();
             foreach (var (affix, amount) in AffixesOf(item.Id))
             {
+                int whole = Mathf.RoundToInt(amount);
                 if (affix.Hook == AffixHook.Native)
                     switch (affix.Enchant)
                     {
-                        case EquipmentEnchantments.Kind.Resonant: item.Res += amount; break;
-                        case EquipmentEnchantments.Kind.Spellward: item.MR += amount; break;
-                        case EquipmentEnchantments.Kind.Elementward: item.ER += amount; break;
-                        case EquipmentEnchantments.Kind.Antivenom: item.PR += amount; break;
-                        case EquipmentEnchantments.Kind.Voidward: item.VR += amount; break;
-                        case EquipmentEnchantments.Kind.Vitality: item.HP += amount; break;
-                        case EquipmentEnchantments.Kind.Reservoir: item.Mana += amount; break;
-                        case EquipmentEnchantments.Kind.Plated: item.AC += amount; break;
+                        case EquipmentEnchantments.Kind.Resonant: item.Res += whole; break;
+                        case EquipmentEnchantments.Kind.Spellward: item.MR += whole; break;
+                        case EquipmentEnchantments.Kind.Elementward: item.ER += whole; break;
+                        case EquipmentEnchantments.Kind.Antivenom: item.PR += whole; break;
+                        case EquipmentEnchantments.Kind.Voidward: item.VR += whole; break;
+                        case EquipmentEnchantments.Kind.Vitality: item.HP += whole; break;
+                        case EquipmentEnchantments.Kind.Reservoir: item.Mana += whole; break;
+                        case EquipmentEnchantments.Kind.Plated: item.AC += whole; break;
                     }
                 lines.Add(AffixText(affix, amount));
             }
             item.Lore += "\nAffixes · " + string.Join(" · ", lines);
         }
-        internal static string AffixText(Affix affix, int amount) => affix.Hook switch
+        // Always with a point: fused tooltips read these numbers back.
+        private static string Shown(float amount) => amount.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+        internal static string AffixText(Affix affix, float amount) => affix.Hook switch
         {
-            AffixHook.Atlas => $"+{amount}% {StatName(affix.Atlas)}",
-            AffixHook.Pet => PetStatText(affix.Pet, amount),
+            AffixHook.Atlas => $"+{Shown(amount)}% {StatName(affix.Atlas)}",
+            AffixHook.Pet => PetStatText(affix.Pet, Mathf.RoundToInt(amount)),
             AffixHook.Block => $"+{amount}% block chance (blocks halve a physical hit)",
             AffixHook.Native => affix.Enchant switch
             {
@@ -269,9 +313,8 @@ namespace AscendantRealms
                         case AffixHook.Pet: PetStatTotals[(int)affix.Pet] += amount; break;
                     }
                 }
-            // However many pieces carry it, life steal from affixes stays under 12%.
-            AffixEnchantTotals[(int)EquipmentEnchantments.Kind.Vampiric] =
-                AtlasPassives.Taper(AffixEnchantTotals[(int)EquipmentEnchantments.Kind.Vampiric], 8f, 4f);
+            foreach (var (kind, start, headroom) in AffixLimits)
+                AffixEnchantTotals[(int)kind] = AtlasPassives.Taper(AffixEnchantTotals[(int)kind], start, headroom);
             AddPetSetBonus();
         }
 

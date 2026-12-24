@@ -974,7 +974,7 @@ namespace AscendantRealms
                     yield return null;
                     int afterAffix = DungeonLoot.AttunedBonus(stat.Affix.Atlas);
                     TakeOff(worn);
-                    Check(afterAffix - before == stat.Amount, $"a worn constellation affix adds to {stat.Affix.Atlas} ({before} -> {afterAffix}, +{stat.Amount})");
+                    Check(Mathf.Abs(afterAffix - before - stat.Amount) <= 1f, $"a worn constellation affix adds to {stat.Affix.Atlas} ({before} -> {afterAffix}, +{stat.Amount})");
                 }
                 else Check(false, "a piece with a constellation affix");
                 var enchantPiece = pieces.FirstOrDefault(piece => Slot(piece.RequiredSlot) != null && DungeonLoot.ItemAffixes(piece).Any(a => a.Affix.Hook == DungeonLoot.AffixHook.Enchant));

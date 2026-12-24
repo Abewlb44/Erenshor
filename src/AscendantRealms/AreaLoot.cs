@@ -196,7 +196,8 @@ namespace AscendantRealms
             int Scale(float value) => Mathf.RoundToInt(value * budget);
             // The same total a dungeon's piece of this kind has, shared out the way the area's own item shares it.
             if (pattern.WeaponDmg > 0 && source.WeaponDmg > 0)
-                item.WeaponDmg = Math.Max(source.WeaponDmg, Scale(pattern.WeaponDmg * (pattern.WeaponDly > 0f && source.WeaponDly > 0f ? source.WeaponDly / pattern.WeaponDly : 1f)));
+                item.WeaponDmg = Math.Max(source.WeaponDmg, Mathf.RoundToInt(WeaponBudgetOf(tier, false) * scale * pattern.WeaponDmg
+                    * (pattern.WeaponDly > 0f && source.WeaponDly > 0f ? source.WeaponDly / pattern.WeaponDly : 1f)));
             item.HP = Math.Max(source.HP, Scale(pattern.HP + (worn ? 14 : 9)) + Mathf.RoundToInt((armor ? defense * (9 + 2 * defense) : worn ? 4 * defense : 0) * scale));
             item.Mana = Math.Max(source.Mana, Scale(pattern.Mana + 10));
             item.AC = Math.Max(source.AC, Scale(pattern.AC + (worn ? 3 : 0)) + (armor ? Mathf.RoundToInt(3 * defense * scale) : 0));
@@ -217,9 +218,9 @@ namespace AscendantRealms
             return Resolved[id] = item;
         }
 
-        private static (Affix Affix, int Amount)[] AreaAffixes(string id)
+        private static (Affix Affix, float Amount)[] AreaAffixes(string id)
         {
-            if (!DecodeArea(id, out _, out int tier, out _, out _)) return Array.Empty<(Affix, int)>();
+            if (!DecodeArea(id, out _, out int tier, out _, out _)) return Array.Empty<(Affix, float)>();
             var random = new System.Random(DungeonContracts.StableHash(id));
             return AffixPool.OrderBy(_ => random.Next()).Take(AffixCount(tier, false)).Select(affix => (affix, AffixAmount(affix, tier, false))).ToArray();
         }

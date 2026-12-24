@@ -179,9 +179,9 @@ namespace AscendantRealms
         }
 
         // One light affix, two on signature pieces: about half of what a Tier 1 piece carries.
-        private static (Affix Affix, int Amount)[] LevelAffixes(string id)
+        private static (Affix Affix, float Amount)[] LevelAffixes(string id)
         {
-            if (!DecodeLevel(id, out var table, out int piece, out _)) return Array.Empty<(Affix, int)>();
+            if (!DecodeLevel(id, out var table, out int piece, out _)) return Array.Empty<(Affix, float)>();
             int first = (Array.IndexOf(Tables, table) * 37 + piece * 11) % AffixPool.Length;
             int second = (first + 17 + Array.IndexOf(Tables, table)) % AffixPool.Length;
             return (piece >= LevelSignatures ? new[] { first, second } : new[] { first })

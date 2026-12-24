@@ -6,10 +6,10 @@ namespace AscendantRealms
 {
     // Three group-buff keystones (Guardians) that replace weaker utility keystones in the same Atlas slots:
     //   Sun Herald · Solar Reserve        -> Aura of Dawn: you and your group deal bonus Holy damage on every hit,
-    //                                         doubled against stunned, Sundered or Sunlit enemies.
+    //                                         doubled against stunned or Sundered enemies.
     //   Sanctuary · Grace Under Pressure  -> Silver Vigil: group armor, resists and regeneration, with an emergency ward.
     //   Vanguard · March of the Resolute  -> Banner of Conviction: your group's hits build your Sun and Moon orbs and
-    //                                         heal them; at the top tier your Finisher combos count one orb higher.
+    //                                         heal them; at the top tier your Finishers count one extra orb.
     // Their Sun/Moon combo effects reach every group member in range.
     internal sealed partial class FusionGameplay
     {
@@ -24,7 +24,6 @@ namespace AscendantRealms
         private readonly Dictionary<Character, float> auraHitReady = new Dictionary<Character, float>();
         private readonly Dictionary<Character, float> dawnMarkReady = new Dictionary<Character, float>();
         private float nextVigilPulse, nextVigilWard, nextBannerOrb, auraCombatUntil;
-        private bool bannerMoonNext;
 
         internal static bool IsAuraArt(PaladinArt art) => art is DawnAuraArt or VigilAuraArt or BannerArt;
 
@@ -209,7 +208,6 @@ namespace AscendantRealms
             if (!remote && AuraActive(DawnAuraArt, out int dawnTier) && InAura(DawnAuraArt, caster, attacker))
             {
                 bool opened = IsStunned(enemy) || HasSunder(enemy)
-                    || paladinMarks.TryGetValue(enemy, out var mark) && mark.Until > Time.time && !mark.Lunar
                     || dawnTier >= 4 && InConsecration(enemy);
                 int share = DawnHolyShare(dawnTier) * (opened ? 2 : 1);
                 TrainAura(DawnAuraArt);
@@ -221,12 +219,12 @@ namespace AscendantRealms
                         spellName: PaladinArtName(DawnAuraArt), masteryScaled: false, damageLabelOverride: "Holy");
                 }
                 finally { dawnShareHit = false; }
-                if (shareHit > 0) KeystoneVisuals.ComboSpark(enemy.transform, lunar: false);
+                if (shareHit > 0) KeystoneVisuals.OrbSpark(enemy.transform, lunar: false);
                 if (dawnTier >= 2 && attacker == caster && PaladinTargetSurvives(enemy)
                     && (!dawnMarkReady.TryGetValue(enemy, out float markReady) || markReady <= Time.time))
                 {
                     dawnMarkReady[enemy] = Time.time + 6f;
-                    ApplyPaladinMark(enemy, lunar: false, 8f, PaladinArtName(DawnAuraArt));
+                    ApplyPaladinSunder(enemy, 8f, PaladinArtName(DawnAuraArt));
                 }
                 if (dawnTier >= 5) RestoreMana(attacker.MyStats, Mathf.Max(1, Pct(attacker.MyStats.GetCurrentMaxMana(), 1) / 2));
             }
@@ -240,8 +238,7 @@ namespace AscendantRealms
                 {
                     nextBannerOrb = Time.time + BannerOrbInterval(bannerTier);
                     int orbs = bannerTier >= 2 && IsStunned(enemy) ? 2 : 1;
-                    GainConviction(caster, inCombat: true, bannerMoonNext ? CelestialMark.Moon : CelestialMark.Sun, orbs);
-                    bannerMoonNext = !bannerMoonNext;
+                    GainConviction(caster, inCombat: true, gained: orbs);
                 }
             }
         }
@@ -260,8 +257,7 @@ namespace AscendantRealms
             auraHitReady[attacker] = Time.time + .5f;
             if (dawn)
             {
-                bool opened = IsStunned(enemy) || HasSunder(enemy)
-                    || paladinMarks.TryGetValue(enemy, out var mark) && mark.Until > Time.time && !mark.Lunar;
+                bool opened = IsStunned(enemy) || HasSunder(enemy);
                 int share = DawnHolyShare(dawnTier) * (opened ? 2 : 1);
                 dawnShareHit = true;
                 try
@@ -338,7 +334,7 @@ namespace AscendantRealms
             }
         }
 
-        // Banner of Conviction at its top tier: Finisher combos count one orb higher.
+        // Banner of Conviction at its top tier: Finishers count one extra orb.
         private bool BannerEmpowersFinishers => AuraActive(BannerArt, out int tier) && tier >= 5;
 
         private void ResetPaladinAuras()
@@ -365,8 +361,8 @@ namespace AscendantRealms
             return art switch
             {
                 DawnAuraArt => $"Raise an Aura of Dawn for {AuraDuration(art, t):0}s. Every direct hit by {range} adds {DawnHolyShare(t)}% of its damage as Holy damage, "
-                    + "doubled against stunned, Sundered or Sunlit enemies (once per 0.5s per attacker)."
-                    + (t >= 2 ? "\nYour hits mark enemies Sunlit, once per enemy every 6s." : "")
+                    + "doubled against stunned or Sundered enemies (once per 0.5s per attacker)."
+                    + (t >= 2 ? "\nYour hits Sunder enemies for 8s, once per enemy every 6s." : "")
                     + (t >= 3 ? $"\nThe group gains +{DawnElementalResist} Elemental resistance while it lasts." : "")
                     + (t >= 4 ? "\nThe doubled bonus also applies on hallowed ground." : "")
                     + (t >= 5 ? "\nEach empowered hit restores 0.5% of the attacker's maximum mana." : ""),
@@ -376,18 +372,18 @@ namespace AscendantRealms
                     + (t >= 3 ? $"\nThe most endangered member below {(t >= 5 ? 50 : 40)}% HP gets a {VigilWardPercent(t)}% maximum-HP ward, once every 8s." : "")
                     + (t >= 4 ? "\nLasts 4s longer." : ""),
                 _ => $"Plant a Banner of Conviction at your feet for {AuraDuration(art, t):0}s. Direct hits by {range} heal the attacker for {BannerLifesteal(t)}% of the damage "
-                    + $"and build your orbs, alternating Sun and Moon, once every {BannerOrbInterval(t):0.#}s."
+                    + $"and build your orbs, always the colour you hold fewer of, once every {BannerOrbInterval(t):0.#}s."
                     + (t >= 2 ? "\nA hit on a stunned enemy builds two orbs." : "")
                     + (t >= 3 ? $"\nThe group gains +{BannerArmor} armor while it stands." : "")
-                    + (t >= 5 ? "\nWhile it stands, your Finisher combos count one orb higher." : "")
+                    + (t >= 5 ? "\nWhile it stands, your Finishers count one extra orb." : "")
             };
         }
 
         private static string[] AuraMilestones(PaladinArt art) => art switch
         {
-            DawnAuraArt => new[] { "Lasts longer; the Holy share and damage bonus rise per tier.", "Your hits mark enemies Sunlit, once per enemy every 6s.", "The group gains +12 Elemental resistance.", "The doubled bonus also applies on hallowed ground.", "Empowered hits restore 0.5% maximum mana." },
+            DawnAuraArt => new[] { "Lasts longer; the Holy share and damage bonus rise per tier.", "Your hits Sunder enemies for 8s, once per enemy every 6s.", "The group gains +12 Elemental resistance.", "The doubled bonus also applies on hallowed ground.", "Empowered hits restore 0.5% maximum mana." },
             VigilAuraArt => new[] { "More armor, resistance, regeneration, healing, haste and attack per tier.", "Each pulse restores 0.5% maximum mana.", "A 10% ward catches the most endangered member below 40% HP.", "Lasts 4s longer.", "The ward rises to 15% and triggers below 50% HP." },
-            _ => new[] { "More lifesteal, critical chance, critical damage and Resonance per tier.", "Hits on stunned enemies build two orbs.", "The group gains +10 armor.", "Orbs build every 1.2s.", "Your Finisher combos count one orb higher." }
+            _ => new[] { "More lifesteal, critical chance, critical damage and Resonance per tier.", "Hits on stunned enemies build two orbs.", "The group gains +10 armor.", "Orbs build every 1.2s.", "Your Finishers count one extra orb." }
         };
     }
 

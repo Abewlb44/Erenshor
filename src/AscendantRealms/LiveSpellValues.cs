@@ -39,13 +39,6 @@ namespace AscendantRealms
             if (IsPaladin(caster) && IsSolarWinds(spell) && !equipmentRank.HasValue)
                 yield return $"{spell.MR:+0;-0} magic, {spell.ER:+0;-0} elemental, {spell.PR:+0;-0} poison, {spell.VR:+0;-0} void resist · lasts 20% longer";
             if (spell.Lifetap) yield return "Heals for damage dealt";
-            if (IsPaladin(caster) && !equipmentRank.HasValue)
-            {
-                var aspect = NativePaladinAspect(spell.SpellName);
-                if (aspect != CelestialMark.None)
-                    yield return $"Builds {aspect} Conviction. With a mark spender unlocked, applies {(aspect == CelestialMark.Sun ? "Sunlit" : "Moonlit")}.";
-            }
-
             float mastery = active?.MasteryPower(MasteryKey(spell)) ?? 0f;
             bool direct = NativeDirectHealing(spell) > 0;
             if (direct)

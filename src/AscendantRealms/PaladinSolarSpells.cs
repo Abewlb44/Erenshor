@@ -36,7 +36,6 @@ namespace AscendantRealms
                 || frame.Spell.Type != Spell.SpellType.StatusEffect || status.Duration <= 0f || status.Owner != frame.Caster
                 || !PaladinPrototypeActive || !IsCombatNpc(enemy) || Friendly(enemy, frame.Caster)) return;
 
-            CreditNativePaladinAspect(frame, enemy, NativePaladinAspect(frame.Spell.SpellName));
             if (IsSolarWinds(frame.Spell) && (!ReferenceEquals(status, before.Effect) || status.Duration > before.Remaining))
                 status.Duration += Mathf.RoundToInt(status.Duration * SolarWindsDurationBonus / 100f);
             if (!IsGlareOfSoluna(frame.Spell) || frame.PaladinGlareResolved) return;

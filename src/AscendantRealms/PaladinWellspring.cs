@@ -27,7 +27,7 @@ namespace AscendantRealms
         private void TryWellspringOnHit(Character caster, Character enemy)
         {
             var seal = paladinSeal;
-            RestoreWellspring(caster, WellspringMana(caster.MyStats, seal.Rank, HasPaladinMark(enemy)), PaladinArtName(seal.Art));
+            RestoreWellspring(caster, WellspringMana(caster.MyStats, seal.Rank, HasSunder(enemy)), PaladinArtName(seal.Art));
         }
 
         private void CreditWeaponSealStrike(Character caster, Character enemy, int damage)
@@ -40,13 +40,13 @@ namespace AscendantRealms
 
         private string WellspringDescription(int rank, Stats player) =>
             $"For {PaladinSealDuration(rank):0.#}s, each landed melee strike restores {WellspringMana(player, rank):N0} mana. Only one seal can be active."
-            + (rank >= 4 ? $" A marked enemy can restore up to {WellspringMana(player, rank, marked: true):N0} mana." : "")
+            + (rank >= 4 ? $" A Sundered enemy can restore up to {WellspringMana(player, rank, marked: true):N0} mana." : "")
             + $"\nJudgment consumes the seal, restores {2 * WellspringMana(player, rank):N0} mana, and bursts for {ExpansionDamage(player, PaladinArt.SealOfTheWellspring, rank):N0} magic damage to the target before resistance. Up to {WellspringJudgmentTargets(rank) - 1} other enemies within {WellspringJudgmentRadius(rank):0}m take 65% damage. The primary target is marked for 8s. Your next {WellspringJudgmentHits(rank)} landed melee strikes against it restore {WellspringMana(player, rank):N0} mana, at most once every 1.5s.";
 
         private static string[] WellspringMilestones() => new[]
         {
             "Increase mana on hit from 2% to 3% of your maximum, subject to the per-hit cap.",
-            "Landed hits against Sunlit or Moonlit targets restore up to 1% more of your maximum mana. Judgment’s blast radius grows to 6m.",
+            "Landed hits against Sundered targets restore up to 1% more of your maximum mana. Judgment’s blast radius grows to 6m.",
             "Judgment of the Wellspring refunds mana on a third landed strike.",
             "Increase the per-hit mana cap by 12 and reach a fourth enemy with Judgment.",
             "Increase mana on hit to 4% of your maximum, subject to the per-hit cap."

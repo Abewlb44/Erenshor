@@ -143,7 +143,6 @@ namespace AscendantRealms
                     TriggerHallowedEdge(caster, target, landed);
                     if (tier >= 4) RestoreMana(player, Mathf.Max(1, Pct(player.GetCurrentMaxMana(), 1)), name);
                     if (!final) return;
-                    GainConviction(caster, inCombat: true, CelestialMark.Sun);
                     if (PaladinTargetSurvives(target))
                     {
                         if (tier >= 1) ArmorCrack(target, 5, 6f);
@@ -234,7 +233,7 @@ namespace AscendantRealms
                     if (tier >= 1) ArmorCrack(enemy, 5, 6f);
                     if (tier >= 4) enemy.MyNPC?.ManageAggro(Pct(landed, 60), caster);
                 }
-                if (awarded) GainConviction(caster, inCombat: true, CelestialMark.Sun, tier >= 3 ? Mathf.Clamp(stunned, 1, 2) : 1);
+                if (tier >= 3 && stunned >= 2) GainConviction(caster, inCombat: true, CelestialMark.Sun);
             });
         }
 
@@ -263,7 +262,7 @@ namespace AscendantRealms
             direction.Normalize();
             caster.transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
             int power = ExpansionDamage(player, art, rank);
-            bool awarded = false;
+            bool awarded = false, refunded = false;
 
             for (int index = 0; index < 3; index++)
             {
@@ -298,8 +297,11 @@ namespace AscendantRealms
                         if (final && tier >= 1) ArmorCrack(enemy, 6, 6f);
                         if (final && tier >= 3 && enemy.BossXp < 1f) Stun(caster, enemy, .8f);
                     }
-                    if (hits > 0 && (wave == 0 || tier >= 4 && hits >= 3))
+                    if (tier >= 4 && hits >= 3 && !refunded)
+                    {
+                        refunded = true;
                         GainConviction(caster, inCombat: true, CelestialMark.Sun);
+                    }
                 }
                 if (wave == 0) Release();
                 else Schedule(player, .38f * wave, Release);
@@ -324,7 +326,7 @@ namespace AscendantRealms
             {
                 TripleSlashArt => $"Requires {BladeWeaponRequirement(art)}. Slash the enemy three times in quick succession for "
                     + $"{Pct(damage, 30):N0}, {Pct(damage, 30):N0} and {Pct(damage, 40):N0} physical damage before armor. "
-                    + $"The final slash gains +{.15f + .05f * t:0.00}× critical damage and builds one Sun orb. Every slash can trigger seals and Hallowed Edge."
+                    + $"The final slash gains +{.15f + .05f * t:0.00}× critical damage. Every slash can trigger seals and Hallowed Edge."
                     + (t >= 1 ? "\nThe final slash reduces armor by 5% for 6s." : "")
                     + (t >= 2 ? "\nThe final slash deals 20% more damage to enemies below 50% health." : "")
                     + (t >= 3 ? "\nThe final slash slows the enemy by 20% for 3s." : "")
@@ -338,17 +340,16 @@ namespace AscendantRealms
                     + (t >= 5 ? "\nShocks stun eligible non-boss enemies for 0.6s." : ""),
                 ShieldQuakeArt => $"Requires {BladeWeaponRequirement(art)}. Slam your shield into the ground, dealing {damage:N0} physical damage before armor "
                     + $"to up to {QuakeTargets(t)} enemies within {QuakeRadius(t):0.#}m and stunning eligible non-boss enemies for {QuakeStun(t):0.##}s. "
-                    + "Damage scales with shield AC and Endurance. Builds one Sun orb."
+                    + "Damage scales with shield AC and Endurance."
                     + (t >= 1 ? "\nStruck enemies lose 5% armor for 6s." : "")
-                    + (t >= 3 ? "\nBuilds one Sun orb per stunned enemy, up to two." : "")
+                    + (t >= 3 ? "\nStunning two or more enemies builds a third Sun orb." : "")
                     + (t >= 4 ? "\nStruck enemies turn their attention to you." : "")
                     + (t >= 5 ? "\nBosses are slowed by 30% for 4s instead." : ""),
                 _ => $"Requires {BladeWeaponRequirement(art)}. Swing three crescent waves of force, {.38f:0.##}s apart. Each wave hits up to {TideTargets(t)} enemies "
-                    + $"in front of you within {TideReach(t):0.#}m for {Pct(damage, TideWaveShare):N0} physical damage before armor and pushes non-boss enemies back {TidePush(t):0.#}m. "
-                    + "The first wave builds one Sun orb."
+                    + $"in front of you within {TideReach(t):0.#}m for {Pct(damage, TideWaveShare):N0} physical damage before armor and pushes non-boss enemies back {TidePush(t):0.#}m."
                     + (t >= 1 ? "\nThe third wave reduces armor by 6% for 6s." : "")
                     + (t >= 3 ? "\nThe third wave stuns eligible non-boss enemies for 0.8s." : "")
-                    + (t >= 4 ? "\nA wave that hits three or more enemies builds another Sun orb." : "")
+                    + (t >= 4 ? "\nA wave that hits three or more enemies builds a Sun orb, once per cast." : "")
             };
             return text;
         }
@@ -357,7 +358,7 @@ namespace AscendantRealms
         {
             TripleSlashArt => new[] { "The final slash reduces armor by 5% for 6s.", "The final slash deals 20% more to enemies below half health.", "The final slash slows by 20% for 3s.", "Each landed slash restores 1% maximum mana.", "The final slash cleaves two nearby enemies for 50%." },
             HallowedEdgeArt => new[] { "Shocks every 2.75s and the infusion lasts 22s.", "Shocks arc to one nearby enemy for 50% damage.", "Each shock heals you for 15% of its damage.", "Shocks arc to a second enemy.", "Shocks stun eligible non-boss enemies for 0.6s." },
-            ShieldQuakeArt => new[] { "Struck enemies lose 5% armor for 6s.", "The stun lasts longer.", "Hit a fifth enemy; gain an orb per stunned enemy, up to two.", "Struck enemies turn their attention to you.", "Bosses are slowed by 30% for 4s." },
+            ShieldQuakeArt => new[] { "Struck enemies lose 5% armor for 6s.", "The stun lasts longer.", "Hit a fifth enemy; stunning two or more builds a third Sun orb.", "Struck enemies turn their attention to you.", "Bosses are slowed by 30% for 4s." },
             _ => new[] { "The third wave reduces armor by 6% for 6s.", "Waves reach 1m farther and push 0.3m harder.", "The third wave stuns eligible non-boss enemies for 0.8s.", "A wave hitting three or more enemies builds a Sun orb.", "Waves strike up to seven enemies." }
         };
 

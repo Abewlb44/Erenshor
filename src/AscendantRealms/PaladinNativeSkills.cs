@@ -87,6 +87,11 @@ namespace AscendantRealms
             game.nativePaladinSkill = __state.Previous;
             if (use == null || __exception != null || !__result || use.Credited || !GameData.InCombat
                 || PaladinNativeSkillRole(use.Skill) != PaladinSkillRole.Support) return __exception;
+            if (PaladinPrototypeActive && !IsStanceSkill(use.Skill))
+            {
+                game.GainConviction(use.Caster, inCombat: true);
+                game.GuardianPayoff(use.Tier, use.Skill.SkillName);
+            }
             var recipient = Friendly(__1, use.Caster) ? __1 : use.Caster;
             string key = PaladinNativeSkillKey(use.Skill);
             AddMasteryExperience(use.Caster, key);
@@ -149,7 +154,7 @@ namespace AscendantRealms
                     if (use.Tier >= 5) MarkTierExposure(target, 6);
                     break;
                 case PaladinSkillRole.Smite:
-                    if (survived && (HasSunder(target) || HasPaladinMark(target)))
+                    if (survived && HasSunder(target))
                         PaladinSkillEcho(use, target, Math.Max(1, Pct(dealt, 10)));
                     survived = PaladinTargetSurvives(target);
                     if (use.Tier >= 2 && survived) MarkTierExposure(target, 4);
@@ -265,8 +270,8 @@ namespace AscendantRealms
             string[] milestones = role switch
             {
                 PaladinSkillRole.Shield => new[] { "Reduce armor by 4% for 5s.", "Gain 10 AC for 5s.", "Interrupt an eligible cast.", "Generate 25% additional threat.", "Gain a 4% maximum HP ward for 5s." },
-                PaladinSkillRole.Control => new[] { "Slow by 10% for 4s.", "Reduce armor by 4% for 5s.", "Apply Sunder for 7s when the hit lands.", "Slow reaches 18%.", "Expose the enemy to 6% more damage on the next group hit." },
-                PaladinSkillRole.Smite => new[] { "A marked or sundered enemy takes a 10% echo.", "Expose an enemy to 4% more damage on the next group hit.", "Deal 8% more to enemies at or below 35% health.", "Finishing blows refund up to 2% of maximum mana.", "Splash 18% of the landed hit to one nearby engaged enemy." },
+                PaladinSkillRole.Control => new[] { "Slow by 10% for 4s.", "Reduce armor by 4% for 5s.", "Add a Sunder stack for 7s when the hit lands.", "Slow reaches 18%.", "Expose the enemy to 6% more damage on the next group hit." },
+                PaladinSkillRole.Smite => new[] { "A Sundered enemy takes a 10% echo.", "Expose an enemy to 4% more damage on the next group hit.", "Deal 8% more to enemies at or below 35% health.", "Finishing blows refund up to 2% of maximum mana.", "Splash 18% of the landed hit to one nearby engaged enemy." },
                 PaladinSkillRole.Weapon => new[] { "Reduce armor by 3% for 5s.", "Slow by 12% for 4s.", "Armor break reaches 6%.", "Expose the enemy to 6% more damage on the next group hit.", "Cleave one nearby engaged enemy for 20% of the landed hit." },
                 _ => new[] { "Grant +6 Magic and Elemental resistance for 6s.", "Ward the recipient for 4% maximum HP.", "Grant 10 AC for 6s.", "Ward a second injured ally nearby for 3% maximum HP.", "Restore up to 2% of the recipient’s maximum mana." }
             };

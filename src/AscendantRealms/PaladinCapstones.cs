@@ -39,14 +39,14 @@ namespace AscendantRealms
                 (CapstonePerk.Mana, 4), (CapstonePerk.ExtraAlly, 1), (CapstonePerk.WardCaster, 6)),
             [PaladinArt.SharedSanctuary] = new Capstone(CapstoneAction.Ward, 10, School.Magic, true, (CapstonePerk.WardCaster, 5), (CapstonePerk.ExtraAlly, 1),
                 (CapstonePerk.MagicResist, 12), (CapstonePerk.Heal, 4), (CapstonePerk.Duration, 4)),
-            [PaladinArt.RadiantArsenal] = new Capstone(CapstoneAction.Arsenal, 1120, School.Elemental, false, (CapstonePerk.Cinder, 26), (CapstonePerk.Charge, 1),
+            [PaladinArt.RadiantArsenal] = new Capstone(CapstoneAction.Arsenal, 1300, School.Elemental, false, (CapstonePerk.Cinder, 26), (CapstonePerk.Charge, 1),
                 (CapstonePerk.ArmorBreak, 5), (CapstonePerk.Duration, 4), (CapstonePerk.Charge, 1)),
 
             [PaladinArt.EverlastingLight] = new Capstone(CapstoneAction.Restore, 0, School.Magic, true, (CapstonePerk.Duration, 2), (CapstonePerk.PoisonResist, 10),
                 (CapstonePerk.ExtraAlly, 1), (CapstonePerk.Mana, 3), (CapstonePerk.Ward, 7))
         };
 
-        private (PaladinArt Art, Character Owner, int Rank, int Charges, float Expires, float Next, int Scene, int Spent) capstoneStance;
+        private (PaladinArt Art, Character Owner, int Rank, int Charges, float Expires, float Next, int Scene) capstoneStance;
 
         private static Capstone CapstoneOf(PaladinArt art) => PaladinCapstones[art];
         private static bool CapstoneAttack(PaladinArt art) =>
@@ -118,17 +118,15 @@ namespace AscendantRealms
                 * (1f + specific / 100f) * (1f + physical / 100f) * (1f + RebirthBonuses.DamagePercent(player) / 100f)));
         }
 
-        private void ReleasePaladinCapstone(Stats player, Character target, PaladinArt art, int rank, int mana, int spent)
+        private void ReleasePaladinCapstone(Stats player, Character target, PaladinArt art, int rank, int mana)
         {
             var caster = player.Myself;
             var spec = CapstoneOf(art);
-            if (art == PaladinArt.KeepTheCandle) candleConvictionSpent = spent;
             if (spec.Action is CapstoneAction.Arsenal or CapstoneAction.Retaliate)
             {
                 int charges = 2 + CapstoneBonus(art, rank, CapstonePerk.Charge);
-                if (spent >= 2 && rank >= (art == PaladinArt.GuardiansResolve ? 4 : 6)) charges++;
                 capstoneStance = (art, caster, rank, charges, Time.time + ExtendBuff(CapstoneDuration(art, rank)),
-                    0f, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, spent);
+                    0f, UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle);
                 if (spec.Action == CapstoneAction.Arsenal) return;
             }
 
@@ -147,10 +145,10 @@ namespace AscendantRealms
                 if (ally != target)
                     KeystoneVisuals.PaladinImpact(art, ally.transform.position, .68f, sound: false, secondary: false);
                 int ward = CapstoneWardPercent(art, rank);
-                float convictionWard = art == PaladinArt.GuardiansResolve ? 1f + .12f * spent : 1f;
+                float neediest = 1f;
                 if (art == PaladinArt.SharedSanctuary && ally.MyStats.CurrentHP * 2L <= ally.MyStats.CurrentMaxHP)
-                    convictionWard *= 1.30f;
-                if (ward > 0) Ward(ally, Mathf.RoundToInt(Pct(ally.MyStats.CurrentMaxHP, ward) * CapstoneWardScale(rank) * convictionWard),
+                    neediest = 1.30f;
+                if (ward > 0) Ward(ally, Mathf.RoundToInt(Pct(ally.MyStats.CurrentMaxHP, ward) * CapstoneWardScale(rank) * neediest),
                     duration, defenseKey: key, spellName: name);
 
                 int armor = CapstoneBonus(art, rank, CapstonePerk.Armor);
@@ -163,13 +161,7 @@ namespace AscendantRealms
                 if (spec.Action == CapstoneAction.Heal || CapstoneBonus(art, rank, CapstonePerk.Heal) > 0)
                 {
                     int amount = CapstoneHealing(player, ally, art, rank);
-                    if (art == PaladinArt.KeepTheCandle) amount = Scale(amount, 8 * spent);
-                    if (ExpansionHeal(ally, art, amount))
-                    {
-                        used = true;
-                        if (ally == target && art == PaladinArt.KeepTheCandle)
-                            ScheduleConvictionHeal(player, ally, spent, rank);
-                    }
+                    used |= ExpansionHeal(ally, art, amount);
                 }
 
                 int manaPercent = CapstoneBonus(art, rank, CapstonePerk.Mana) + (spec.Action == CapstoneAction.Restore ? spec.Power : 0);
@@ -261,14 +253,13 @@ namespace AscendantRealms
             capstoneStance.Charges--;
             capstoneStance.Next = Time.time + 1.3f;
             int amount = CapstoneDamage(owner.MyStats, stance.Art, stance.Rank);
-            if (!retaliating) amount = Scale(amount, ConvictionDamagePercent(stance.Art, stance.Spent));
             int dealt = ExpansionHit(owner.MyStats, enemy, stance.Art, amount);
             if (dealt <= 0) return;
             ApplyCapstoneEnemyPerks(owner.MyStats, enemy, stance.Art, stance.Rank, dealt);
-            if (retaliating && stance.Spent >= 3 && stance.Rank >= 10 && enemy.Alive) MarkTierExposure(enemy, 8);
+            if (retaliating && stance.Rank >= 10 && enemy.Alive) MarkTierExposure(enemy, 8);
             int cinder = CapstoneBonus(stance.Art, stance.Rank, CapstonePerk.Cinder);
             if (cinder > 0)
-                CapstoneSplash(owner.MyStats, enemy, stance.Art, Pct(dealt, cinder), stance.Spent >= 3 && stance.Rank >= 10 && stance.Charges == 1 ? 2 : 1);
+                CapstoneSplash(owner.MyStats, enemy, stance.Art, Pct(dealt, cinder), stance.Rank >= 10 && stance.Charges == 1 ? 2 : 1);
         }
 
         private string CapstoneDescription(PaladinArt art, int rank, Stats player)
@@ -286,7 +277,8 @@ namespace AscendantRealms
                 CapstoneAction.Ward => $"Ward up to {allies} allies for {CapstoneWardPercent(art, rank) * CapstoneWardScale(rank):0.##}% maximum HP for {duration:0.##}s before buff potency and mastery.",
                 CapstoneAction.Heal => $"Heal up to {allies} allies for {CapstoneHealing(player, player.Myself, art, rank):N0} HP each before criticals.",
                 CapstoneAction.Restore => $"Restore up to {spec.Power + CapstoneBonus(art, rank, CapstonePerk.Mana)}% maximum mana to up to {allies} allies. Level and fusion rank limit the restore. Self-casts return at most 60% of the mana cost.",
-                CapstoneAction.Arsenal => $"Empower up to {charges} landed melee swings on surviving enemies for {duration:0.##}s. Each charge adds {CapstoneDamage(player, art, rank):N0} fire damage before resists. Charges can trigger once every 1.3s.",
+                CapstoneAction.Arsenal => $"Empower up to {charges} landed melee swings on surviving enemies for {duration:0.##}s. Each charge adds {CapstoneDamage(player, art, rank):N0} fire damage before resists. Charges can trigger once every 1.3s."
+                    + (rank >= 10 ? "\nThe final charge scatters its cinder to a second enemy." : ""),
                 _ => $"Ward yourself for {CapstoneWardPercent(art, rank) * CapstoneWardScale(rank):0.##}% maximum HP for {duration:0.##}s before buff potency and mastery. Up to {charges} attackers that damage you in melee take {CapstoneDamage(player, art, rank):N0} physical damage in return, once every 1.3s."
             };
             if (art == PaladinArt.SharedSanctuary) effect += " Prioritizes the lowest-health allies. Allies at or below half health receive 30% more absorption.";

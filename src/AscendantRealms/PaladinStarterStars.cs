@@ -21,7 +21,7 @@ namespace AscendantRealms
         {
             PaladinArt.Rampart => "A landed Shield Bash wards you for half its damage, up to 3% of your maximum HP, for 5s. Once every 12s.",
             PaladinArt.Verdict => "With a two-handed melee weapon, Celestial Smite follows a landed strike with bonus Magic damage equal to 8% of its hit, up to 4 per character level. Once every 8s.",
-            PaladinArt.Syzygy => "Moon Bolt and Moon Bolt II restore 4% of the HP they remove as mana, up to 1% of your maximum mana. Once every 8s. Their lunar marks also last 3s longer.",
+            PaladinArt.Syzygy => "Moon Bolt and Moon Bolt II restore 4% of the HP they remove as mana, up to 1% of your maximum mana. They also build one extra Moon orb. Once every 8s.",
             _ => "When Minor Healing restores HP, its recipient gains +4 Magic, Elemental, and Poison resistance for 6s. A recipient can gain this protection once every 8s."
         };
 
@@ -46,14 +46,6 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             var caster = player.Myself;
-            bool celestialSmite = IsCelestialSmite(skill);
-            if (damage > 0 && IsCombatNpc(target))
-            {
-                if (celestialSmite || skill.SkillName is "Shield Bash" or "Stunning Strike")
-                    GainConviction(caster, inCombat: true);
-                if (celestialSmite && PaladinTargetSurvives(target) && CanApplyNativePaladinMark())
-                    ApplyPaladinMark(target, lunar: false, 8f, skill.SkillName);
-            }
             if (skill.SkillName == "Shield Bash" && HasPaladinShield && PaladinStarReady(PaladinArt.Rampart)
                 && Ward(caster, Math.Min(Pct(player.CurrentMaxHP, 3), damage / 2), 5f, spellName: PaladinStarName(PaladinArt.Rampart)))
                 abilityCooldown[PaladinStarKey(PaladinArt.Rampart)] = Time.time + 12f;
@@ -66,8 +58,6 @@ namespace AscendantRealms
 
         private void ObservePaladinStarterHeal(ResolveFrame frame, Character recipient, int restored)
         {
-            if (restored > 0 && frame.IsPlayerCast && frame.UsesMana && !frame.Spell.WornEffect
-                && Friendly(recipient, frame.Caster)) GainConviction(frame.Caster, GameData.InCombat, CelestialMark.Moon);
             if (restored <= 0 || !frame.IsPlayerCast || !frame.UsesMana || frame.Spell.SpellName != "Minor Healing"
                 || recipient == null || !Friendly(recipient, frame.Caster) || !OwnPaladinStar(PaladinArt.Dawnseal)
                 || paladinGraceReady.TryGetValue(recipient, out float ready) && ready > Time.time) return;

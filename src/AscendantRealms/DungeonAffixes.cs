@@ -79,16 +79,23 @@ namespace AscendantRealms
         // The enchantment tier whose strength one affix has: about half the dungeon tier, a step more from bosses.
         private static int AffixTier(int tier, bool boss) => Mathf.Clamp((tier + 1) / 2 + (boss ? 1 : 0), 1, 6);
 
+        // A worthwhile start: percentages begin at 3 (pets at 2). Tier 0 is levelling gear.
         internal static int AffixAmount(Affix affix, int tier, bool boss) => affix.Hook switch
         {
-            AffixHook.Atlas => Math.Max(1, Mathf.RoundToInt(AttunedSecondary(tier) * (boss ? 1.25f : 1f))),
-            AffixHook.Block => 2 + tier / 2 + (boss ? 1 : 0),
-            AffixHook.Pet => PetStatAmount(affix.Pet, tier, boss ? .65f : .5f),
+            AffixHook.Atlas => Mathf.RoundToInt((3f + .5f * tier) * (boss ? 1.25f : 1f)),
+            AffixHook.Block => Mathf.RoundToInt(3f + .5f * tier) + (boss ? 1 : 0),
+            AffixHook.Pet => Math.Max(affix.Pet == PetStat.Leech ? 1 : 2, PetStatAmount(affix.Pet, tier, boss ? .95f : .75f)),
             // Life steal stacks over every slot here, while the enchantment only fits a weapon, so it has its own small scale.
             AffixHook.Enchant when affix.Enchant == EquipmentEnchantments.Kind.Vampiric =>
                 Math.Max(1, Mathf.RoundToInt((1f + .3f * tier) * (boss ? 1.25f : 1f))),
-            _ => Math.Max(1, Mathf.RoundToInt(EquipmentEnchantments.Percent(affix.Enchant, AffixTier(tier, boss))))
+            AffixHook.Enchant when affix.Enchant == EquipmentEnchantments.Kind.Siphoning =>
+                Math.Max(1, Mathf.RoundToInt(EquipmentEnchantments.Percent(affix.Enchant, AffixTier(tier, boss)))),
+            _ => Math.Max(3, Mathf.RoundToInt(EquipmentEnchantments.Percent(affix.Enchant, AffixTier(tier, boss))))
         };
+
+        // Affixes gain more from fusion than the item's own stats: 2.5 times their start at +10. The ones that are part of the
+        // item (resists, HP, mana, AC, Resonance) grow with those stats.
+        internal static float AffixPower(int rank) => 1f + (EquipmentFusion.Power(rank) - 1f) * (1.5f / (EquipmentFusion.Power(EquipmentFusion.MaxRank) - 1f));
 
         // The entries of ordinary enemies' pieces that are guaranteed their own mix; far more than any enemy's gear pool.
         internal const int TrashEntries = 100;
@@ -213,15 +220,23 @@ namespace AscendantRealms
         internal static string RankedLore(string lore, int rank)
         {
             if (rank <= 0 || string.IsNullOrEmpty(lore)) return lore;
+            string Grown(string text, float power) => LoreAmount.Replace(text, match => match.Groups[1].Value
+                + (float.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) * power)
+                    .ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
+            float basic = EquipmentFusion.Power(rank), affixes = AffixPower(rank);
             var lines = lore.Split('\n');
             for (int i = 0; i < lines.Length; i++)
-                if (lines[i].StartsWith("Affixes · ", StringComparison.Ordinal) || lines[i].StartsWith("Attuned · ", StringComparison.Ordinal)
+                if (lines[i].StartsWith("Affixes · ", StringComparison.Ordinal))
+                    lines[i] = string.Join(" · ", lines[i].Split(new[] { " · " }, StringSplitOptions.None)
+                        .Select(part => Grown(part, NativeAffixText.IsMatch(part) ? basic : affixes)));
+                else if (lines[i].StartsWith("Attuned · ", StringComparison.Ordinal)
                     || lines[i].StartsWith("Packmaster · ", StringComparison.Ordinal) || lines[i].Contains(" signature · ") || lines[i].Contains("% chance when your pet "))
-                    lines[i] = LoreAmount.Replace(lines[i], match => match.Groups[1].Value
-                        + (float.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) * EquipmentFusion.Power(rank))
-                            .ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
+                    lines[i] = Grown(lines[i], basic);
             return string.Join("\n", lines);
         }
+
+        private static readonly System.Text.RegularExpressions.Regex NativeAffixText = new System.Text.RegularExpressions.Regex(
+            @"^\+\d+ (Resonance|(magic|elemental|poison|void) resist|HP|mana|AC)$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
         private static float SlotPower(ItemIcon slot) => EquipmentFusion.Power(Math.Max(0, EquipmentFusion.RankOf(slot.Quantity)));
 
@@ -245,7 +260,7 @@ namespace AscendantRealms
             foreach (var slot in slots)
                 foreach (var (affix, basic) in ItemAffixes(slot?.MyItem))
                 {
-                    float amount = basic * SlotPower(slot);
+                    float amount = basic * AffixPower(Math.Max(0, EquipmentFusion.RankOf(slot.Quantity)));
                     switch (affix.Hook)
                     {
                         case AffixHook.Atlas: AffixAtlasTotals[(int)affix.Atlas] += amount; break;

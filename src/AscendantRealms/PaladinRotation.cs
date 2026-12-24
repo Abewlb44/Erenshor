@@ -6,18 +6,17 @@ using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
-    // The Paladin rotation: every keystone, native spell and native skill has a job.
-    //   Openers put a state on the enemy (Stun, Sunder, Sunlit, Moonlit, or Consecrated ground).
-    //   Builders make orbs and hit harder against an opened enemy.
-    //   Finishers cash in those states for a burst, consuming them.
-    //   Guardians protect, and in return shorten your Builder and Opener keystone cooldowns and build an orb.
-    // Eclipse: a Sun cast followed by a Moon cast (or the reverse) within 6s makes your next keystone free and its
-    // combos one orb stronger; a native damage spell can take the Eclipse instead for a mana refund and a Holy burst.
-    // Payoffs scale with the keystone's fusion tier or, for native spells and skills, their mastery tier (level / 10).
+    // The Paladin rotation: every keystone, native spell and native skill has a job and a colour.
+    //   Openers build two orbs of their colour, Builders and Guardians one. A neutral cast builds the colour you hold fewer of.
+    //   Finishers spend every orb: each orb adds the same damage, each Sun orb also Sunders the enemies struck
+    //   (they take more damage from you) and each Moon orb heals you and restores mana.
+    //   Eclipse: a Finisher that spends at least 3 Sun and 3 Moon orbs costs no mana and adds a Holy burst.
+    // Small extras: a stunned enemy or hallowed ground raises Builder and Finisher damage, and Guardians shorten your
+    // Builder and Opener keystone cooldowns.
     internal sealed partial class FusionGameplay
     {
         internal enum PaladinRole { Opener, Builder, Finisher, Guardian }
-        private enum OpenerState { None, Stun, Sunder, Sunlit, Moonlit, Consecrated }
+        private enum OpenerState { None, Stun, Consecrated }
 
         private const CelestialMark NoAspect = CelestialMark.None, SunAspect = CelestialMark.Sun, MoonAspect = CelestialMark.Moon;
         private const PaladinRole Opener = PaladinRole.Opener, Builder = PaladinRole.Builder,
@@ -30,10 +29,10 @@ namespace AscendantRealms
             /* 1 Judgment of Reckoning */   (Finisher, SunAspect, OpenerState.None),
             /* 2 Solstice Whirl */          (Finisher, MoonAspect, OpenerState.None),
             /* 3 Dawnseal */                (Guardian, SunAspect, OpenerState.None),
-            /* 4 Judgment of the Bulwark */ (Opener, SunAspect, OpenerState.Sunder),
+            /* 4 Judgment of the Bulwark */ (Opener, SunAspect, OpenerState.None),
             /* 5 Slash and Bash */          (Builder, SunAspect, OpenerState.None),
             /* 6 Threefold Dawnblade */     (Builder, SunAspect, OpenerState.None),
-            /* 7 Weight of Judgment */      (Opener, SunAspect, OpenerState.Sunder),
+            /* 7 Weight of Judgment */      (Opener, SunAspect, OpenerState.None),
             /* 8 Twin Lights */             (Finisher, MoonAspect, OpenerState.None),
             /* 9 Hallowed Edge */           (Builder, SunAspect, OpenerState.None),
             /* 10 Judgment of Mercy */      (Guardian, MoonAspect, OpenerState.None),
@@ -46,7 +45,7 @@ namespace AscendantRealms
             /* 17 Hammer of Daybreak */     (Finisher, SunAspect, OpenerState.None),
             /* 18 Seal of the Dawn */       (Builder, SunAspect, OpenerState.None),
             /* 19 Hallowed Chalice */       (Guardian, SunAspect, OpenerState.None),
-            /* 20 Crescent Riposte */       (Opener, MoonAspect, OpenerState.Moonlit),
+            /* 20 Crescent Riposte */       (Opener, MoonAspect, OpenerState.None),
             /* 21 Moonfall Cleave */        (Finisher, MoonAspect, OpenerState.None),
             /* 22 Intercession */           (Guardian, NoAspect, OpenerState.None),
             /* 23 Banner of Conviction */   (Guardian, NoAspect, OpenerState.None),
@@ -65,13 +64,15 @@ namespace AscendantRealms
             /* 36 Radiant Arsenal */        (Builder, SunAspect, OpenerState.None),
             /* 37 Seal of the Wellspring */ (Builder, MoonAspect, OpenerState.None),
             /* 38 Everlasting Light */      (Guardian, MoonAspect, OpenerState.None),
-            /* 39 Eclipse Parry */          (Opener, MoonAspect, OpenerState.Moonlit)
+            /* 39 Eclipse Parry */          (Opener, MoonAspect, OpenerState.None)
         };
 
         private sealed class RoleCast
         {
             internal float Expires;
-            internal bool OrbGranted;
+            internal bool OrbGranted, Eclipse;
+            // What a Finisher spent; Orbs is what its damage counts, with the Banner's extra one.
+            internal int Sun, Moon, Orbs;
             internal readonly HashSet<Character> Touched = new HashSet<Character>();
         }
 
@@ -79,36 +80,86 @@ namespace AscendantRealms
         private ResolveFrame nativeRoleFrame;
         private RoleCast nativeRoleCast;
         private bool applyingRole;
-        private (CelestialMark Last, float At) eclipseTrail;
-        private float eclipseReadyUntil;
+        private float nextNativeRefund, nextPassiveOrb;
         private readonly List<(Vector3 Center, float Radius, float Until, int Scene)> consecratedGround =
             new List<(Vector3, float, float, int)>();
 
-        private const float EclipseWindow = 6f, EclipseHold = 12f;
-        internal bool EclipseReady => PaladinPrototypeActive && Time.time < eclipseReadyUntil;
+        internal const int OrbDamagePercent = 12, SunderStackPercent = 4, EclipseOrbs = 3;
+        private const int MoonHealPercent = 2, MoonManaPercent = 1;
+        private const float SunderSeconds = 10f, MissedFinisherSeconds = 2.5f;
+        private static bool EclipseWith(int sun, int moon) => sun >= EclipseOrbs && moon >= EclipseOrbs;
+        internal bool EclipseReady => PaladinPrototypeActive && EclipseWith(ConvictionOrbs.Sun, ConvictionOrbs.Moon);
 
         // ---- payoff numbers (tier 0-5) --------------------------------------------------------------------------
 
         private static int ExploitPercent(int tier) => 25 + 5 * tier;
         private static int ShatterPercent(int tier) => 35 + 5 * tier;
-        private static int SunderCashPercent(int tier) => 30 + 5 * tier;
-        private static int EclipseBurstPercent(int tier) => 35 + 5 * tier;
+        private static int EclipseBurstPercent(int tier) => 40 + 5 * tier;
         private static int GroundPercent(PaladinRole role, int tier) => (role == Finisher ? 20 : 12) + 3 * tier;
-        private static float OpenerSeconds(int tier) => 8f + tier;
         private static float GuardianRefund(int tier) => 2f + .5f * tier;
 
         // ---- keystone side -------------------------------------------------------------------------------------
 
-        // Called on release, before the combo and the keystone's own effect.
+        // Called on release, before the keystone's own effect.
         private void BeginRotationCast(Stats player, PaladinArt art, int rank)
         {
             if ((int)art >= KeystoneJobs.Length) return;
             var job = KeystoneJobs[(int)art];
-            roleCasts[art] = new RoleCast { Expires = Time.time + 10f };
-            if (job.Role == Guardian) GuardianPayoff(player, job.Aspect, PaladinTier(rank), PaladinArtName(art));
+            string name = PaladinArtName(art);
+            var cast = roleCasts[art] = new RoleCast { Expires = Time.time + 10f };
+            if (job.Role == Finisher)
+            {
+                SpendOrbs(player, cast, name);
+                // Moon orbs have already paid out; Sun orbs only work on a hit, so a complete miss returns them.
+                if (cast.Sun > 0) Schedule(player, MissedFinisherSeconds, () =>
+                {
+                    if (cast.Touched.Count > 0) return;
+                    GainConviction(player.Myself, inCombat: true, SunAspect, cast.Sun);
+                    ReportSpellResult(name, "missed: your Sun orbs return.");
+                });
+            }
+            else if (OrbOnCast(art) && GameData.InCombat)
+            {
+                cast.OrbGranted = true;
+                GainConviction(player.Myself, inCombat: true, job.Aspect, OrbsBuilt(job.Role));
+            }
+            if (job.Role == Guardian) GuardianPayoff(PaladinTier(rank), name);
         }
 
-        private void GuardianPayoff(Stats player, CelestialMark aspect, int tier, string name)
+        private static int OrbsBuilt(PaladinRole role) => role == Opener ? 2 : role == Finisher ? 0 : 1;
+
+        // Keystones that prepare something rather than strike at once build their orbs when they are cast.
+        private static bool OrbOnCast(PaladinArt art) => KeystoneJobs[(int)art].Role == Guardian || IsPaladinSeal(art)
+            || art is HallowedEdgeArt or PaladinArt.RadiantArsenal or EclipseParryArt;
+
+        // A Finisher takes every orb you hold. Moon orbs pay out at once; Sun orbs Sunder what it strikes.
+        private void SpendOrbs(Stats player, RoleCast cast, string name)
+        {
+            (cast.Sun, cast.Moon) = ConvictionOrbs;
+            int held = cast.Sun + cast.Moon;
+            if (held == 0) return;
+            conviction.Sun = conviction.Moon = 0;
+            cast.Orbs = CountedOrbs(held);
+            cast.Eclipse = EclipseWith(cast.Sun, cast.Moon);
+            if (cast.Moon > 0)
+            {
+                Heal(player.Myself, Mathf.Max(1, Pct(player.CurrentMaxHP, MoonHealPercent * cast.Moon)));
+                RestoreMana(player, Mathf.Max(1, Pct(player.GetCurrentMaxMana(), MoonManaPercent * cast.Moon)), name + " · Moon orbs");
+            }
+            KeystoneVisuals.OrbRelease(player.Myself.transform, cast.Sun, cast.Moon);
+            ReportSpellResult(name, $"spends {cast.Sun} Sun and {cast.Moon} Moon orb{(held == 1 ? "" : "s")} for +{OrbDamagePercent * cast.Orbs}% damage."
+                + (cast.Eclipse ? " Eclipse!" : ""));
+        }
+
+        private int CountedOrbs(int held) => held > 0 && BannerEmpowersFinishers ? held + 1 : held;
+
+        // The orbs this Finisher keystone spent on its current cast.
+        private RoleCast FinisherCast(PaladinArt art) =>
+            roleCasts.TryGetValue(art, out var cast) && cast.Orbs > 0 && cast.Expires > Time.time ? cast : null;
+        private int OrbsSpent(PaladinArt art) => FinisherCast(art) is RoleCast cast ? cast.Sun + cast.Moon : 0;
+        private int FinisherOrbPercent(PaladinArt art) => OrbDamagePercent * (FinisherCast(art)?.Orbs ?? 0);
+
+        private void GuardianPayoff(int tier, string name)
         {
             if (!GameData.InCombat) return;
             float refund = GuardianRefund(tier);
@@ -121,7 +172,6 @@ namespace AscendantRealms
                 abilityCooldown[PaladinKey(other)] = ready - refund;
                 shortened++;
             }
-            GainConviction(player.Myself, inCombat: true, aspect == NoAspect ? SunAspect : aspect);
             if (shortened > 0) ReportSpellResult(name, $"steadies your blade: Builder and Opener keystones recover {refund:0.#}s sooner.");
         }
 
@@ -136,84 +186,106 @@ namespace AscendantRealms
 
         // ---- native side -----------------------------------------------------------------------------------------
 
+        private static CelestialMark NativePaladinAspect(Spell spell)
+        {
+            string name = spell.SpellName ?? "";
+            if (spell.Type == Spell.SpellType.Heal || name.StartsWith("Moon", StringComparison.Ordinal) || name.StartsWith("Lunar", StringComparison.Ordinal)) return MoonAspect;
+            return name.Contains("Soluna") || name.StartsWith("Sun", StringComparison.Ordinal) || name.StartsWith("Solar", StringComparison.Ordinal) ? SunAspect : NoAspect;
+        }
+
         private static (PaladinRole Role, CelestialMark Aspect, OpenerState State) NativeSpellJob(Spell spell)
         {
-            string name = spell.SpellName;
-            if (spell.Type is Spell.SpellType.Heal or Spell.SpellType.Beneficial or Spell.SpellType.Misc)
-                return (Guardian, NativePaladinAspect(name), OpenerState.None);
-            switch (name)
+            var aspect = NativePaladinAspect(spell);
+            if (spell.Type is Spell.SpellType.Heal or Spell.SpellType.Beneficial or Spell.SpellType.Misc) return (Guardian, aspect, OpenerState.None);
+            return (spell.SpellName switch
             {
-                case "Lunar Madness": return (Opener, MoonAspect, OpenerState.Moonlit);
-                case "Glare of Soluna": return (Opener, SunAspect, OpenerState.Sunlit);
-                case "Smite": case "Celestial Smite": return (Finisher, SunAspect, OpenerState.None);
-                case "Moonburst": case "Moon Bolt II": return (Finisher, MoonAspect, OpenerState.None);
-            }
-            var aspect = NativePaladinAspect(name);
-            return (Builder, aspect == NoAspect ? SunAspect : aspect, OpenerState.None);
+                "Lunar Madness" or "Glare of Soluna" => Opener,
+                "Moonburst" or "Moon Bolt II" => Finisher,
+                _ => Builder
+            }, aspect, OpenerState.None);
         }
 
         private static (PaladinRole Role, CelestialMark Aspect, OpenerState State) NativeSkillJob(Skill skill) => skill.SkillName switch
         {
-            "Shield Bash" => (Opener, SunAspect, OpenerState.Stun),
-            "Stunning Strike" => (Opener, SunAspect, OpenerState.Sunder),
-            _ => (Builder, SunAspect, OpenerState.None)
+            "Shield Bash" => (Opener, MoonAspect, OpenerState.Stun),
+            "Stunning Strike" => (Opener, SunAspect, OpenerState.None),
+            _ when IsCelestialSmite(skill) => (Finisher, SunAspect, OpenerState.None),
+            _ => (PaladinNativeSkillRole(skill) == PaladinSkillRole.Support ? Guardian : Builder, NoAspect, OpenerState.None)
         };
 
-        // Native finishers spend every Sun and Moon orb, like finisher keystones, and fire these combos.
-        private static readonly ComboSpec NativeSunCombo = C(ComboEffect.Holy, 5, S(ComboEffect.Burn, 20), S(ComboEffect.Splash, 30));
-        private static readonly ComboSpec NativeMoonCombo = C(ComboEffect.Lifesteal, 3, S(ComboEffect.Slow, 20), S(ComboEffect.Mana, 4));
-        private ComboCast nativeComboCast;
+        private int NativeTier(string key) => Mathf.Clamp(MasteryLevel(key) / 10, 0, 5);
 
-        private ComboCast BeginNativeCombo(Stats player, Spell spell)
+        private static bool OrbSpell(ResolveFrame frame) => frame != null && frame.IsPlayerCast && frame.UsesMana && !frame.ItemProc
+            && !frame.EquipmentSource.HasValue && !frame.Spell.WornEffect && IsNativePaladinSpell(frame.Spell);
+
+        // The orb bonus of a native Finisher, read while its damage is on the way; the orbs are spent once it lands.
+        private int NativeOrbPercent()
         {
-            var (sun, moon) = ConvictionOrbs;
-            if (player == null || sun + moon <= 0) return null;
-            conviction.Sun = conviction.Moon = 0;
-            string name = spell.SpellName;
-            var cast = new ComboCast { Name = name, SunSpec = NativeSunCombo, MoonSpec = NativeMoonCombo, Sun = sun, Moon = moon,
-                Expires = Time.time + 5f };
-            foreach (var step in NativeSunCombo.Active(sun).Concat(NativeMoonCombo.Active(moon)).Where(step => OnCast(step.Effect)))
-                ApplyComboToAlly(player, player.Myself, step, name, MasteryKey(spell));
-            KeystoneVisuals.CelestialCombo(player.Myself.transform, sun, moon);
-            ReportSpellResult(name, ComboReport(sun, moon));
-            return cast;
+            if (addedDamage || periodicHitDepth != 0) return 0;
+            bool finisher = resolver != null ? OrbSpell(resolver) && NativeSpellJob(resolver.Spell).Role == Finisher
+                : nativePaladinSkill != null && NativeSkillJob(nativePaladinSkill.Skill).Role == Finisher;
+            if (!finisher) return 0;
+            return OrbDamagePercent * (resolver != null && resolver == nativeRoleFrame ? nativeRoleCast.Orbs : CountedOrbs(ConvictionStacks));
         }
 
-        private int NativeTier(string key) => Mathf.Clamp(MasteryLevel(key) / 10, 0, 5);
+        // Orbs and Sunder on everything the player deals, after their other bonuses and before the enemy's defenses.
+        private int BoostPaladinDamage(Character enemy, int amount)
+        {
+            amount = Scale(amount, NativeOrbPercent());
+            return Scale(amount, SunderedPercent(enemy));
+        }
+
+        internal int SunderedPercent(Character enemy) => SunderStackPercent * SunderStacks(enemy);
 
         // A native Paladin spell landed on an enemy (once per hit).
         private void ObserveNativeRotationHit(ResolveFrame frame, Character enemy, int damage)
         {
             if (!PaladinPrototypeActive || frame?.Spell == null || damage <= 0) return;
             var spell = frame.Spell;
+            var job = NativeSpellJob(spell);
             if (frame != nativeRoleFrame)
             {
                 nativeRoleFrame = frame;
-                nativeRoleCast = new RoleCast { Expires = Time.time + 5f };
-                var aspect = NativePaladinAspect(spell.SpellName);
-                if (EclipseReady && IsDamageSpell(spell)) SpendEclipseOnNative(frame, enemy, damage);
-                RegisterAspect(aspect == NoAspect ? NativeSpellJob(spell).Aspect : aspect, spell.SpellName);
-                nativeComboCast = NativeSpellJob(spell).Role == Finisher ? BeginNativeCombo(GameData.PlayerStats, spell) : null;
+                nativeRoleCast = new RoleCast { Expires = Time.time + 5f, OrbGranted = frame.PaladinOrbCredited };
+                frame.PaladinOrbCredited = true;
+                if (job.Role == Finisher)
+                {
+                    SpendOrbs(GameData.PlayerStats, nativeRoleCast, spell.SpellName);
+                    if (nativeRoleCast.Eclipse) RestoreMana(GameData.PlayerStats, Mathf.Max(1, spell.ManaCost), spell.SpellName + " · Eclipse");
+                }
+                // Soluna's Touch strikes by itself on weapon hits.
+                if (frame.SolunasTouchPassive)
+                {
+                    if (Time.time < nextPassiveOrb) nativeRoleCast.OrbGranted = true;
+                    else nextPassiveOrb = Time.time + 3f;
+                }
             }
-            if (nativeComboCast != null && !applyingCombo) ApplyComboHits(GameData.PlayerStats, enemy, damage, nativeComboCast);
-            var job = NativeSpellJob(spell);
             ApplyRoleHit(job.Role, job.Aspect, job.State, NativeTier(MasteryKey(spell)), enemy, damage, spell.SpellName, nativeRoleCast);
         }
 
-        // A native Paladin heal or buff resolved on an ally (rate-limited by the support tier cooldown).
-        private void ObserveNativeGuardian(Spell spell)
+        // Heals, buffs, taunts and debuffs build their orbs when they land in combat; damage builds them on the hit.
+        private void ObserveNativeOrbs(ResolveFrame frame, SpellEvent result, bool landed)
         {
-            if (!PaladinPrototypeActive || spell == null) return;
+            if (!PaladinPrototypeActive || !GameData.InCombat || frame.PaladinOrbCredited || !OrbSpell(frame)) return;
+            var spell = frame.Spell;
             var job = NativeSpellJob(spell);
-            if (job.Role == Guardian) GuardianPayoff(GameData.PlayerStats, job.Aspect, NativeTier(MasteryKey(spell)), spell.SpellName);
+            bool heal = spell.Type == Spell.SpellType.Heal;
+            if (job.Role == Finisher || heal && (result == null || result.Amount <= 0)
+                || result == null && !landed && PaladinKindOf(spell) != PaladinSpellKind.Challenge) return;
+            frame.PaladinOrbCredited = true;
+            GainConviction(frame.Caster, inCombat: true, job.Aspect, OrbsBuilt(job.Role));
+            if (job.Role != Guardian || Time.time < nextNativeRefund) return;
+            nextNativeRefund = Time.time + SupportTierCooldown;
+            GuardianPayoff(NativeTier(MasteryKey(spell)), spell.SpellName);
         }
 
         private void ObserveNativeSkillRotation(Skill skill, Character enemy, int damage)
         {
             if (!PaladinPrototypeActive || skill == null || damage <= 0 || enemy == null) return;
             var job = NativeSkillJob(skill);
-            ApplyRoleHit(job.Role, job.Aspect, job.State, NativeTier(PaladinNativeSkillKey(skill)), enemy, damage, skill.SkillName,
-                new RoleCast { Expires = Time.time + 1f });
+            var cast = new RoleCast { Expires = Time.time + 1f };
+            if (job.Role == Finisher) SpendOrbs(GameData.PlayerStats, cast, skill.SkillName);
+            ApplyRoleHit(job.Role, job.Aspect, job.State, NativeTier(PaladinNativeSkillKey(skill)), enemy, damage, skill.SkillName, cast);
         }
 
         // ---- shared payoffs --------------------------------------------------------------------------------------
@@ -231,83 +303,60 @@ namespace AscendantRealms
                 switch (role)
                 {
                     case Opener:
-                        if (first) ApplyOpenerState(caster, enemy, state, tier, name);
+                        GrantCastOrbs(caster, role, aspect, cast);
+                        if (first) ApplyOpenerState(caster, enemy, state, tier);
                         break;
                     case Builder:
-                        if (!cast.OrbGranted) { cast.OrbGranted = true; GainConviction(caster, inCombat: true, aspect); }
-                        if (first) BuilderPayoff(player, enemy, dealt, aspect, tier, name);
+                        GrantCastOrbs(caster, role, aspect, cast);
+                        if (first) BuilderPayoff(player, enemy, dealt, tier, name);
                         break;
                     case Finisher:
-                        if (first) FinisherPayoff(player, enemy, dealt, aspect, tier, name);
+                        if (first) FinisherPayoff(player, enemy, dealt, tier, name, cast);
                         break;
                 }
             }
             finally { applyingRole = false; }
         }
 
-        private void ApplyOpenerState(Character caster, Character enemy, OpenerState state, int tier, string name)
+        private void GrantCastOrbs(Character caster, PaladinRole role, CelestialMark aspect, RoleCast cast)
         {
-            if (!PaladinTargetSurvives(enemy)) return;
-            float seconds = OpenerSeconds(tier);
-            switch (state)
-            {
-                case OpenerState.Stun:
-                    if (enemy.BossXp < 1f && !enemy.MyStats.Stunned) Stun(caster, enemy, 1f + .1f * tier);
-                    break;
-                case OpenerState.Sunder: ApplyPaladinSunder(enemy, seconds, name, stacks: 2); break;
-                case OpenerState.Sunlit: ApplyPaladinMark(enemy, lunar: false, seconds, name); break;
-                case OpenerState.Moonlit: ApplyPaladinMark(enemy, lunar: true, seconds, name); break;
-            }
+            if (cast.OrbGranted) return;
+            cast.OrbGranted = true;
+            GainConviction(caster, inCombat: true, aspect, OrbsBuilt(role));
         }
 
-        private void BuilderPayoff(Stats player, Character enemy, int dealt, CelestialMark aspect, int tier, string name)
+        private void ApplyOpenerState(Character caster, Character enemy, OpenerState state, int tier)
+        {
+            if (state == OpenerState.Stun && PaladinTargetSurvives(enemy) && enemy.BossXp < 1f && !enemy.MyStats.Stunned)
+                Stun(caster, enemy, 1f + .1f * tier);
+        }
+
+        private void BuilderPayoff(Stats player, Character enemy, int dealt, int tier, string name)
         {
             var caster = player.Myself;
             if (!PaladinTargetSurvives(enemy)) return;
-            int orbs = 0;
             if (IsStunned(enemy)) RotationHit(caster, enemy, Pct(dealt, ExploitPercent(tier)), GameData.DamageType.Physical, name + " · exploit", null);
-            if (HasSunder(enemy))
-            {
-                orbs++;
-                ApplyPaladinSunder(enemy, OpenerSeconds(tier), name); // builders deepen an existing Sunder by one stack
-            }
-            if (OppositeMark(enemy, aspect)) orbs++;
             if (InConsecration(enemy)) RotationHit(caster, enemy, Pct(dealt, GroundPercent(Builder, tier)), GameData.DamageType.Elemental, name + " · hallowed ground", null);
-            if (orbs > 0)
-                Schedule(player, ConvictionGainInterval + .05f, () => GainConviction(caster, inCombat: true, aspect, orbs));
         }
 
-        private void FinisherPayoff(Stats player, Character enemy, int dealt, CelestialMark aspect, int tier, string name)
+        private void FinisherPayoff(Stats player, Character enemy, int dealt, int tier, string name, RoleCast cast)
         {
             var caster = player.Myself;
-            if (enemy == null) return;
+            if (!PaladinTargetSurvives(enemy)) return;
+            if (cast.Sun > 0)
+            {
+                ApplyPaladinSunder(enemy, SunderSeconds, name, cast.Sun);
+                KeystoneVisuals.OrbSpark(enemy.transform, lunar: false);
+            }
             if (IsStunned(enemy))
             {
                 RotationHit(caster, enemy, Pct(dealt, ShatterPercent(tier)), GameData.DamageType.Physical, name + " · shatter", null);
                 KeystoneVisuals.RotationBurst(enemy.transform, new Color(.85f, .9f, 1f));
             }
-            if (HasSunder(enemy))
+            if (cast.Eclipse)
             {
-                int stacks = ConsumePaladinSunder(enemy);
-                // One stack pays the base amount; each further stack adds half again (5 stacks = 3x).
-                RotationHit(caster, enemy, Pct(dealt, SunderCashPercent(tier) * (1 + stacks) / 2), GameData.DamageType.Physical,
-                    name + $" · sunder x{stacks}", null);
-                if (PaladinTargetSurvives(enemy)) ArmorCrack(enemy, 8, 6f);
-                KeystoneVisuals.RotationBurst(enemy.transform, new Color(1f, .6f, .3f));
-            }
-            if (paladinMarks.TryGetValue(enemy, out var mark) && mark.Until > Time.time)
-            {
-                bool opposite = aspect == NoAspect || (mark.Lunar ? aspect == SunAspect : aspect == MoonAspect);
-                if (opposite)
-                {
-                    ClearEnemyDebuff(enemy, mark.Lunar ? EnemyDebuff.PaladinMoonlit : EnemyDebuff.PaladinSunlit);
-                    paladinMarks.Remove(enemy);
-                    RotationHit(caster, enemy, Pct(dealt, EclipseBurstPercent(tier)), GameData.DamageType.Magic, name + " · eclipse burst", "Holy");
-                    KeystoneVisuals.RotationBurst(enemy.transform, mark.Lunar ? new Color(.62f, .76f, 1f) : new Color(1f, .8f, .35f));
-                }
-                else
-                    foreach (var other in EnemiesNear(caster, enemy.transform.position, 6f).Where(other => other != enemy).Take(2))
-                        ApplyPaladinMark(other, mark.Lunar, 8f, name);
+                RotationHit(caster, enemy, Pct(dealt, EclipseBurstPercent(tier)), GameData.DamageType.Magic, name + " · Eclipse", "Holy");
+                KeystoneVisuals.RotationBurst(enemy.transform, new Color(.9f, .85f, 1f));
             }
             if (InConsecration(enemy))
                 RotationHit(caster, enemy, Pct(dealt, GroundPercent(Finisher, tier)), GameData.DamageType.Elemental, name + " · hallowed ground", null);
@@ -320,10 +369,6 @@ namespace AscendantRealms
         }
 
         private static bool IsStunned(Character enemy) => enemy?.MyStats != null && enemy.MyStats.Stunned;
-
-        private bool OppositeMark(Character enemy, CelestialMark aspect) =>
-            aspect != NoAspect && paladinMarks.TryGetValue(enemy, out var mark) && mark.Until > Time.time
-            && mark.Lunar == (aspect == SunAspect);
 
         // ---- consecrated ground --------------------------------------------------------------------------------
 
@@ -353,52 +398,16 @@ namespace AscendantRealms
             RotationHit(caster, enemy, Pct(landed, 15 + 3 * tier), GameData.DamageType.Elemental, PaladinArtName(TideArt) + " · hallowed ground", null);
         }
 
-        // ---- Eclipse -------------------------------------------------------------------------------------------
-
-        private void RegisterAspect(CelestialMark aspect, string source)
-        {
-            if (aspect == NoAspect || !PaladinPrototypeActive) return;
-            float now = Time.time;
-            if (eclipseTrail.Last != NoAspect && eclipseTrail.Last != aspect && now - eclipseTrail.At <= EclipseWindow)
-            {
-                eclipseReadyUntil = now + EclipseHold;
-                eclipseTrail = (NoAspect, 0f);
-                var caster = GameData.PlayerStats?.Myself;
-                if (caster != null) KeystoneVisuals.EclipseReady(caster.transform);
-                ReportSpellResult(source, "aligns Sun and Moon: Eclipse! Your next keystone is free and its combos are one orb stronger.");
-                return;
-            }
-            eclipseTrail = (aspect, now);
-        }
-
-        private bool ConsumeEclipse()
-        {
-            if (!EclipseReady) return false;
-            eclipseReadyUntil = 0f;
-            return true;
-        }
-
-        private void SpendEclipseOnNative(ResolveFrame frame, Character enemy, int damage)
-        {
-            if (!ConsumeEclipse()) return;
-            var player = GameData.PlayerStats;
-            int tier = NativeTier(MasteryKey(frame.Spell));
-            RestoreMana(player, Mathf.Max(1, frame.Spell.ManaCost), frame.Spell.SpellName + " · Eclipse");
-            RotationHit(player.Myself, enemy, Pct(damage, 30 + 5 * tier), GameData.DamageType.Magic, frame.Spell.SpellName + " · Eclipse", "Holy");
-            KeystoneVisuals.RotationBurst(enemy.transform, new Color(.9f, .85f, 1f));
-        }
-
         // Keystone mana with Eclipse taken into account.
-        private int KeystoneManaNow(PaladinArt art, int rank, Stats player) => EclipseReady ? 0 : PaladinMana(art, rank, player);
+        private int KeystoneManaNow(PaladinArt art, int rank, Stats player) =>
+            EclipseReady && KeystoneJobs[(int)art].Role == Finisher ? 0 : PaladinMana(art, rank, player);
 
         private void ResetPaladinRotation()
         {
-            nativeComboCast = null;
             roleCasts.Clear();
             nativeRoleFrame = null;
             nativeRoleCast = null;
-            eclipseTrail = default;
-            eclipseReadyUntil = 0f;
+            nextNativeRefund = nextPassiveOrb = 0f;
             consecratedGround.Clear();
         }
 
@@ -406,40 +415,44 @@ namespace AscendantRealms
 
         private static string AspectGlyph(CelestialMark aspect) => aspect == SunAspect ? "☀ Sun" : aspect == MoonAspect ? "☾ Moon" : "Neutral";
 
-        private static string StateName(OpenerState state) => state switch
-        {
-            OpenerState.Stun => "a stun",
-            OpenerState.Sunder => "Sunder",
-            OpenerState.Sunlit => "Sunlit",
-            OpenerState.Moonlit => "Moonlit",
-            OpenerState.Consecrated => "hallowed ground",
-            _ => "nothing"
-        };
+        private static string OrbCount(int count, CelestialMark aspect) => aspect == NoAspect
+            ? $"{(count == 1 ? "an orb" : "two orbs")} of the colour you hold fewer of"
+            : $"{(count == 1 ? "a" : "two")} {aspect} orb{(count == 1 ? "" : "s")}";
 
-        private static string RoleText(PaladinRole role, CelestialMark aspect, OpenerState state, int tier, bool keystone)
+        private string RoleText(PaladinRole role, CelestialMark aspect, OpenerState state, int tier, bool onCast)
         {
-            string head = $"Role: {role} · {AspectGlyph(aspect)}";
-            string body = role switch
+            string text = $"Role: {role} · {AspectGlyph(aspect)}\n";
+            if (role != Finisher) text += $"Builds {OrbCount(OrbsBuilt(role), aspect)} {(onCast ? "when cast in combat" : "when it lands")}.";
+            switch (role)
             {
-                Opener => state == OpenerState.Consecrated
-                    ? $"Its ground counts as hallowed: Builders deal +{GroundPercent(Builder, tier)}% and Finishers +{GroundPercent(Finisher, tier)}% to enemies standing in it, and Sundering Tide roots and burns enemies pushed into it."
-                    : $"Its first hit on each enemy applies {(state == OpenerState.Sunder ? "two Sunder stacks" : StateName(state))}{(state == OpenerState.Stun ? $" ({1f + .1f * tier:0.#}s, non-boss)" : $" for {OpenerSeconds(tier):0}s")}, ready for your Builders and Finishers.",
-                Builder => $"Builds a {(aspect == MoonAspect ? "Moon" : "Sun")} orb on landing. Against a stunned enemy it adds {ExploitPercent(tier)}% damage; a Sundered or opposite-marked enemy gives extra orbs, and a Sundered enemy gains a Sunder stack (up to {MaxSunderStacks}); hallowed ground adds {GroundPercent(Builder, tier)}%.",
-                Finisher => $"Cashes in states: a stun shatters for +{ShatterPercent(tier)}%, every Sunder stack is consumed for +{SunderCashPercent(tier)}% (each extra stack adds half again) and 8% armor break,an opposite mark is consumed for a +{EclipseBurstPercent(tier)}% Holy burst (a matching mark spreads to two enemies instead), and hallowed ground adds {GroundPercent(Finisher, tier)}%.",
-                _ => (keystone ? "In combat, " : "In combat (once per few seconds), ") + $"shortens your Builder and Opener keystone cooldowns by {GuardianRefund(tier):0.#}s and builds an orb."
-            };
-            return head + "\n" + body;
+                case Opener:
+                    if (state == OpenerState.Stun) text += $" Stuns each non-boss enemy it hits for {1f + .1f * tier:0.#}s.";
+                    if (state == OpenerState.Consecrated) text += $" Builders deal +{GroundPercent(Builder, tier)}% and Finishers +{GroundPercent(Finisher, tier)}% to enemies on its hallowed ground, and Sundering Tide roots and burns enemies pushed into it.";
+                    break;
+                case Builder:
+                    text += $" Deals {ExploitPercent(tier)}% more to a stunned enemy and {GroundPercent(Builder, tier)}% more on hallowed ground.";
+                    break;
+                case Guardian:
+                    text += $" Your Builder and Opener keystones recover {GuardianRefund(tier):0.#}s sooner.";
+                    break;
+                default:
+                    var (sun, moon) = ConvictionOrbs;
+                    text += $"Spends all your orbs. Each orb: +{OrbDamagePercent}% damage. Each Sun orb: a Sunder stack, so the enemy takes {SunderStackPercent}% more damage from you for {SunderSeconds:0}s (up to {MaxSunderStacks} stacks). Each Moon orb: restores {MoonHealPercent}% health and {MoonManaPercent}% mana."
+                        + $"\nEclipse: with {EclipseOrbs} Sun and {EclipseOrbs} Moon orbs it costs no mana and adds a {EclipseBurstPercent(tier)}% Holy burst."
+                        + (onCast ? "\nA Finisher keystone that misses completely returns its Sun orbs." : "")
+                        + $"\nDeals {ShatterPercent(tier)}% more to a stunned enemy and {GroundPercent(Finisher, tier)}% more on hallowed ground."
+                        + (sun + moon == 0 ? "" : EclipseWith(sun, moon) ? $"\nEclipse is ready: {sun} Sun and {moon} Moon orbs, +{OrbDamagePercent * CountedOrbs(sun + moon)}% damage."
+                            : $"\nYou hold {sun} Sun and {moon} Moon orb{(sun + moon == 1 ? "" : "s")}: +{OrbDamagePercent * CountedOrbs(sun + moon)}% damage.");
+                    break;
+            }
+            return text;
         }
-
-        private const string EclipseRule = "Eclipse: a Sun cast followed by a Moon cast (or the reverse) within 6s makes your next keystone free and its combos one orb stronger. A native damage spell can take it instead for a mana refund and a Holy burst.";
 
         internal string PaladinRotationDescription(PaladinArt art, int rank)
         {
             if ((int)art >= KeystoneJobs.Length) return "";
             var job = KeystoneJobs[(int)art];
-            return "\n\n" + RoleText(job.Role, job.Aspect, job.State, PaladinTier(rank), keystone: true)
-                + (EclipseReady ? "\nEclipse is ready: this cast is free." : "")
-                + "\n" + EclipseRule;
+            return "\n\n" + RoleText(job.Role, job.Aspect, job.State, PaladinTier(rank), OrbOnCast(art) || job.Role == Finisher);
         }
 
         internal static bool IsNativePaladinSpell(Spell spell) => spell != null && GameData.ClassDB?.Paladin != null
@@ -449,21 +462,33 @@ namespace AscendantRealms
         {
             if (spell == null || !IsPaladin(GameData.PlayerStats)) return null;
             var job = NativeSpellJob(spell);
-            return RoleText(job.Role, job.Aspect, job.State, NativeTier(MasteryKey(spell)), keystone: false)
-                + (job.Role == Finisher ? $"\nSpends all your Sun and Moon orbs. ☀ {ComboSpecText(NativeSunCombo)}. ☾ {ComboSpecText(NativeMoonCombo)}." : "")
-                + "\nPayoffs grow with this spell's mastery tier.";
+            // Food, relics and passive auras are not casts.
+            if (job.Role == Guardian && spell.ManaCost <= 0) return null;
+            return RoleText(job.Role, job.Aspect, job.State, NativeTier(MasteryKey(spell)), onCast: false);
         }
 
         internal string NativeSkillRotationLine(Skill skill)
         {
             var job = NativeSkillJob(skill);
-            return RoleText(job.Role, job.Aspect, job.State, NativeTier(PaladinNativeSkillKey(skill)), keystone: false)
-                + "\nPayoffs grow with this skill's mastery tier.";
+            return RoleText(job.Role, job.Aspect, job.State, NativeTier(PaladinNativeSkillKey(skill)), onCast: false);
         }
     }
 
     internal static partial class KeystoneVisuals
     {
+        private static readonly Color MoonSilver = new Color(.62f, .76f, 1f);
+
+        internal static void OrbRelease(Transform caster, int sun, int moon)
+        {
+            var chest = caster.position + Vector3.up * 1.05f;
+            if (sun > 0) KeystoneParticles.Emit(chest, new Color(1f, .8f, .35f), KeystoneParticles.Motion.Stars, 6 + 3 * sun, .7f, .55f, caster);
+            if (moon > 0) KeystoneParticles.Emit(chest, MoonSilver, KeystoneParticles.Motion.Wisps, 6 + 3 * moon, .7f, .55f, caster);
+        }
+
+        internal static void OrbSpark(Transform target, bool lunar) =>
+            KeystoneParticles.Emit(target.position + Vector3.up * 1.05f, lunar ? MoonSilver : new Color(1f, .82f, .4f),
+                KeystoneParticles.Motion.Impact, 8, .4f, .22f);
+
         internal static void RotationBurst(Transform target, Color color)
         {
             var chest = target.position + Vector3.up * 1.05f;

@@ -415,9 +415,12 @@ namespace AscendantRealms
                 AccessTools.Field(gameType, "nextThornCull").SetValue(game, 0f);
                 AccessTools.Field(gameType, "nextCelestialEruption").SetValue(game, 0f);
                 SetConviction(0, 0);
+                foreach (var name in new[] { "paladinSunders", "paladinSunderStacks" })
+                    ((System.Collections.IDictionary)AccessTools.Field(gameType, name).GetValue(game)).Clear();
+                AccessTools.Field(gameType, "nextNativeBonusOrb").SetValue(game, 0f);
                 caster.MyStats.CurrentHP = caster.MyStats.CurrentMaxHP;
             }
-            void SetConviction(int sun, int moon) => convictionField.SetValue(game, (caster, SceneManager.GetActiveScene().handle, sun, moon, Time.time + 30f, 0f));
+            void SetConviction(int sun, int moon) => convictionField.SetValue(game, (caster, SceneManager.GetActiveScene().handle, sun, moon, Time.time + 30f));
             int seed = 0;
             int Fire(MethodInfo apply, string name, int rank, int amount, bool healing = false, bool periodic = false, Character target = null, int healthPercent = 100)
             {
@@ -539,20 +542,20 @@ namespace AscendantRealms
             for (int i = 0; i < 6; i++) Fire(druidApply, "Regrowth", 10, 100, healing: true, periodic: true, target: caster, healthPercent: 33);
             Check(caster.MyStats.CurrentHP > bloomBefore, $"Regrowth +10 ticks heal extra ({caster.MyStats.CurrentHP - bloomBefore})");
 
-            // Paladin celestial strikes: Conviction raises the echo; marks; eruption at 5.
+            // Paladin celestial strikes: orbs raise the echo; Sunder; eruption at 5.
             Reset();
             Pin(foe, 0f, true); Pin(second, 1.5f, true);
             int celestialNone = Paladin("Moon Bolt II", 4, 300);
             SetConviction(2, 3);
             int celestialHeld = Paladin("Moon Bolt II", 4, 300);
-            Check(celestialNone > 0 && celestialHeld > celestialNone, $"Conviction raises the conviction echo ({celestialNone} -> {celestialHeld})");
+            Check(celestialNone > 0 && celestialHeld > celestialNone, $"Held orbs raise the orb echo ({celestialNone} -> {celestialHeld})");
             Paladin("Moon Bolt II", 6, 300);
-            Check((bool)AccessTools.Method(gameType, "HasPaladinMark").Invoke(game, new object[] { foe }), "Moon Bolt II +6 leaves a Lunar mark");
+            Check((bool)AccessTools.Method(gameType, "HasSunder").Invoke(game, new object[] { foe }), "Moon Bolt II +6 adds a Sunder stack");
             int marked = Paladin("Moon Bolt II", 8, 300);
             SetConviction(0, 5);
             int erupt = Paladin("Moon Bolt II", 10, 300);
-            Check(erupt > marked && Lost(second) > 0, $"At 5 Moon Conviction +10 erupts ({marked} -> {erupt}; splash {Lost(second)})");
-            log($"Moon Bolt II on a 300 hit: +4 {celestialNone}, +4 with 5 Conviction {celestialHeld}, +8 marked {marked}, +10 eruption {erupt}");
+            Check(erupt > marked && Lost(second) > 0, $"At 5 Moon orbs +10 erupts ({marked} -> {erupt}; splash {Lost(second)})");
+            log($"Moon Bolt II on a 300 hit: +4 {celestialNone}, +4 with 5 orbs {celestialHeld}, +8 Sundered {marked}, +10 eruption {erupt}");
 
             // Paladin challenge and radiance land without damage.
             Reset();
@@ -1280,6 +1283,20 @@ namespace AscendantRealms
             if (settings.TryGetValue("spellxp", out var experienceSetting) && experienceSetting == "1")
             {
                 foreach (var step in FusionGameplay.SpellExperienceSteps(player, scene, log, Check, harmony)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+            // orbs=1: the orb, Sunder and Eclipse rules with real casts, then stop.
+            if (settings.TryGetValue("orbs", out var orbRules) && orbRules == "1")
+            {
+                foreach (var step in FusionGameplay.OrbRuleSteps(player, scene, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+            // orbs=rotation: damage, healing and mana of a one-handed and a two-handed Paladin rotation, then stop.
+            if (settings.TryGetValue("orbs", out var orbSetting) && orbSetting == "rotation")
+            {
+                foreach (var step in FusionGameplay.OrbRotationSteps(player, scene, harmony, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

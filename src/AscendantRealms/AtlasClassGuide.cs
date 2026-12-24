@@ -89,9 +89,12 @@ public partial class AscendantRealmsPlugin
                     "Oathblade (melee): Oathblade, Templar, Inquisitor, Sunforged, Oathsworn.",
                     "Solunarian Covenant (holy magic and healing): Solunarian Covenant, Merciful Hand, Dawnkeeper, Sanctuary, Chalice Keeper.",
                     "Twin Lights (melee and holy together): Moon Sentinel, Eclipse Watch, Sun Herald, Astral Litany, Twin Lights.");
-                yield return new AtlasTextSection("Conviction",
-                    "Sun and Moon Conviction orbs, up to 5 of each, each lasting 30 seconds. The board's toolbar shows how many you hold.",
-                    "Sun and Moon builders, openers and guardians make orbs. Casting any keystone spends every orb you hold to fire its Sun and Moon combos.");
+                yield return new AtlasTextSection("Sun and Moon orbs",
+                    "Build: Sun spells, keystones and skills give a Sun orb, Moon ones and heals a Moon orb. Openers give two. Anything neutral gives the colour you hold fewer of. You hold up to 5 of each, for 30 seconds after the last one.",
+                    $"Spend: only Finishers use orbs, and they use all of them. Every orb adds {FusionGameplay.OrbDamagePercent}% damage. Finishers include Judgment of Reckoning, Aegis Breaker, Solstice Whirl, Celestial Smite, Moonburst and Moon Bolt II.",
+                    $"Sun is offence: each Sun orb spent adds a Sunder stack, and a Sundered enemy takes {FusionGameplay.SunderStackPercent}% more damage from you per stack for 10 seconds. Moon is survival: each Moon orb spent heals you and restores mana.",
+                    $"Eclipse: a Finisher cast with at least {FusionGameplay.EclipseOrbs} Sun and {FusionGameplay.EclipseOrbs} Moon orbs costs no mana and adds a Holy burst.",
+                    "Example: Judgment of the Bulwark (2 Sun), Slash and Bash (1 Sun), Crescent Riposte (2 Moon), Moon Bolt (1 Moon), then Aegis Breaker as an Eclipse.");
                 yield return new AtlasTextSection("Weapons",
                     "Bulwark Quake needs a shield and Sundering Tide a two-handed melee weapon. Threefold Dawnblade and Hallowed Edge need a melee weapon. Auras work with anything.",
                     "Some constellations start with a starter star whose perk is shown on its root node. \"Combat skills\" lists the Paladin's combat skills.");

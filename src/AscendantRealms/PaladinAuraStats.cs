@@ -75,10 +75,12 @@ namespace AscendantRealms
             // Keystone and other mod hits arrive here too (flagged as added damage); only Dawn's own Holy share is skipped.
             // No early-out on "no aura of your own": a co-op friend standing in another player's Dawn gets the bonus
             // from the aura marker (AuraStatFor returns 0 quickly when neither applies).
-            if (game == null || __0 <= 0 || __3 == null || game.dawnShareHit) return;
+            if (game == null || __0 <= 0 || __3 == null) return;
+            var own = GameData.PlayerStats?.Myself;
+            if (__3 == own && PaladinPrototypeActive && !Friendly(__instance, own)) __0 = game.BoostPaladinDamage(__instance, __0);
+            if (game.dawnShareHit) return;
             if (__2 != GameData.DamageType.Physical && __2 != GameData.DamageType.Magic && __2 != GameData.DamageType.Elemental) return;
-            var caster = GameData.PlayerStats?.Myself;
-            if (caster == null || Friendly(__instance, caster)) return;
+            if (own == null || Friendly(__instance, own)) return;
             float percent = AuraStatFor(__3.MyStats, AuraStat.Damage);
             if (percent > 0f) __0 = Mathf.RoundToInt(__0 * (1f + percent / 100f));
         }

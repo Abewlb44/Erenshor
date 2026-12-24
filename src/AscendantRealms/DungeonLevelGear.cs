@@ -185,7 +185,7 @@ namespace AscendantRealms
             int first = (Array.IndexOf(Tables, table) * 37 + piece * 11) % AffixPool.Length;
             int second = (first + 17 + Array.IndexOf(Tables, table)) % AffixPool.Length;
             return (piece >= LevelSignatures ? new[] { first, second } : new[] { first })
-                .Select(index => (AffixPool[index], Math.Max(1, Mathf.RoundToInt(AffixAmount(AffixPool[index], 0, false) * .5f)))).ToArray();
+                .Select(index => (AffixPool[index], AffixAmount(AffixPool[index], 0, false))).ToArray();
         }
 
         private static bool LevelSignature(Item item, out int classIndex, out Signature signature)

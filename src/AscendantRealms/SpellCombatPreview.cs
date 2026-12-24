@@ -102,7 +102,6 @@ namespace AscendantRealms
         private void RecordSpellDamage(string key, Character target, int amount, bool periodic, string label = null)
         {
             if (key == null || amount < 0) return;
-            ObserveComboDamage(key, target, amount);
             ObserveRotationDamage(key, target, amount);
             recentSpellDamage.TryGetValue(key, out var previous);
             if (previous.Target != target) previous = (target, -1, -1, null);

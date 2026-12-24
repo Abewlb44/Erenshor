@@ -8,17 +8,14 @@ namespace AscendantRealms
     {
         private (Character Target, float Until, int Charges, int Rank, PaladinArt Art) holyGuard;
         private (Character Target, float Until, int Percent) absolutionGrace;
-        private (Character Target, float Until, int Charges, int Rank, int Orbs) mercyJudgment;
+        private (Character Target, float Until, int Charges, int Rank) mercyJudgment;
         private bool redirectingIntercession;
 
         private static bool IsHolyJudgment(PaladinArt art) =>
             art is PaladinArt.Verdict or PaladinArt.IronVigil or PaladinArt.FaithAegis or PaladinArt.MeasuredMercy;
         private static bool IsHolyRework(PaladinArt art) => IsHolyJudgment(art)
             || art is PaladinArt.VowOfSteel or PaladinArt.GuardiansResolve or PaladinArt.KeepTheCandle or PaladinArt.RestoringVow;
-        private static int HolyOrbBonus(PaladinArt art, int orbs) => orbs * (art == PaladinArt.MeasuredMercy ? 10 : 7);
         private static int HolyRicochets(int rank) => rank >= 8 ? 4 : rank >= 4 ? 3 : 2;
-        // Judgment of Reckoning and Aegis Breaker: extra damage per Sunder stack spent (5 stacks = +75%, +100% from tier 2).
-        private static int SunderStackPercent(int rank) => rank >= 4 ? 20 : 15;
         private static int SunspirePulses(int rank) => rank >= 8 ? 5 : 4;
         private static float SunspireRadius(int rank) => rank >= 4 ? 6f : 5f;
 
@@ -41,7 +38,7 @@ namespace AscendantRealms
             float budget = art switch
             {
                 PaladinArt.Verdict => physical ? 3800 : 1700,
-                PaladinArt.IronVigil => 2500,
+                PaladinArt.IronVigil => 2700,
                 PaladinArt.GuardiansResolve => 1050,
                 PaladinArt.FaithAegis => 3150,
                 PaladinArt.MeasuredMercy => 1150,
@@ -123,26 +120,23 @@ namespace AscendantRealms
                 return;
             }
 
-            int spent = SpendConviction(caster, art);
-            bool marked = paladinMarks.TryGetValue(target, out var mark) && mark.Until > Time.time;
+            int spent = OrbsSpent(art);
+            int sunSpent = FinisherCast(art)?.Sun ?? 0, moonSpent = FinisherCast(art)?.Moon ?? 0;
             if (art == PaladinArt.Verdict)
             {
-                // Take every Sunder stack before the first hit lands, so the generic Finisher payoff cannot spend them first.
-                int stacks = ConsumePaladinSunder(target);
-                int sunderBonus = stacks * SunderStackPercent(rank);
+                int sunderBonus = rank >= 4 && HasSunder(target) ? 10 : 0;
                 int opening = ExpansionHit(player, target, art, Scale(HolyArtDamage(player, art, rank, physical: true), sunderBonus),
                     resonance, school: GameData.DamageType.Physical);
                 if (opening <= 0) return;
-                if (stacks > 0) ReportSpellResult(PaladinArtName(art), $"shatters {stacks} Sunder stack{(stacks == 1 ? "" : "s")} for +{sunderBonus}% damage.");
                 if (PaladinTargetSurvives(target))
                 {
                     if (rank >= 2) ArmorCrack(target, 5, 6f);
-                    int bonus = HolyOrbBonus(art, spent);
+                    int bonus = 0;
                     if (rank >= 6 && spent >= 4 && target.MyStats.CurrentHP * 100L <= target.MyStats.CurrentMaxHP * 35L)
                         bonus += rank >= 10 ? 25 : 15;
                     ExpansionHit(player, target, art, Scale(power, bonus + sunderBonus),
                         resonance, award: false, school: GameData.DamageType.Magic);
-                    if (rank >= 8 && spent == MaxConviction)
+                    if (rank >= 8 && spent >= MaxConviction)
                         foreach (var foe in EnemiesNear(caster, target.transform.position, 6f).Where(foe => foe != target && Visible(foe)).Take(rank >= 10 ? 2 : 1))
                             ExpansionHit(player, foe, art, Pct(power, 30), resonance, award: false, visualEcho: true);
                 }
@@ -152,16 +146,15 @@ namespace AscendantRealms
                 float travelTime = art switch
                 {
                     PaladinArt.IronVigil => KeystoneVisuals.ShieldRicochet(caster.transform, target.transform),
-                    PaladinArt.FaithAegis => KeystoneVisuals.TwinLightsPath(caster.transform, target.transform, marked ? mark.Lunar : (bool?)null),
+                    PaladinArt.FaithAegis => KeystoneVisuals.TwinLightsPath(caster.transform, target.transform, sunSpent == moonSpent ? (bool?)null : moonSpent > sunSpent),
                     _ => 0f
                 };
-                int bonus = art == PaladinArt.MeasuredMercy ? 0 : HolyOrbBonus(art, spent);
-                if (art == PaladinArt.FaithAegis && marked && mark.Lunar) bonus += rank >= 6 ? 32 : 20;
+                int bonus = art == PaladinArt.FaithAegis && moonSpent > 0 ? rank >= 6 ? 24 : 15 : 0;
                 int opening = ExpansionHit(player, target, art, Scale(power, bonus), resonance, visualDelay: travelTime);
                 if (opening <= 0) return;
                 if (art == PaladinArt.IronVigil)
                 {
-                    if (target.Alive) target.MyNPC?.ManageAggro(Pct(opening, 25 + 10 * spent), caster);
+                    if (target.Alive) target.MyNPC?.ManageAggro(Pct(opening, 50), caster);
                     var from = target;
                     foreach (var foe in EnemiesNear(caster, target.transform.position, rank >= 2 ? 8f : 6f)
                         .Where(foe => foe != target && Visible(foe)).Take(HolyRicochets(rank) - 1))
@@ -170,29 +163,27 @@ namespace AscendantRealms
                         from = foe;
                         int landed = ExpansionHit(player, foe, art, Pct(power, 45), resonance, award: false, visualDelay: travelTime);
                         if (landed <= 0 || !foe.Alive) continue;
-                        foe.MyNPC?.ManageAggro(Pct(landed, 25 + 10 * spent), caster);
+                        foe.MyNPC?.ManageAggro(Pct(landed, 50), caster);
                         if (rank >= 6) ApplyShortSlow(foe, 18, 3f);
                         if (rank >= 10) ArmorCrack(foe, 5, 5f);
                     }
                 }
-                if (art == PaladinArt.FaithAegis && marked)
+                if (art == PaladinArt.FaithAegis)
                 {
-                    if (!mark.Lunar)
+                    if (sunSpent > 0)
                         foreach (var foe in EnemiesNear(caster, target.transform.position, rank >= 4 ? 9f : 7f)
                             .Where(foe => foe != target && Visible(foe)).Take(rank >= 10 && spent >= 3 ? 2 : 1))
                         {
                             float echoTravel = KeystoneVisuals.TwinLightsPath(target.transform, foe.transform, moon: false);
                             ExpansionHit(player, foe, art, Pct(power, rank >= 2 ? 60 : 48), resonance, award: false, visualDelay: echoTravel);
                         }
-                    paladinMarks.Remove(target);
-                    ClearEnemyDebuff(target, mark.Lunar ? EnemyDebuff.PaladinMoonlit : EnemyDebuff.PaladinSunlit);
                     if (rank >= 8 && spent >= 3 && PaladinTargetSurvives(target)) MarkTierExposure(target, 6);
                 }
                 if (art == PaladinArt.MeasuredMercy && PaladinTargetSurvives(target))
                 {
                     ClearHolyMercy();
                     float duration = rank >= 4 ? 12f : 8f;
-                    mercyJudgment = (target, Time.time + duration, rank >= 8 ? 5 : rank >= 2 ? 4 : 3, rank, spent);
+                    mercyJudgment = (target, Time.time + duration, rank >= 8 ? 5 : rank >= 2 ? 4 : 3, rank);
                     MarkEnemyDebuff(target, EnemyDebuff.MercyJudgment, duration, name, announce: false);
                     KeystoneVisuals.MercyMark(target.transform);
                 }
@@ -216,12 +207,11 @@ namespace AscendantRealms
             const PaladinArt art = PaladinArt.MeasuredMercy;
             string key = PaladinKey(art);
             int basis = (judgment.Rank >= 6 ? 15 : 12) * Mathf.Clamp(player.Level, 1, 35);
-            int heal = Scale(SpellHealingValue(basis, MasteryPower(key), judgment.Rank, player, false, PaladinSpell(art)),
-                HolyOrbBonus(art, judgment.Orbs));
+            int heal = Scale(SpellHealingValue(basis, MasteryPower(key), judgment.Rank, player, false, PaladinSpell(art)), 15);
             if (!ExpansionHeal(ally, art, heal)) return;
             KeystoneVisuals.MercyFlow(enemy.transform, ally.transform);
             if (--mercyJudgment.Charges == 0) ClearHolyMercy();
-            if (judgment.Rank >= 10 && judgment.Orbs == MaxConviction) GrantRankResists(ally, 5, 5, 5, 5f, PaladinArtName(art));
+            if (judgment.Rank >= 10) GrantRankResists(ally, 5, 5, 5, 5f, PaladinArtName(art));
             AddMasteryExperience(player.Myself, key);
         }
 
@@ -303,14 +293,14 @@ namespace AscendantRealms
             int hit = IsPaladinAttack(art) ? HolyArtDamage(player, art, rank) : 0;
             return (art switch
             {
-                PaladinArt.Verdict => $"Requires a two-handed weapon. Strike for {HolyArtDamage(player, art, rank, physical: true):N0} physical damage, then burst for {hit:N0} Holy damage. Each of up to five Conviction orbs adds 7% to the burst."
-                    + $"\nSpends every Sunder stack on the target: each adds {SunderStackPercent(rank)}% to both hits (up to {MaxSunderStacks} stacks). While you own this, your two-handed auto-attacks add a Sunder stack to a Sundered enemy every 2.5s."
+                PaladinArt.Verdict => $"Requires a two-handed weapon. Strike for {HolyArtDamage(player, art, rank, physical: true):N0} physical damage, then burst for {hit:N0} Holy damage."
+                    + (rank >= 4 ? " Both hits deal 10% more to a Sundered enemy." : "")
                     + (rank >= 6 ? $"\nSpending at least four orbs adds {(rank >= 10 ? 25 : 15)}% burst damage below 35% enemy health." : ""),
-                PaladinArt.IronVigil => $"Requires a one-handed weapon and shield. Throw your shield for {hit:N0} Holy damage. Hits up to {HolyRicochets(rank)} enemies total. Each orb adds 7% primary damage and 10 percentage points of threat to the primary hit and ricochets.",
-                PaladinArt.FaithAegis => $"Judge the target for {hit:N0} Holy damage, plus 7% per Conviction orb. Spend a Moon mark for {(rank >= 6 ? 32 : 20)}% more damage. A Sun mark sends an echo to a nearby enemy.",
-                PaladinArt.MeasuredMercy => $"Strike for {hit:N0} Holy damage. Mark the enemy for {(rank >= 4 ? 12 : 8)}s. The next {(rank >= 8 ? 5 : rank >= 2 ? 4 : 3)} direct hits by injured allies nearby heal their attacker, with 10% more healing per orb spent.",
-                PaladinArt.VowOfSteel => $"Ready a two-handed counter for {ExtendBuff(rank >= 4 ? 9f : 6f):0.#}s. Glance {(rank >= 2 ? 65 : 50)}% of the next hostile melee hit, counter for {VowCounterDamage(player, rank):N0} Holy damage before resists, and gain one Conviction.",
-                PaladinArt.GuardiansResolve => $"Requires a one-handed weapon and shield. Protect an ally for {ExtendBuff(rank >= 4 ? 9f : 6f):0.#}s. Intercept {(rank >= 2 ? 85 : 70)}% of {(rank >= 8 ? "their next two direct hits" : "their next direct hit")} while within 14m. Take {(rank >= 6 ? 40 : 55)}% of the redirected damage as physical damage and gain Conviction."
+                PaladinArt.IronVigil => $"Requires a one-handed weapon and shield. Throw your shield for {hit:N0} Holy damage. Hits up to {HolyRicochets(rank)} enemies total and generates 50% extra threat.",
+                PaladinArt.FaithAegis => $"Judge the target for {hit:N0} Holy damage. Spending a Moon orb adds {(rank >= 6 ? 24 : 15)}% damage. Spending a Sun orb sends an echo to a nearby enemy.",
+                PaladinArt.MeasuredMercy => $"Strike for {hit:N0} Holy damage. Mark the enemy for {(rank >= 4 ? 12 : 8)}s. The next {(rank >= 8 ? 5 : rank >= 2 ? 4 : 3)} direct hits by injured allies nearby heal their attacker.",
+                PaladinArt.VowOfSteel => $"Ready a two-handed counter for {ExtendBuff(rank >= 4 ? 9f : 6f):0.#}s. Glance {(rank >= 2 ? 65 : 50)}% of the next hostile melee hit, counter for {VowCounterDamage(player, rank):N0} Holy damage before resists, and build an orb.",
+                PaladinArt.GuardiansResolve => $"Requires a one-handed weapon and shield. Protect an ally for {ExtendBuff(rank >= 4 ? 9f : 6f):0.#}s. Intercept {(rank >= 2 ? 85 : 70)}% of {(rank >= 8 ? "their next two direct hits" : "their next direct hit")} while within 14m. Take {(rank >= 6 ? 40 : 55)}% of the redirected damage as physical damage and build an orb."
                     + $"\nWithout an ally selected, brace yourself against {(rank >= 8 ? "two direct hits" : "one direct hit")}, absorbing {SoloIntercessionPercent(rank)}% and countering for {HolyArtDamage(player, art, rank, physical: true):N0} physical damage before armor.",
                 PaladinArt.KeepTheCandle => $"Place a Sunspire on the target's position. It pulses {SunspirePulses(rank)} times for {hit:N0} Holy damage to up to {(rank >= 2 ? 4 : 3)} enemies within {SunspireRadius(rank):0.#}m. The first interruptible cast it catches is interrupted.",
                 _ => $"Heal an ally and cleanse up to {(rank >= 8 ? 2 : 1)} harmful effects. A successful cleanse increases healing received by {(rank >= 10 ? 22 : 12)}% for {ExtendBuff(rank >= 6 ? 8f : 5f):0.#}s."
@@ -319,10 +309,10 @@ namespace AscendantRealms
 
         private static string[] HolyArtMilestones(PaladinArt art) => art switch
         {
-            PaladinArt.Verdict => new[] { "The weapon strike reduces armor by 5%.", "Each Sunder stack spent adds 20% instead of 15%.", "Four or more orbs empower the burst below 35% enemy health.", "Five orbs splash Holy damage to one nearby enemy.", "The five-orb splash reaches two enemies and the wounded-target bonus grows." },
+            PaladinArt.Verdict => new[] { "The weapon strike reduces armor by 5%.", "Both hits deal 10% more to a Sundered enemy.", "Spending four or more orbs empowers the burst below 35% enemy health.", "Spending five or more orbs splashes Holy damage to one nearby enemy.", "The splash reaches two enemies and the wounded-target bonus grows." },
             PaladinArt.IronVigil => new[] { "Extend ricochet range to 8m.", "Ricochet to a third enemy.", "Ricochets slow enemies for 3s.", "Ricochet to a fourth enemy.", "Ricochets reduce armor by 5%." },
-            PaladinArt.FaithAegis => new[] { "Sun echoes deal 60% of the base hit.", "Extend Sun echo range to 9m.", "A Moon mark adds 32% damage.", "Spend at least three orbs on a mark to expose the primary target.", "A Sun mark echoes to two enemies when spending at least three orbs." },
-            PaladinArt.MeasuredMercy => new[] { "The mark heals up to four times.", "The mark lasts 12s.", "Increase healing per trigger.", "The mark heals up to five times.", "At five orbs, the heal also grants resistances." },
+            PaladinArt.FaithAegis => new[] { "Sun echoes deal 60% of the base hit.", "Extend Sun echo range to 9m.", "Spending a Moon orb adds 24% damage.", "Spending at least three orbs exposes the primary target.", "The Sun echo reaches two enemies when you spend at least three orbs." },
+            PaladinArt.MeasuredMercy => new[] { "The mark heals up to four times.", "The mark lasts 12s.", "Increase healing per trigger.", "The mark heals up to five times.", "The heal also grants resistances." },
             PaladinArt.VowOfSteel => new[] { "Glance 65% of the incoming melee hit.", "Hold the counter for 9s before buff modifiers.", "The counter deals 25% more Holy damage.", "The counter also reduces armor by 5%.", "The counter applies the armor break before the retaliatory hit." },
             PaladinArt.GuardiansResolve => new[] { "Intercept 85% of the ally's hit or absorb 35% of your own.", "Hold Intercession for 9s before buff modifiers.", "Take only 40% of redirected damage, or absorb 42% when self-cast.", "Intercept two direct hits.", "Intercepting grants Magic, Elemental, and Poison resistance." },
             PaladinArt.KeepTheCandle => new[] { "Pulses can hit four enemies.", "Increase the radius to 6m.", "Pulses slow enemies.", "Add a fifth pulse.", "Increase the slow to 22%." },

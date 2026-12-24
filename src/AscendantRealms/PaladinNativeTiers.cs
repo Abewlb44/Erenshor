@@ -4,14 +4,14 @@ using UnityEngine;
 
 namespace AscendantRealms
 {
-    // The Paladin's own (vanilla) spells: their spell-tier perks use Conviction, Lunar and Solar marks and Sunder
+    // The Paladin's own (vanilla) spells: their spell-tier perks use Sun and Moon orbs and Sunder
     // in place of the generic perks every class shares. Milestones at +2, +4, +6, +8 and +10 with the spell's Atlas node allocated.
     internal sealed partial class FusionGameplay
     {
         internal enum PaladinSpellKind { None, Celestial, Challenge, Radiance, Mending }
 
         private (float At, int Count) paladinChallengeCast = (-1f, 0);
-        private float nextCelestialEruption;
+        private float nextCelestialEruption, nextNativeBonusOrb;
 
         internal static PaladinSpellKind PaladinKindOf(Spell spell)
         {
@@ -37,35 +37,35 @@ namespace AscendantRealms
         {
             PaladinSpellKind.Celestial => new[]
             {
-                "A landed hit refreshes your stored Conviction. Hits on a marked or Sundered enemy echo for 6%.",
-                "Conviction echo: 10% of the hit, plus 3% for each Conviction you hold.",
-                "Lunar spells leave a Lunar mark and other hits Sunder, for 12s.",
-                "Echo rises to 14% plus 4% per Conviction, and marked or Sundered enemies take 10% instead of 6%.",
-                "Celestial Eruption: while you hold 5 Sun or 5 Moon Conviction, a hit erupts for 40% to the target and 20% to up to 3 enemies within 5m (once every 6s)."
+                "A landed hit keeps your orbs from fading. Hits on a Sundered enemy echo for 6%.",
+                "Orb echo: 10% of the hit, plus 3% for each orb you hold or spend.",
+                "Hits add a Sunder stack for 12s.",
+                "Echo rises to 14% plus 4% per orb, and Sundered enemies take 10% instead of 6%.",
+                "Celestial Eruption: while you hold or spend 5 Sun or 5 Moon orbs, a hit erupts for 40% to the target and 20% to up to 3 enemies within 5m (once every 6s)."
             },
             PaladinSpellKind.Challenge => new[]
             {
-                "Taunting an enemy in combat builds 1 Moon Conviction.",
-                "The taunted enemy is Sundered for 8s.",
+                "Taunting an enemy builds one extra Moon orb.",
+                "The taunted enemy gains a Sunder stack for 8s.",
                 "Ward yourself for 5% of your maximum health per enemy taunted by the cast (up to 15%) for 6s.",
                 "The taunted enemy is exposed: your next hit on it deals 10% more.",
                 "Rebuke: the taunted enemy takes 40 holy damage plus 10 per level, 50% more if it was already Sundered."
             },
             PaladinSpellKind.Radiance => new[]
             {
-                "Afflicting an enemy builds 1 Sun Conviction.",
+                "Afflicting an enemy builds one extra Sun orb.",
                 "Its armor is reduced by 6% for 8s.",
-                "It is Sunlit for 10s, ready for your Solar arts.",
+                "It gains a Sunder stack for 10s.",
                 "It is exposed: your next hit on it deals 8% more.",
                 "Radiant Burst: 30 holy damage plus 8 per level to the enemy and up to 2 others within 4m."
             },
             PaladinSpellKind.Mending => new[]
             {
-                "An effective combat heal refreshes your Conviction timer. Heals build it at Base.",
+                "An effective combat heal keeps your orbs from fading.",
                 "Ward the healed ally for 15% of the health restored for 6s.",
                 "The ward lasts 8s and grants +5 Magic, Elemental and Poison resistance. An ally below 40% health is healed 20% more.",
                 "Ward rises to 22% of the health restored.",
-                "Retribution: the nearest enemy fighting the healed ally takes holy damage equal to 25% of the heal plus 5% per Conviction. At 3 or more Conviction the ward also reaches one nearby injured ally."
+                "Retribution: the nearest enemy fighting the healed ally takes holy damage equal to 25% of the heal plus 5% per orb you hold. With 3 or more orbs the ward also reaches one nearby injured ally."
             },
             _ => null
         };
@@ -100,18 +100,16 @@ namespace AscendantRealms
                     if (effect.Healing || effect.Amount <= 0 || !Engaged(target, caster) || !PaladinTargetSurvives(target)) return true;
                     nextOffensiveTier = Time.time + OffensiveTierCooldown;
                     if (ConvictionStacks > 0) conviction.Expires = Mathf.Max(conviction.Expires, Time.time + ConvictionLifetime);
-                    bool judged = HasPaladinMark(target) || HasSunder(target);
-                    int held = ConvictionStacks;
+                    bool judged = HasSunder(target);
+                    // A Finisher has spent its orbs by now; they still count for its own perks.
+                    var (sun, moon) = ConvictionOrbs;
+                    if (nativeRoleFrame?.Spell == spell && nativeRoleCast.Orbs > 0) (sun, moon) = (nativeRoleCast.Sun, nativeRoleCast.Moon);
+                    int held = sun + moon;
                     int percent = judged ? (rank >= 8 ? 10 : 6) : 0;
                     if (rank >= 4) percent += rank >= 8 ? 14 + 4 * held : 10 + 3 * held;
-                    if (percent > 0) PaladinEcho(caster, target, Pct(effect.Amount, percent), spell, "conviction echo");
+                    if (percent > 0) PaladinEcho(caster, target, Pct(effect.Amount, percent), spell, "orb echo");
                     if (rank >= 6)
-                    {
-                        var aspect = NativePaladinAspect(name);
-                        if (aspect != CelestialMark.None) ApplyPaladinMark(target, aspect == CelestialMark.Moon, 12f, name);
-                        else ApplyPaladinSunder(target, 12f, name);
-                    }
-                    var (sun, moon) = ConvictionOrbs;
+                        ApplyPaladinSunder(target, 12f, name);
                     if (rank >= 10 && (sun >= MaxConviction || moon >= MaxConviction) && Time.time >= nextCelestialEruption)
                     {
                         nextCelestialEruption = Time.time + 6f;
@@ -128,7 +126,12 @@ namespace AscendantRealms
                     // Taunts and debuffs land without damage; count the landing on a living enemy.
                     if (effect.Healing && effect.Amount > 0 || !target.Alive || !IsCombatNpc(target) || Friendly(target, caster)) return true;
                     bool challenge = kind == PaladinSpellKind.Challenge;
-                    GainConviction(caster, true, challenge ? CelestialMark.Moon : CelestialMark.Sun);
+                    // One extra orb for the whole cast, however many enemies it reaches.
+                    if (Time.time >= nextNativeBonusOrb)
+                    {
+                        nextNativeBonusOrb = Time.time + .5f;
+                        GainConviction(caster, true, challenge ? CelestialMark.Moon : CelestialMark.Sun);
+                    }
                     if (challenge)
                     {
                         bool wasSundered = HasSunder(target);
@@ -148,7 +151,7 @@ namespace AscendantRealms
                         return true;
                     }
                     if (rank >= 4) ArmorCrack(target, 6, 8f);
-                    if (rank >= 6) ApplyPaladinMark(target, false, 10f, name);
+                    if (rank >= 6) ApplyPaladinSunder(target, 10f, name);
                     if (rank >= 8) MarkTierExposure(target, 8);
                     if (rank >= 10)
                     {
@@ -165,7 +168,6 @@ namespace AscendantRealms
                     if (!effect.Healing || effect.Amount <= 0 || !GameData.InCombat || !Friendly(target, caster)) return true;
                     nextSupportTier = Time.time + SupportTierCooldown;
                     if (ConvictionStacks > 0) conviction.Expires = Mathf.Max(conviction.Expires, Time.time + ConvictionLifetime);
-                    ObserveNativeGuardian(spell);
                     if (rank >= 6 && target.MyStats.CurrentHP * 100L < target.MyStats.CurrentMaxHP * 40L)
                         Heal(target, Pct(effect.Amount, 20));
                     if (rank < 4) return true;

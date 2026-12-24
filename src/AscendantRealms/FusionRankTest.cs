@@ -82,6 +82,16 @@ namespace AscendantRealms
             var enchanting = Enumerable.Range(0, 6).SelectMany(family => Enumerable.Range(0, 3).Select(entry => DungeonLoot.Drop(family, 5, entry)))
                 .First(item => item != null && SlotFor(item) != null && DungeonLoot.ItemAffixes(item).Any(affix => affix.Affix.Hook == DungeonLoot.AffixHook.Enchant
                     && affix.Affix.Enchant != EquipmentEnchantments.Kind.Vampiric));
+            Check(Mathf.Abs(DungeonLoot.AffixPower(0) - 1f) < .001f && Mathf.Abs(DungeonLoot.AffixPower(10) - 2.5f) < .001f, "affixes are 2.5 times as strong at +10");
+            foreach (bool boss in new[] { false, true })
+                foreach (var affix in DungeonLoot.AffixPool)
+                {
+                    var amounts = Enumerable.Range(0, 11).Select(at => DungeonLoot.AffixAmount(affix, at, boss)).ToArray();
+                    if (!boss) log($"  affix {DungeonLoot.AffixText(affix, amounts[0])}: T0 {amounts[0]}, T5 {amounts[5]}, T10 {amounts[10]}, T10 +10 {amounts[10] * DungeonLoot.AffixPower(10):0.#}");
+                    Check(Enumerable.Range(1, 10).All(at => amounts[at] >= amounts[at - 1]) && amounts[0] >= 1, DungeonLoot.AffixText(affix, amounts[0]) + " never shrinks with the tier");
+                }
+            string mixed = DungeonLoot.RankedLore("Affixes · +3% attack and cast recovery · +20 HP · +3% block chance (blocks halve a physical hit)", 10);
+            Check(mixed == "Affixes · +7.5% attack and cast recovery · +39 HP · +7.5% block chance (blocks halve a physical hit)", "tooltip at +10: " + mixed);
             foreach (var (piece, read, label) in new (Item, Func<float>, string)[]
                 { (signature, () => Totals(), "constellation stats"), (enchanting, Enchants, "enchantment stats"), (DungeonLoot.PetPiece("Krakengard", 0, 5), () => Totals(), "pet stats") })
             {
@@ -98,7 +108,7 @@ namespace AscendantRealms
                 Wear(was, quality);
                 yield return null;
                 log($"  {piece.ItemName}, {label} by rank: {string.Join(" ", gained.Select(value => value.ToString("0.#")))}");
-                Check(gained[0] > 0f && gained[10] >= gained[0] * 1.7f && gained[10] <= gained[0] * 2.2f && Enumerable.Range(1, 10).All(r => gained[r] >= gained[r - 1]), $"{label} from affixes grow with rank");
+                Check(gained[0] > 0f && gained[10] >= gained[0] * 1.7f && gained[10] <= gained[0] * 2.6f && Enumerable.Range(1, 10).All(r => gained[r] >= gained[r - 1]), $"{label} from affixes grow with rank");
             }
             // Charms: every one can be fused, worn ranks count, and never past the game's limit.
             var charms = GameData.ItemDB.ItemDB.Where(item => CharmRanks.IsCharm(item)).ToArray();

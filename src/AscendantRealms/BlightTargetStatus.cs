@@ -12,7 +12,7 @@ namespace AscendantRealms
         private readonly Dictionary<Character, (StatusEffect Effect, float Ends)> blightDebuffs
             = new Dictionary<Character, (StatusEffect, float)>();
 
-        private enum EnemyDebuff { Chill, Freeze, Ignition, Venom, Bleed, SerpentVenom, Root, Stun, ArmorCrack, Scorch, Slow, Airborne, BramblePoison, FlameCrown, ThunderMark, DreamPrison, DreamPrisonSlow, PaladinMoonlit, PaladinSunlit, PaladinSunder, SpreadingPoison, DreamBond, ConvergenceBind, StarlightPin, BrambleResistance, TangleResistance, ToxicityResistance, MeltingBonesResistance, JudgmentOfDawn, JudgmentOfTheChalice, MercyJudgment, JudgmentOfTheWellspring, LunarMadness }
+        private enum EnemyDebuff { Chill, Freeze, Ignition, Venom, Bleed, SerpentVenom, Root, Stun, ArmorCrack, Scorch, Slow, Airborne, BramblePoison, FlameCrown, ThunderMark, DreamPrison, DreamPrisonSlow, PaladinSunder, SpreadingPoison, DreamBond, ConvergenceBind, StarlightPin, BrambleResistance, TangleResistance, ToxicityResistance, MeltingBonesResistance, JudgmentOfDawn, JudgmentOfTheChalice, MercyJudgment, JudgmentOfTheWellspring, LunarMadness }
         private readonly Dictionary<(Character Target, EnemyDebuff Kind), (StatusEffect Effect, float Ends)> enemyDebuffs
             = new Dictionary<(Character, EnemyDebuff), (StatusEffect, float)>();
         private readonly Dictionary<EnemyDebuff, Spell> enemyDebuffSpells = new Dictionary<EnemyDebuff, Spell>();
@@ -90,9 +90,7 @@ namespace AscendantRealms
                     EnemyDebuff.DreamBond => ("Dream Prison · Bonded", 15, 18),
                     EnemyDebuff.ConvergenceBind => ("Grand Convergence · Bound", 8, 18),
                     EnemyDebuff.StarlightPin => ("Starlight Arrow · Pinned", 8, 19),
-                    EnemyDebuff.PaladinMoonlit => ("Moonlit · Paladin mark", 8, 19),
-                    EnemyDebuff.PaladinSunlit => ("Sunlit · Paladin mark", 5, 18),
-                    EnemyDebuff.PaladinSunder => ("Sundered · stacks to 5, spent by finishers", 14, 19),
+                    EnemyDebuff.PaladinSunder => ($"Sundered · takes {SunderStackPercent}% more damage from you per stack, up to {MaxSunderStacks}", 14, 19),
                     EnemyDebuff.JudgmentOfDawn => ("Judgment of Dawn", 5, 18),
                     EnemyDebuff.JudgmentOfTheWellspring => ("Judgment of the Wellspring", 6, 18),
                     EnemyDebuff.JudgmentOfTheChalice => ("Judgment of the Chalice", 6, 18),

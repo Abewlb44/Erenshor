@@ -110,6 +110,7 @@ namespace AscendantRealms
         {
             var caster = player.Myself;
             var element = school ?? PaladinElement(art);
+            amount = Scale(amount, FinisherOrbPercent(art));
             string key = PaladinKey(art), name = PaladinArtName(art);
 #if PALADIN_FIXTURE
             observePaladinIntelligenceHit?.Invoke(art, element, amount);
@@ -132,7 +133,7 @@ namespace AscendantRealms
                 KeystoneSpellEffects.After(visualDelay, enemy.transform, KeystoneVisuals.ShieldContact);
             else if (art == PaladinArt.FaithAegis)
             {
-                bool? lunar = paladinMarks.TryGetValue(enemy, out var mark) ? mark.Lunar : null;
+                bool? lunar = FinisherCast(art) is RoleCast cast && cast.Sun != cast.Moon ? cast.Moon > cast.Sun : null;
                 KeystoneSpellEffects.After(visualDelay, enemy.transform, target => KeystoneVisuals.TwinLightsContact(target, lunar));
             }
             else if (art == PaladinArt.VowOfSteel) KeystoneVisuals.ReckoningImpact(enemy.transform, caster.transform, holy: false, critical: critical > 1f);
@@ -208,7 +209,6 @@ namespace AscendantRealms
                     if (ExpansionHeal(target, art, ExpansionHealValue(target, art, rank)))
                     {
                         AddMasteryExperience(caster, key);
-                        GainConviction(caster, GameData.InCombat, CelestialMark.Moon);
                         if (injured && tier >= 2) GrantRankResists(target, 3 + tier, 3 + tier, 0, 5f + tier, name);
                         if (injured && tier >= 5) ExpansionWard(target, art, tier, 5f);
                     }
@@ -222,12 +222,8 @@ namespace AscendantRealms
             int tier = PaladinTier(rank);
             string key = PaladinKey(art), name = PaladinArtName(art);
             var resonance = BeginKeystoneResonance(player, key, name);
-            bool marked = HasPaladinMark(target);
-            float share = art == PaladinArt.EclipseFocus && marked ? 1.10f + .03f * tier : 1f;
-            int dealt = ExpansionHit(player, target, art, ExpansionDamage(player, art, rank, share), resonance);
+            int dealt = ExpansionHit(player, target, art, ExpansionDamage(player, art, rank), resonance);
             if (dealt <= 0) return;
-            if (art is PaladinArt.IronVigil or PaladinArt.Judgment or PaladinArt.MoonlitReach)
-                GainConviction(caster, inCombat: true, art == PaladinArt.MoonlitReach ? CelestialMark.Moon : CelestialMark.Sun);
             if (art == PaladinArt.Judgment) ReleaseJudgedSeal(caster, target);
             switch (art)
             {
@@ -249,26 +245,11 @@ namespace AscendantRealms
                         ArmorCrack(target, 6, 6f);
                     }
                     break;
-                case PaladinArt.MoonlitReach:
-                    if (target.Alive) ApplyPaladinMark(target, true, 6f + tier, name);
-                    if (tier >= 3) ApplyShortSlow(target, 8 + tier, 4f);
-                    if (tier >= 5 && marked) RestoreMana(player, Pct(mana, 12), name);
-                    break;
                 case PaladinArt.Judgment:
                     ArmorCrack(target, 3 + tier, 5f + tier);
                     if (target.Alive && tier >= 2) ApplyPaladinSunder(target, tier >= 4 ? 10f : 8f, name);
                     if (tier >= 4 && (target.Alive && target.MyStats.CurrentHP < target.MyStats.CurrentMaxHP * .3f))
                         ExpansionHit(player, target, art, Pct(dealt, 8 + 2 * tier), resonance, award: false);
-                    break;
-                case PaladinArt.EclipseFocus:
-                    if (marked)
-                    {
-                        if (paladinMarks.TryGetValue(target, out var mark))
-                            ClearEnemyDebuff(target, mark.Lunar ? EnemyDebuff.PaladinMoonlit : EnemyDebuff.PaladinSunlit);
-                        paladinMarks.Remove(target);
-                        if (tier >= 2) RestoreMana(player, Pct(mana, 5 + 2 * tier), name);
-                    }
-                    if (tier >= 4) MarkTierExposure(target, 3 + tier);
                     break;
                 case PaladinArt.UnyieldingSentence:
                     if (!TryTierInterrupt(caster, target)) ApplyShortSlow(target, 9 + tier * 2, 3f + .5f * tier);
@@ -288,7 +269,7 @@ namespace AscendantRealms
             var resonance = BeginKeystoneResonance(player, key, name);
             KeystoneVisuals.PaladinField(art, center, radius, 1.2f * pulses);
             RegisterConsecration(center, radius, .5f + 1.2f * pulses);
-            bool spentSunder = false;
+            bool ignited = false;
             for (int pulse = 0; pulse < pulses; pulse++)
                 Schedule(player, .15f + pulse * 1.2f, () =>
                 {
@@ -297,13 +278,12 @@ namespace AscendantRealms
                     int hits = 0;
                     foreach (var enemy in EnemiesNear(player.Myself, center, radius).Take(3 + (tier >= 4 ? 1 : 0)))
                     {
-                        bool empowered = !spentSunder && HasSunder(enemy);
+                        bool empowered = !ignited && HasSunder(enemy);
                         int pulseDamage = empowered ? damage + Pct(damage, ConsecrationSunderBonus(rank)) : damage;
                         if (ExpansionHit(player, enemy, art, pulseDamage, resonance, periodic: true, award: false) <= 0) continue;
                         if (empowered)
                         {
-                            spentSunder = true;
-                            ConsumePaladinSunder(enemy);
+                            ignited = true;
                             ReportSpellResult(name, $"ignites the Sunder on {enemy.MyStats.MyName}.");
                         }
                         hits++;
@@ -461,22 +441,16 @@ namespace AscendantRealms
                     + (t >= 3 ? $"\nRicochets slow enemies by {8 + t}% for 3s." : "")
                     + (t >= 4 ? "\nThe first hit generates 30% more threat." : "")
                     + (t >= 5 ? "\nThe first hit interrupts eligible spells and reduces armor by 6% for 6s." : ""),
-                PaladinArt.MoonlitReach => $"Smite a distant enemy for {damage} magic damage before resistance and apply a lunar mark for {6 + t}s. Eclipse Focus can consume it."
-                    + (t >= 3 ? $"\nSlows the target by {8 + t}% for 4s." : "")
-                    + (t >= 5 ? "\nHitting an already marked enemy refunds 12% of the mana cost." : ""),
                 PaladinArt.Judgment => $"Deliver a close-range smite for {damage} physical damage and reduce armor by {3 + t}% for {5 + t}s. A landed hit releases your active seal."
-                    + (t >= 2 ? $"\nSunders a surviving target for {(t >= 4 ? 10 : 8)}s. Soluna’s Verdict +4 or Consecration can spend the mark." : "")
+                    + (t >= 2 ? $"\nAdds a Sunder stack to a surviving target for {(t >= 4 ? 10 : 8)}s." : "")
                     + (t >= 4 ? $"\nIf the target survives below 30% health, follow with a strike based on {8 + 2 * t}% of the landed hit." : ""),
                 PaladinArt.FaithAegis => $"Ward one ally for {ward}% maximum HP. Grant +{6 + 2 * t} Magic, +{4 + t} Elemental, and +{2 + t} Poison resistance for {7 + t}s."
                     + (t >= 4 ? "\nCasting on an ally also grants you a smaller resistance buff for 6s." : ""),
-                PaladinArt.EclipseFocus => $"Deal {damage} void damage before resistance. Consume a lunar or solar mark for {10 + 3 * t}% more damage."
-                    + (t >= 2 ? $"\nA landed marked hit refunds {5 + 2 * t}% of the mana cost." : "")
-                    + (t >= 4 ? $"\nThe next group hit against the enemy deals {3 + t}% more damage." : ""),
                 PaladinArt.MeasuredMercy => $"Heal an ally for {ExpansionHealValue(player.Myself, art, rank, criticalHealth: false)} before criticals. Healing is {18 + 4 * t}% stronger below 35% health."
                     + (t >= 2 ? $"\nA rescue below 35% grants +{3 + t} Magic and Elemental resistance for {5 + t}s." : "")
                     + (t >= 5 ? $"\nA rescue also wards for {ward}% maximum HP for 5s." : ""),
                 PaladinArt.Consecration => $"Consecrate a fixed patch of ground around your target or cursor. Pulses {ConsecrationPulses(rank)} times for {damage} elemental damage before resistance to up to {(t >= 4 ? 4 : 3)} enemies per pulse within {4.4f + .32f * t:0.#}m."
-                    + $"\nOnce per cast, a landed pulse spends one Sunder for {ConsecrationSunderBonus(rank)}% bonus damage on that enemy."
+                    + $"\nOnce per cast, a pulse that hits a Sundered enemy deals {ConsecrationSunderBonus(rank)}% more to it."
                     + (t >= 3 ? $"\nPulses slow enemies by {8 + t}% for 2s." : "")
                     + (t >= 5 ? "\nPulses also reduce armor by 4% for 3s." : ""),
                 PaladinArt.UnyieldingSentence => $"Smite an enemy for {damage} magic damage before resistance. Interrupt an eligible cast or slow the target by {9 + t * 2}% for {3 + .5f * t:0.#}s."
@@ -499,12 +473,9 @@ namespace AscendantRealms
             : HasPaladinRole(art) ? PaladinRoleMilestones(art)
             : IsPaladinCapstone(art) ? CapstoneMilestones(art) : art switch
         {
-            PaladinArt.Verdict => new[] { "Reduce armor and extend Stunning Strike’s Sunder.", "Spend Sunder on hit and deal bonus damage to wounded targets.", "A sundered kill refunds mana.", "Stronger criticals and a refund against sundered higher-level enemies.", "A finishing blow sends a shockwave to nearby engaged enemies." },
             PaladinArt.IronVigil => new[] { "Longer, stronger ricochet.", "Ricochet can reach a third enemy.", "Ricochets slow.", "Ricochet reaches a fourth enemy and the first hit gains threat.", "First hit interrupts eligible spells and breaks armor." },
-            PaladinArt.MoonlitReach => new[] { "Extend the lunar mark.", "Extend it again.", "The hit now slows.", "Stronger slow and longer mark.", "Hitting an already marked enemy refunds mana." },
-            PaladinArt.Judgment => new[] { "Stronger armor break.", "Extend the armor break and Sunder the target for 8s.", "Armor break reaches 6%.", "Sunder lasts 10s and the smite follows up against survivors below 30% health.", "Stronger finishing hit and armor break." },
+            PaladinArt.Judgment => new[] { "Stronger armor break.", "Extend the armor break and add a Sunder stack for 8s.", "Armor break reaches 6%.", "Sunder lasts 10s and the smite follows up against survivors below 30% health.", "Stronger finishing hit and armor break." },
             PaladinArt.FaithAegis => new[] { "Stronger ward and resists.", "Protection lasts longer.", "Further bolster resists.", "Shielding an ally shares a resistance buff with you.", "Strongest ward and resistances." },
-            PaladinArt.EclipseFocus => new[] { "Larger marked hit.", "Marked hits refund mana.", "Increase the marked hit and refund.", "Expose the enemy to the next group hit.", "Stronger exposure and largest refund." },
             PaladinArt.MeasuredMercy => new[] { "Stronger critical-health healing.", "Rescues add magic and elemental resistance.", "Stronger resists and rescue healing.", "Extend the rescue buff.", "Rescues also ward the target." },
             PaladinArt.Consecration => new[] { "Wider field.", "Add a fifth pulse.", "Pulses slow enemies.", "Six pulses and up to four enemies per pulse.", "Pulses also reduce armor." },
             PaladinArt.UnyieldingSentence => new[] { "Stronger fallback slow.", "The slow lasts longer.", "Expose the enemy to the next group hit.", "Stronger exposure and slow.", "Strongest exposure and longest slow." },

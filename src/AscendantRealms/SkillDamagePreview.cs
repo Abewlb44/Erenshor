@@ -78,6 +78,8 @@ namespace AscendantRealms
             if (paladin && tier >= 3 && target != null && PaladinNativeSkillRole(skill) == PaladinSkillRole.Smite
                 && target.MyStats.CurrentHP * 100L <= target.MyStats.CurrentMaxHP * 35L) tierDamage += 8;
             float aura = physical || type == GameData.DamageType.Magic || type == GameData.DamageType.Elemental ? AuraStatFor(player, AuraStat.Damage) : 0f;
+            int orbs = paladin && NativeSkillJob(skill).Role == PaladinRole.Finisher ? OrbDamagePercent * game.CountedOrbs(game.ConvictionStacks) : 0;
+            int sundered = paladin && target != null ? game.SunderedPercent(target) : 0;
             var taken = target != null && physical ? ArmorShare(target.MyStats, player) : (Low: 1f, High: 1f);
 
             var swing = !skill.ScaleOffWeapon || skill.PercentDmg != 0f ? (Low: 0, High: 0, Missed: false)
@@ -99,6 +101,7 @@ namespace AscendantRealms
                 if (target != null) hit = game.DreamBondDamage(player.Myself, target, hit);
                 hit += game.PreviewExposure(target, player, hit);
                 hit = Scale(hit + flat, tierDamage);
+                hit = Scale(Scale(hit, orbs), sundered);
                 if (aura > 0f) hit = Mathf.RoundToInt(hit * (1f + aura / 100f));
                 return target == null ? hit : AfterNativeSpellShield(Mathf.RoundToInt(hit * share), target);
             }

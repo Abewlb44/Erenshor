@@ -659,6 +659,7 @@ namespace AscendantRealms
             var result = __state.Best ?? __state.FallbackEvent();
             game.ConsumeStormLightning(__state, result);
             game.ObserveNativeDruidResource(__state, result);
+            game.ObserveNativeOrbs(__state, result, lunarMadness);
             if (result != null) game.Queue(result);
             if (__state.MasteryEvents > 0)
                 AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell), __state.MasteryEvents);
@@ -957,7 +958,6 @@ namespace AscendantRealms
                     game.TriggerCapstoneStance(__3, __instance, retaliating: false);
                     game.TriggerPaladinSeal(__3, __instance, __state - after);
                     game.TriggerHallowedEdge(__3, __instance, __state - after);
-                    if (IsPaladin(GameData.PlayerStats) && __state - after > 0) game.BuildSunderFromWeapon(__3, __instance);
                 }
             }
             var frame = game.resolver;

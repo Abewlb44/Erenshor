@@ -299,8 +299,8 @@ namespace AscendantRealms
                         $"{PaladinArtName(aura.Key)} · Group aura within {AuraRadius(aura.Key):0}m · {AuraStatSummary(aura.Key, PaladinTier(aura.Value.Rank))}"
                         + (InAura(aura.Key, player.Myself, player.Myself) ? "" : " · You are outside its area"));
             if (EclipseReady)
-                DrawStatusSprite(PaladinSpell(PaladinArt.EclipseFocus).SpellIcon, eclipseReadyUntil, EclipseHold,
-                    "Eclipse · Your next keystone is free and its combos count one orb higher");
+                DrawStatusSprite(PaladinSpell(PaladinArt.EclipseFocus).SpellIcon, conviction.Expires, ConvictionLifetime,
+                    "Eclipse · Your next Finisher costs no mana and adds a Holy burst");
             foreach (var effect in boons)
             {
                 if (effect.Value.End <= Time.time || (effect.Key.Target != player.Myself
@@ -356,9 +356,9 @@ namespace AscendantRealms
                 float top = statusBottom + 3f * scale;
                 if (top + 38f * scale > Screen.height) top = Mathf.Max(0f, hp.y - 41f * scale);
                 if (DrawConvictionOrbs(left, top, scale, sun, 0, lunar: false).Contains(mouse))
-                    tooltip = $"Sun Conviction {sun}/{MaxConviction}\nSun Builders, Openers and Guardians make Sun orbs. Any keystone cast spends every orb you hold to fire its Sun and Moon combos.";
+                    tooltip = $"Sun orbs {sun}/{MaxConviction}\nYour next Finisher spends every orb. Each adds {OrbDamagePercent}% damage, and each Sun orb adds a Sunder stack: the enemy takes {SunderStackPercent}% more damage from you for {SunderSeconds:0}s.\n{EclipseOrbs} Sun and {EclipseOrbs} Moon make an Eclipse: no mana cost and a Holy burst.";
                 if (DrawConvictionOrbs(left, top + 20f * scale, scale, moon, 0, lunar: true).Contains(mouse))
-                    tooltip = $"Moon Conviction {moon}/{MaxConviction}\nMoon Builders, Openers and Guardians make Moon orbs. Any keystone cast spends every orb you hold to fire its Sun and Moon combos.";
+                    tooltip = $"Moon orbs {moon}/{MaxConviction}\nYour next Finisher spends every orb. Each adds {OrbDamagePercent}% damage, and each Moon orb restores {MoonHealPercent}% health and {MoonManaPercent}% mana.\n{EclipseOrbs} Sun and {EclipseOrbs} Moon make an Eclipse: no mana cost and a Holy burst.";
             }
             if (showSouls)
             {

@@ -55,7 +55,7 @@ namespace AscendantRealms
         private static float MarchWidth(int tier) => tier >= 1 ? 2f : 1.4f;
         private static int DawnDamageHealingPercent(int tier) => 16 + 2 * tier;
         private static int WoundedLightHealthThreshold(int tier) => tier >= 3 ? 55 : 45;
-        private static int WoundedLightDamageBonus(int tier) => tier >= 5 ? 35 : 22;
+        private static int WoundedLightDamageBonus(int tier) => tier >= 5 ? 42 : 29;
         private static int OrbitMovementBonus(int tier) => tier >= 3 ? 28 : 18;
 
         private int PaladinRoleDamage(Stats player, PaladinArt art, int rank, float share = 1f)
@@ -156,9 +156,9 @@ namespace AscendantRealms
                         Wave(center, radius);
                         foreach (var foe in Area(center, PaladinRoleLimit(tier), radius))
                         {
-                            bool marked = HasPaladinMark(foe);
-                            if (Strike(foe, (credited ? .58f : 1f) * (marked ? tier >= 3 ? 1.25f : 1.15f : 1f)) > 0
-                                && tier >= 5 && marked) ApplyShortSlow(foe, 24, 4f);
+                            bool sundered = HasSunder(foe);
+                            if (Strike(foe, (credited ? .58f : 1f) * (sundered ? tier >= 3 ? 1.25f : 1.15f : 1f)) > 0
+                                && tier >= 5 && sundered) ApplyShortSlow(foe, 24, 4f);
                         }
                     });
                     return;
@@ -211,28 +211,25 @@ namespace AscendantRealms
                         int hit = Strike(target, sundered ? tier >= 3 ? 1.28f : 1.15f : 1f);
                         if (hit > 0 && sundered)
                         {
-                            ConsumePaladinSunder(target);
                             if (tier >= 2) CapstoneSplash(player, target, art, Pct(hit, tier >= 4 ? 30 : 20), tier >= 5 ? 2 : 1);
                         }
                     });
                     return;
             }
 
-            bool priorMark = HasPaladinMark(target);
             bool casting = art == PaladinArt.PiercingLight && target.GetComponent<CastSpell>()?.isCasting() == true;
             var injured = art is PaladinArt.LightForTheWounded or PaladinArt.DawnsBlessing
                 ? LowestInjuredAlly(caster, tier >= 1 ? 14f : 10f, null) : null;
             if (injured == null && caster.MyStats.CurrentHP < caster.MyStats.CurrentMaxHP) injured = caster;
             bool rescue = art == PaladinArt.LightForTheWounded && injured != null
                 && injured.MyStats.CurrentHP * 100L <= injured.MyStats.CurrentMaxHP * (long)WoundedLightHealthThreshold(tier);
-            int spent = rescue ? SpendConviction(caster, art) : 0;
             int fragments = art == PaladinArt.MindOfTheFirmament ? 3 : 0;
             float direct = art switch
             {
                 PaladinArt.PatientOrbit => .65f,
 
                 PaladinArt.PiercingLight when casting => tier >= 3 ? 1.38f : 1.25f,
-                PaladinArt.LightForTheWounded when rescue => 1f + (WoundedLightDamageBonus(tier) + 6 * spent) / 100f,
+                PaladinArt.LightForTheWounded when rescue => 1f + WoundedLightDamageBonus(tier) / 100f,
                 PaladinArt.MindOfTheFirmament => .55f,
                 _ => 1f
             };
@@ -248,14 +245,13 @@ namespace AscendantRealms
                         bool moved = Vector3.Distance(target.transform.position, center) >= (tier >= 2 ? 1.8f : 2.7f);
                         int returned = Strike(target, .35f * (moved ? 1f + OrbitMovementBonus(tier) / 100f : 1f));
                         if (returned <= 0) return;
-                        if (tier >= 4) ApplyPaladinMark(target, true, 7f, name);
+                        if (tier >= 4) GainConviction(caster, inCombat: true, CelestialMark.Moon);
                         if (moved && tier >= 5) ApplyShortSlow(target, 25, 4f);
                     });
                     break;
                 case PaladinArt.VowOfSteel:
                     bool opening = HasSunder(target);
                     FortifyRank(caster, 0, tier >= 4 ? 8f : 5f, tier >= 2 ? 16 : 10, defenseKey: key, armorMasteryKey: key);
-                    GainConviction(caster, inCombat: true);
                     ApplyPaladinSunder(target, tier >= 1 ? 8f : 5f, name);
                     if (opening && tier >= 3) ArmorCrack(target, 6, 6f);
                     if (tier >= 5) target.MyNPC?.ManageAggro(Pct(dealt, 40), caster);
@@ -297,7 +293,7 @@ namespace AscendantRealms
                         float share = recipient == target ? .225f : tier >= 4 ? .35f : .28f;
                         KeystoneVisuals.PaladinTransfer(art, target.transform, recipient.transform);
                         if (Strike(recipient, share) > 0 && recipient != target && tier >= 3)
-                            ApplyPaladinMark(recipient, true, 5f, name);
+                            ApplyPaladinSunder(recipient, 8f, name);
                     }
                     if (tier >= 5 && prisms.Length == 0) MarkTierExposure(target, 7);
                     break;
@@ -318,12 +314,6 @@ namespace AscendantRealms
             return along >= 0f && along <= 1f && (offset - span * along).sqrMagnitude <= width * width;
         }
 
-        private void ApplyPaladinOppositeMark(Character target, string name, float seconds)
-        {
-            if (PaladinTargetSurvives(target))
-                ApplyPaladinMark(target, !HasPaladinMark(target) || !paladinMarks[target].Lunar, seconds, name);
-        }
-
         private string PaladinRoleDescription(PaladinArt art, int rank, Stats player)
         {
             int tier = PaladinTier(rank);
@@ -338,13 +328,13 @@ namespace AscendantRealms
                 PaladinArt.AstralOrder => $"Strike for {hit}. Drain up to {7 + tier}% of the enemy’s maximum mana, limited to {12 + tier}% of yours. Recover {(tier >= 3 ? 60 : 50)}% of mana drained, up to 45% of this cast’s cost.",
                 PaladinArt.MarchOfTheResolute => $"Charge along a clear path to your target and strike on arrival for {hit}. Up to {PaladinRoleLimit(tier) - 1} enemies in the line take 55% damage. Hits generate {(tier >= 5 ? 75 : 40)}% extra threat.",
                 PaladinArt.PatientOrbit => $"Send a moving crescent for {Pct(power, 65):N0} magic damage. It returns after {(tier >= 1 ? 1.3 : 1.8):0.0}s for {Pct(power, 35):N0} before resistance. The return is {OrbitMovementBonus(tier)}% stronger if the target has moved at least {(tier >= 2 ? 1.8 : 2.7):0.0}m.",
-                PaladinArt.VowOfSteel => $"Strike for {hit}, then Sunder the enemy, gain +{ArmorBuffPreview(tier >= 2 ? 16 : 10, PaladinKey(art))} AC and build 1 Conviction.",
-                PaladinArt.SilverSanctuary => $"Mark the ground beneath the target. After 1.6s, deal {hit} to the nearest enemy and 58% to others in range. Solar and lunar marks amplify the damage by {(tier >= 3 ? 25 : 15)}% and remain active.",
+                PaladinArt.VowOfSteel => $"Strike for {hit}, then Sunder the enemy, gain +{ArmorBuffPreview(tier >= 2 ? 16 : 10, PaladinKey(art))} AC.",
+                PaladinArt.SilverSanctuary => $"Mark the ground beneath the target. After 1.6s, deal {hit} to the nearest enemy and 58% to others in range. Sundered enemies take {(tier >= 3 ? 25 : 15)}% more.",
                 PaladinArt.RestoringVow => $"Tether the target for three ticks of {hit}. Keep it within {(tier >= 2 ? 16 : 12)}m and line of sight. The final landed tick heals you for {(tier >= 3 ? 22 : 14)}% of its damage before healing modifiers, with a base limit of 8% of your maximum HP.",
-                PaladinArt.SolarReserve => $"After {(tier >= 1 ? 1.4 : 2):0.0}s, erupt on the selected enemy for {power:N0} fire damage before resistance. Sunder increases the damage by {(tier >= 3 ? 28 : 15)}% and is consumed on a landed hit.",
+                PaladinArt.SolarReserve => $"After {(tier >= 1 ? 1.4 : 2):0.0}s, erupt on the selected enemy for {power:N0} fire damage before resistance. Sunder increases the damage by {(tier >= 3 ? 28 : 15)}%.",
                 PaladinArt.CircleOfStone => $"Draw a fixed ring around the selected enemy. It pulses {PaladinRolePulseCount(art, tier)} times. Each pulse hits for {Pct(power, 125):N0} physical damage at the rim or {Pct(power, 85):N0} toward the center before armor.",
                 PaladinArt.PiercingLight => $"Strike for {hit}, with {(tier >= 3 ? 38 : 25)}% bonus damage if the enemy is casting.",
-                PaladinArt.LightForTheWounded => $"Strike for {hit}. If an ally within range is below {WoundedLightHealthThreshold(tier)}% HP, deal {WoundedLightDamageBonus(tier)}% bonus damage and spend your Conviction for 6% more damage per orb, up to 5 orbs.",
+                PaladinArt.LightForTheWounded => $"Strike for {hit}. If an ally within range is below {WoundedLightHealthThreshold(tier)}% HP, deal {WoundedLightDamageBonus(tier)}% bonus damage.",
                 PaladinArt.MindOfTheFirmament => $"Strike for {Pct(power, 55):N0} magic damage before resistance, then release two prisms. A prism hits a different nearby engaged enemy for {(tier >= 4 ? 35 : 28)}% of the damage budget, or returns to the first target for 22.5%.",
                 _ when IsTwinLightsArt(art) => TwinLightsDescription(art, rank, player),
                 _ when IsAegisBreakerArt(art) => AegisBreakerDescription(rank, player),
@@ -361,15 +351,15 @@ namespace AscendantRealms
             PaladinArt.DawnsBlessing => new[] { "Reach injured allies within 14m. Base healing share rises to 18%.", "Base healing share rises to 20%.", "Healing someone else also heals you for 8% of the landed damage before modifiers.", "The ally’s base healing share rises to 24%.", "The ally also gains +7 Elemental and +5 Poison resistance for 7s. Base healing share reaches 26%." },
             PaladinArt.AstralOrder => new[] { "Drain up to 8% of enemy maximum mana, limited to 13% of your own.", "Raise the drain and caster limit to 9% and 14%.", "Recover 60% of drained mana.", "A successful drain slows the enemy by 16% for 3s.", "Hitting a dry target exposes it to 6% more damage on the next group hit." },
             PaladinArt.MarchOfTheResolute => new[] { "The line widens to 2m on each side.", "Reach a third enemy in the line.", "Landed hits slow by 20% for 4s.", "Reach a fourth enemy in the line.", "Landed hits generate 75% extra threat." },
-            PaladinArt.PatientOrbit => new[] { "The crescent returns after 1.3s.", "A move of 1.8m empowers the returning crescent.", "Movement gives the returning crescent 28% more damage.", "A landed return applies a lunar mark for 7s.", "A return empowered by movement slows by 25% for 4s." },
+            PaladinArt.PatientOrbit => new[] { "The crescent returns after 1.3s.", "A move of 1.8m empowers the returning crescent.", "Movement gives the returning crescent 28% more damage.", "A landed return builds a second Moon orb.", "A return empowered by movement slows by 25% for 4s." },
             PaladinArt.VowOfSteel => new[] { "Sunder lasts 8s.", "Gain +16 base AC.", "Striking an already Sundered target reduces its armor by 6% for 6s.", "AC lasts 8s before buff duration modifiers.", "The strike generates 40% extra threat." },
-            PaladinArt.SilverSanctuary => new[] { "The explosion reaches 5.5m.", "The explosion can hit a third enemy.", "Marked enemies take 25% more damage.", "The explosion can hit a fourth enemy.", "Marked enemies struck by the blast are slowed by 24% for 4s." },
+            PaladinArt.SilverSanctuary => new[] { "The explosion reaches 5.5m.", "The explosion can hit a third enemy.", "Sundered enemies take 25% more damage.", "The explosion can hit a fourth enemy.", "Sundered enemies struck by the blast are slowed by 24% for 4s." },
             PaladinArt.RestoringVow => new[] { "Ticks are 0.75s apart.", "The tether reaches 16m.", "The final tick’s healing share reaches 22%.", "The final tick hits 20% harder.", "The final tick exposes the target to 5% more damage from the next group hit." },
-            PaladinArt.SolarReserve => new[] { "The eruption lands after 1.4s.", "Spending Sunder splashes 20% of landed damage to one engaged enemy.", "A Sundered target takes 28% extra damage from the eruption.", "The splash deals 30% of landed damage.", "The splash can reach two engaged enemies." },
+            PaladinArt.SolarReserve => new[] { "The eruption lands after 1.4s.", "Striking a Sundered enemy splashes 20% of landed damage to one engaged enemy.", "A Sundered target takes 28% extra damage from the eruption.", "The splash deals 30% of landed damage.", "The splash can reach two engaged enemies." },
             PaladinArt.CircleOfStone => new[] { "The ring reaches 5m.", "Each pulse can hit a third enemy.", "Rim hits slow by 18% for 2s.", "Add two more pulses.", "The last pulse reduces armor by 5% for 5s." },
-            PaladinArt.PiercingLight => new[] { "Expose the enemy to 4% extra damage from the next group hit, or 8% if they were casting.", "Hitting during a cast slows by 16% for 4s.", "The bonus against a casting enemy reaches 38%.", "A landed hit against a surviving caster refunds 12% of this cast’s mana.", "Punishing a cast also Sunders the enemy for 7s." },
-            PaladinArt.LightForTheWounded => new[] { "Look for wounded allies within 14m.", "A qualifying ally gains a 4% maximum-HP ward for 5s.", "The qualifying health threshold rises to 55%.", "The ally’s ward rises to 7% maximum HP.", "The damage bonus for defending a wounded ally reaches 35%, before Conviction." },
-            PaladinArt.MindOfTheFirmament => new[] { "Prisms seek enemies within 8m.", "The two prisms can seek two different enemies.", "Prisms that split off mark their targets for 5s.", "A prism that changes targets deals 35% of the damage budget.", "If both prisms return, expose the first target to 7% more damage from the next group hit." },
+            PaladinArt.PiercingLight => new[] { "Expose the enemy to 4% extra damage from the next group hit, or 8% if they were casting.", "Hitting during a cast slows by 16% for 4s.", "The bonus against a casting enemy reaches 38%.", "A landed hit against a surviving caster refunds 12% of this cast’s mana.", "Punishing a cast also adds a Sunder stack for 7s." },
+            PaladinArt.LightForTheWounded => new[] { "Look for wounded allies within 14m.", "A qualifying ally gains a 4% maximum-HP ward for 5s.", "The qualifying health threshold rises to 55%.", "The ally’s ward rises to 7% maximum HP.", "The damage bonus for defending a wounded ally reaches 42%." },
+            PaladinArt.MindOfTheFirmament => new[] { "Prisms seek enemies within 8m.", "The two prisms can seek two different enemies.", "Prisms that split off add a Sunder stack to their targets for 8s.", "A prism that changes targets deals 35% of the damage budget.", "If both prisms return, expose the first target to 7% more damage from the next group hit." },
             _ when IsTwinLightsArt(art) => TwinLightsMilestones(art),
             _ when IsAegisBreakerArt(art) => AegisBreakerMilestones(),
             _ => Array.Empty<string>()

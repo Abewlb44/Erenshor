@@ -176,6 +176,59 @@ namespace AscendantRealms
             caster.Invulnerable = safe;
             player.Level = level;
 
+            // Damageless "damage" spells are taunts: their levels shorten them, and a rebirth keeps some of that.
+            var taunts = GameData.SpellDatabase.SpellDatabase.Where(spell => spell != null && !spell.WornEffect && DealsNoDamage(spell)).ToArray();
+            log("  without damage: " + string.Join("; ", taunts.Select(spell => $"{spell.SpellName} ({(IsUtilitySpell(spell) ? "utility" : "other")}, taunt {spell.TauntSpell}, jolt {spell.JoltSpell})")));
+            foreach (var odd in taunts.Where(spell => !spell.TauntSpell))
+                log($"  {odd.SpellName}: {string.Join(", ", typeof(Spell).GetFields().Where(field => field.GetValue(odd) is object value && !(value is int zero && zero == 0) && !(value is float none && none == 0f) && !(value is bool off && !off)).Select(field => field.Name + " " + field.GetValue(odd)))}");
+            if (IsPaladin(player))
+            {
+                player.Level = 35;
+                var stats = foe.MyStats;
+                // Rank 10 and its star, in memory only.
+                var ranks = (Dictionary<string, (int Rank, int Copies)>)HarmonyLib.AccessTools.Field(typeof(FusionLedger), "entries").GetValue(game.ledger);
+                foreach (string name in new[] { "Lunar Madness", "Glimpse of Truth", "Impending Doom", "Moonlit Frenzy" })
+                {
+                    var spell = taunts.FirstOrDefault(one => one.SpellName == name);
+                    string key = MasteryKey(spell);
+                    game.currentMastery.RebirthSkill(key, useScroll: true);
+                    float usual = 3f, slow = UtilityIndividualRecovery(usual, spell, player);
+                    int had = Left(key), gain = 0;
+                    bool started = false;
+                    string line = SpellKey(spell);
+                    var route = SpellConstellations.For(spell);
+                    var stars = game.worldroot.CurrentAtlas.Owned;
+                    bool star = stars[route.Branch, route.Node], ranked = ranks.TryGetValue(line, out var rankBefore);
+                    ranks[line] = (10, 0);
+                    stars[route.Branch, route.Node] = true;
+                    game.paladinSunders.Remove(foe);
+                    for (int tries = 0; tries < 8 && gain <= 0; tries++)
+                    {
+                        Ready();
+                        // Rank 10 costs more than this character holds.
+                        player.CurrentMana = 5000;
+                        GameData.PlayerControl.CurrentTarget = foe;
+                        started = caster.MySpells.StartSpell(spell, stats);
+                        float until = Time.time + 6f;
+                        while (caster.MySpells.isCasting() && Time.time < until) yield return null;
+                        yield return new WaitForSecondsRealtime(.3f);
+                        gain = had - Left(key);
+                    }
+                    bool sundered = game.HasSunder(foe);
+                    stars[route.Branch, route.Node] = star;
+                    if (ranked) ranks[line] = rankBefore; else ranks.Remove(line);
+                    Check(sundered, $"{name}: its rank perks work on a real cast (Sunder)");
+                    game.currentMastery.AwardPrecise(key, int.MaxValue / 2);
+                    float quick = UtilityIndividualRecovery(usual, spell, player);
+                    string offered = string.Join(" · ", SkillRebirthGains(spell, player));
+                    bool done = game.currentMastery.RebirthSkill(key, useScroll: false);
+                    float kept = UtilityIndividualRecovery(usual, spell, player);
+                    Check(gain > 0 && offered.Length > 0 && done && quick < kept && kept < slow,
+                        $"{name}: earns XP ({gain}), offers {offered}, recovery {slow:0.###}s, {quick:0.###}s at level 50, {kept:0.###}s after the rebirth; started {started}, mana {player.CurrentMana}");
+                }
+                player.Level = level;
+            }
+
             // Everything the Skill Rebirth page can list has something to bank at level 50, or its button stays grey.
             bool atlas = !ReaverActive;
             var page = RebirthSkills(player).Select(entry => entry.Spell).Concat(spells.Where(spell => MasteryKey(spell) != null))

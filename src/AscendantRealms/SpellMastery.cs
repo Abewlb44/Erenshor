@@ -297,7 +297,7 @@ namespace AscendantRealms
         private static float UtilityMasteryPercent(float power) => power * .25f;
 
         private static bool IsUtilitySpell(Spell spell) => spell != null && !spell.WornEffect
-            && !IsDamageSpell(spell) && !IsHealingSpell(spell) && !IsNativeSummon(spell)
+            && (!IsDamageSpell(spell) || DealsNoDamage(spell)) && !IsHealingSpell(spell) && !IsNativeSummon(spell)
             && !DecodePaladin(spell.Id, PaladinSpellPrefix, out _);
 
         private static bool IsUtilityKeystone(int branch, int node) =>

@@ -151,6 +151,30 @@ namespace AscendantRealms
             var rolled = Enumerable.Range(0, 60).Select(_ => DungeonContracts.RandomScrollStat()).Distinct().Count();
             check(rolled >= Math.Min(4, FusionGameplay.StatScrollStats), $"stat scrolls roll random stats ({rolled} different in 60 rolls)");
 
+            // Every dungeon has a tiered piece of its own for every slot, whatever the contract's grade.
+            if (tier > 0)
+            {
+                var missing = new List<string>();
+                var everyone = GameData.ItemDB.ItemDB.Where(item => item?.Classes != null).SelectMany(item => item.Classes).Where(cls => cls != null).Distinct().ToArray();
+                int asked = 0;
+                foreach (var area in TravelZones.All.Where(area => DungeonLoot.HasTable(area.Scene)))
+                {
+                    foreach (var cls in everyone)
+                        for (int at = 1; at <= 10; at++)
+                            if (cls == player.CharacterClass || at == 5)
+                                foreach (var slot in slots.Where(one => one != Item.SlotType.Aura && one != Item.SlotType.Charm))
+                                    foreach (var kind in new[] { DungeonLoot.PieceKind.Trash, DungeonLoot.PieceKind.Boss })
+                                    {
+                                        asked++;
+                                        var made = DungeonLoot.ContractPiece(area.Scene, slot, at, cls, 3, kind);
+                                        if (made == null || !DungeonLoot.SlotFits(made.RequiredSlot, slot) || DungeonLoot.ItemTier(made) != at
+                                            || made.Classes != null && made.Classes.Count > 0 && !made.Classes.Contains(cls)) missing.Add($"{cls.name} {area.Scene} T{at} {slot} {kind}: {made?.ItemName ?? "none"}");
+                                    }
+                    yield return null;
+                }
+                check(missing.Count == 0, $"every dungeon has a wearable tiered piece for every slot ({missing.Count} of {asked} not: {string.Join("; ", missing.Take(8))})");
+            }
+
             // Harder contracts pay better items: averaged over the slots, each grade beats the one before.
             float Worth(Item item, int quality) => item == null ? 0 : item.CalcACHPMC(item.HP, quality) + item.CalcACHPMC(item.Mana, quality) + 4 * item.CalcAC(item.AC, quality)
                 + 10 * item.CalcDmg(item.WeaponDmg, quality) + 10 * new[] { item.Str, item.End, item.Dex, item.Agi, item.Int, item.Wis, item.Cha }.Sum(value => item.CalcStat(value, quality));
@@ -164,7 +188,7 @@ namespace AscendantRealms
                     {
                         var paid = DungeonContracts.RewardOf(new DungeonContracts.Contract { Id = seed * 31, Kind = DungeonContracts.Kind.Cull, Grade = grade, Scene = scene, Needed = 1, Slot = slot }, player);
                         total += Worth(paid.Item, paid.Quality);
-                        wearable &= paid.Item != null && (here.Contains(slot) ? DungeonLoot.SlotFits(paid.Item.RequiredSlot, slot) : here.Any(other => DungeonLoot.SlotFits(paid.Item.RequiredSlot, other)))
+                        wearable &= paid.Item != null && (slot == Item.SlotType.Primary ? DungeonLoot.SlotFits(paid.Item.RequiredSlot, slot) && paid.Item.WeaponDmg > 0 : AreaLoot.Piece(scene, slot, DungeonContracts.ContractTier, player, 1, player.Level, grade) != null ? DungeonLoot.SlotFits(paid.Item.RequiredSlot, slot) : here.Any(other => DungeonLoot.SlotFits(paid.Item.RequiredSlot, other)))
                             && (paid.Item.Classes == null || paid.Item.Classes.Count == 0 || paid.Item.Classes.Contains(player.CharacterClass));
                         if (seed == 1) names.Add(DungeonContracts.RankedName(paid.Item, paid.Quality));
                     }

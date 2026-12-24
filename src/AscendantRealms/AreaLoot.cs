@@ -57,6 +57,8 @@ namespace AscendantRealms
             if (tier >= 1 && DungeonLoot.HasTable(scene)) return DungeonLoot.ContractPiece(scene, slot, Math.Min(tier, 10), player.CharacterClass, seed, DungeonContracts.PieceFor(grade));
             var pool = Items(scene).Concat(tier < 1 ? DungeonLoot.AllLevelPieces(scene) : Enumerable.Empty<Item>())
                 .Where(item => item != null && !item.Relic && !item.NoTradeNoDestroy && DungeonLoot.SlotFits(item.RequiredSlot, slot)
+                    // Plumage and the like are held in the main hand but are no weapon.
+                    && (slot != Item.SlotType.Primary || item.WeaponDmg > 0)
                     && (item.Classes == null || item.Classes.Count == 0 || item.Classes.Contains(player.CharacterClass)))
                 .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
             if (pool.Length == 0) return null;

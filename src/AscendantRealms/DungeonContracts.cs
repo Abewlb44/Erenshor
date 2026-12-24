@@ -510,7 +510,7 @@ namespace AscendantRealms
             bool scrolls = Extra(AreaRewards.Extra.Scrolls) > 1f;
             // What the area itself drops: for the contract's slot, or for another when it has nothing for that one.
             var item = player == null ? null : AreaLoot.Piece(scene, contract.Slot, tier, player, contract.Id, level, contract.Grade)
-                ?? AreaLoot.Any(scene, tier, player, contract.Id, level, contract.Grade) ?? RewardFor(scene, contract.Slot, tier, player, contract.Id, level, contract.Grade);
+                ?? (contract.Slot == Item.SlotType.Primary ? RewardFor(scene, contract.Slot, tier, player, contract.Id, level, contract.Grade) : null) ?? AreaLoot.Any(scene, tier, player, contract.Id, level, contract.Grade) ?? RewardFor(scene, contract.Slot, tier, player, contract.Id, level, contract.Grade);
             return new Reward
             {
                 Tier = tier,

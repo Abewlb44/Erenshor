@@ -837,7 +837,7 @@ namespace AscendantRealms
                 sections.Insert(1, new AtlasTextSection("Regeneration per rank", rank == 0
                     ? "Adds 1 base HP to every healing tick per rank before healing bonuses."
                     : $"+{NativeRankHealingPerTick(spell, rank)} base HP per healing tick before healing bonuses."));
-            if (IsDamageSpell(spell))
+            if (IsDamageSpell(spell) && !DealsNoDamage(spell))
                 sections.Insert(0, new AtlasTextSection("Damage rank bonus", rank == 0
                     ? $"Damage increases by +{SpellLineProgression.DamagePercent(spell, 1):0.#}% per rank, up to +{SpellLineProgression.DamagePercent(spell, 10):0.#}% at +10."
                     : $"+{SpellLineProgression.DamagePercent(spell, rank):0.#}% damage, including any damage over time."));

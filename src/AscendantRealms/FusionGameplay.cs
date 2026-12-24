@@ -382,6 +382,11 @@ namespace AscendantRealms
             && (spell.TargetDamage > 0 || spell.StatusEffectToApply?.TargetDamage > 0 || spell.BleedDamagePercent > 0 || spell.StatusEffectToApply?.BleedDamagePercent > 0 || spell.Lifetap
                 || spell.Type == Spell.SpellType.Damage || EffectAliases.ContainsValue(spell.Id ?? ""));
 
+        // Taunts such as Lunar Madness: the game files them under damage, but they only cause threat.
+        internal static bool DealsNoDamage(Spell spell) => spell != null && spell.Type == Spell.SpellType.Damage && spell.TargetDamage <= 0
+            && spell.BleedDamagePercent <= 0 && !spell.Lifetap && !IsGlareOfSoluna(spell) && !EffectAliases.ContainsValue(spell.Id ?? "")
+            && (spell.StatusEffectToApply == null || spell.StatusEffectToApply.TargetDamage <= 0 && spell.StatusEffectToApply.BleedDamagePercent <= 0);
+
         internal static float DamagePercent(int rank) => 7.5f * rank;
         internal static int ManaPercent(int rank) => 8 * rank;
 
@@ -656,7 +661,7 @@ namespace AscendantRealms
                 return null;
             }
             if (!__state.LunarCast) game.RefundStarlight(__state);
-            var result = __state.Best ?? __state.FallbackEvent();
+            var result = __state.Best ?? __state.FallbackEvent() ?? __state.TauntEvent();
             game.ConsumeStormLightning(__state, result);
             game.ObserveNativeDruidResource(__state, result);
             game.ObserveNativeOrbs(__state, result, lunarMadness);
@@ -1169,6 +1174,11 @@ namespace AscendantRealms
                         && (Caster.transform.position - castPosition).sqrMagnitude > 1f;
                 return applied ? new SpellEvent(Spell, Caster, Target, 0, true) : null;
             }
+
+            // A taunt, or the opposite, without damage: the game never lets it be resisted and it leaves nothing to see, so
+            // being cast on a living enemy is its landing.
+            internal SpellEvent TauntEvent() => (Spell.TauntSpell || Spell.JoltSpell || Spell.Aggro < 0) && DealsNoDamage(Spell) && Target?.Myself != null
+                && Target.Myself.Alive && Target.Myself.isNPC && !Friendly(Target.Myself, Caster) ? new SpellEvent(Spell, Caster, Target, 0, true) : null;
 
             private static int ActiveStatusCount(Stats target) => target.StatusEffects?.Count(effect =>
                 effect?.Effect != null && effect.Duration > 0) ?? 0;

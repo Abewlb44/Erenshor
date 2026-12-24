@@ -551,7 +551,7 @@ namespace AscendantRealms
 
         // A dungeon's own tiered piece for one equipment slot that the class can use (contract rewards and the seal shop).
         // The seed picks where the search starts, and the first piece that fits is made. A slot with no piece of the kind
-        // asked for gets the next kind down. Null if the dungeon has none.
+        // asked for gets the next kind down, and if those have none either, the next kind up. Null if the dungeon has none.
         internal static Item ContractPiece(string scene, Item.SlotType slot, int tier, Class playerClass, long seed, PieceKind kind = PieceKind.Trash)
         {
             var table = Array.Find(Tables, entry => entry.Scene == scene);
@@ -562,8 +562,10 @@ namespace AscendantRealms
             if (trash.Length == 0) trash = bosses;
             // Making one piece loads the vanilla items the others are built from.
             if (Drop(table, trash.Concat(bosses).First(), tier, 0) == null) return null;
-            for (; kind >= PieceKind.Trash; kind--)
+            var asked = kind;
+            foreach (var next in Enumerable.Range(0, (int)asked + 1).Reverse().Concat(Enumerable.Range((int)asked + 1, Math.Max(0, (int)PieceKind.Attuned - (int)asked))))
             {
+                kind = (PieceKind)next;
                 var plain = Enumerable.Range(0, Bases.Length);
                 var choices = kind == PieceKind.Trash ? trash.SelectMany(family => plain.Select(entry => (family, entry)))
                     : kind == PieceKind.Boss ? bosses.SelectMany(family => plain.Select(entry => (family, entry)))

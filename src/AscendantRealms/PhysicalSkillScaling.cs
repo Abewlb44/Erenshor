@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 
@@ -22,6 +24,32 @@ namespace AscendantRealms
                 harmony.Patch(method, prefix: PatchMethod(nameof(BeginPhysicalSkill)), finalizer: PatchMethod(nameof(EndPhysicalSkill)));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.DamageMe)),
                 prefix: PatchMethod(nameof(AddSkillStrength)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(UseSkill), nameof(UseSkill.DoSkill), new[] { typeof(Skill), typeof(Character) }),
+                transpiler: PatchMethod(nameof(UseUpgradedAreaSwing)));
+        }
+
+        // Vanilla swings Cleave with the weapon's base damage, so blessing, fusing or tiering the weapon did nothing for it.
+        // The player's area swings take the upgraded damage every other swing uses.
+        internal static int AreaSwingWeapon(Inventory inventory)
+        {
+            int plain = inventory.MH.MyItem.WeaponDmg;
+            return inventory == GameData.PlayerInv && FusionTestSession.IsActive(GameData.PlayerStats) ? Math.Max(plain, inventory.MHDmg) : plain;
+        }
+
+        private static IEnumerable<CodeInstruction> UseUpgradedAreaSwing(IEnumerable<CodeInstruction> instructions)
+        {
+            var code = instructions.ToList();
+            var hand = AccessTools.Field(typeof(Inventory), "MH");
+            var item = AccessTools.Field(typeof(ItemIcon), "MyItem");
+            var damage = AccessTools.Field(typeof(Item), "WeaponDmg");
+            // The same three reads followed by a zero only ask whether a weapon is equipped.
+            var found = Enumerable.Range(0, code.Count - 3).Where(i => code[i].LoadsField(hand) && code[i + 1].LoadsField(item)
+                && code[i + 2].LoadsField(damage) && !code[i + 3].LoadsConstant(0)).ToArray();
+            if (found.Length != 1) throw new InvalidOperationException($"Could not locate the weapon damage of area swings ({found.Length}).");
+            code[found[0]].opcode = OpCodes.Call;
+            code[found[0]].operand = AccessTools.DeclaredMethod(typeof(FusionGameplay), nameof(AreaSwingWeapon));
+            code.RemoveRange(found[0] + 1, 2);
+            return code;
         }
 
         private static void BeginPhysicalSkill(object[] __args, Character ___MyChar)

@@ -235,8 +235,22 @@ namespace AscendantRealms
                 int hits = 0, outside = 0, least = int.MaxValue, most = 0;
                 float bottom = 1f, top = 0f;
                 string worst = "", shown = "";
+                int hand = player.MyInv.MHDmg;
+                if (skill.AESkill)
+                {
+                    int plain = player.MyInv.MH.MyItem.WeaponDmg;
+                    player.MyInv.MHDmg = plain;
+                    var weak = SkillDamageRange(skill, player, null);
+                    player.MyInv.MHDmg = hand;
+                    var own = SkillDamageRange(skill, player, null);
+                    log($"  CLEAVE with {player.MyInv.MH.MyItem.ItemName}: base damage {plain} gives {weak.Low}-{weak.High}, its upgraded {hand} gives {own.Low}-{own.High}");
+                    player.MyInv.MHDmg = plain * 4 + 60;
+                    var great = SkillDamageRange(skill, player, null);
+                    Check(great.Low > weak.High, $"{skill.SkillName}: an upgraded weapon raises it from {weak.Low}-{weak.High} to {great.Low}-{great.High}");
+                }
                 for (int i = 0; i < tries; i++)
                 {
+                    if (skill.AESkill) player.MyInv.MHDmg = player.MyInv.MH.MyItem.WeaponDmg * 4 + 60;
                     if (!foe.Alive || !player.Myself.Alive)
                     {
                         log($"  {skill.SkillName} after {i} tries: enemy alive {foe.Alive}, player alive {player.Myself.Alive}");
@@ -302,6 +316,7 @@ namespace AscendantRealms
                     (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot)) = was;
                 }
                 player.MyInv.TwoHandPrimary = twoHands;
+                player.MyInv.MHDmg = hand;
                 if (learned) user.KnownSkills.Remove(skill);
             }
             DungeonTwists.Force(twistBefore);

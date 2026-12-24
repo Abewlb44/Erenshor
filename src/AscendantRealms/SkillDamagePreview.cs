@@ -21,7 +21,7 @@ namespace AscendantRealms
             && skill.TypeOfSkill == Skill.SkillType.Attack && skill.Id != RecklessStrikeId && !skill.BardSong && !skill.Hum;
 
         private static bool RecklessSkill(Skill skill) => skill != null && skill.Id == RecklessStrikeId && skill.ScaleOffWeapon && skill.PercentDmg == 0f;
-        // One swing of the weapon's base damage at every enemy near you.
+        // Cleave: one swing at every enemy near you.
         private static bool AreaSwingSkill(Skill skill) => skill != null && skill.ScaleOffWeapon && skill.PercentDmg == 0f && skill.AESkill
             && !skill.BardSong && !skill.Hum && RebirthableSkill(skill);
         // Backstab. Only its ascension makes it strike critically: an eighth of the time for each rank.
@@ -81,7 +81,7 @@ namespace AscendantRealms
             var taken = target != null && physical ? ArmorShare(target.MyStats, player) : (Low: 1f, High: 1f);
 
             var swing = !skill.ScaleOffWeapon || skill.PercentDmg != 0f ? (Low: 0, High: 0, Missed: false)
-                : WeaponSwing(player, target?.MyStats ?? player, skill.AESkill ? player.MyInv.MH.MyItem.WeaponDmg : player.MyInv.MHDmg);
+                : WeaponSwing(player, target?.MyStats ?? player, skill.AESkill ? AreaSwingWeapon(player.MyInv) : player.MyInv.MHDmg);
 
             int Swing(int dealt)
             {

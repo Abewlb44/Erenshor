@@ -264,7 +264,7 @@ namespace AscendantRealms
                 check(DungeonContracts.Claim(held, 3, out message), "claimed the Grand Contract: " + message);
                 log("  " + message);
                 check(Count(scroll) == scrolls + 1, $"received the chosen {scroll?.ItemName}");
-                check(reward.Item != null && DungeonLoot.SlotFits(reward.Item.RequiredSlot, held.Slot) && DungeonLoot.IsDungeonGear(reward.Item) == held.Tier >= 1, $"the Grand Contract pays its {held.Slot}, tiered on Heroic Tiers");
+                check(reward.Item != null && DungeonLoot.SlotFits(reward.Item.RequiredSlot, held.Slot) && DungeonLoot.ItemTier(reward.Item) >= 1 == held.Tier >= 1, $"the Grand Contract pays its {held.Slot}, tiered on Heroic Tiers ({reward.Item?.ItemName})");
             }
 
             // Fused pieces, up to +10, each rank dearer than the last.
@@ -272,9 +272,12 @@ namespace AscendantRealms
                 .All(r => DungeonContracts.ShopRankPrices[r] > DungeonContracts.ShopRankPrices[r - 1]
                     && (r == 1 || DungeonContracts.ShopRankPrices[r] - DungeonContracts.ShopRankPrices[r - 1] > DungeonContracts.ShopRankPrices[r - 1] - DungeonContracts.ShopRankPrices[r - 2])),
                 "each fusion rank costs more, by a growing step");
+            check(string.Join(" ", Enumerable.Range(0, 11).Select(DungeonContracts.ShopBase)) == "8 8 10 10 12 12 14 14 16 16 18", "scrolls and pieces cost 8 seals on Normal to 18 on Tier 10");
+            int basic = DungeonContracts.ShopBase(DungeonContracts.ContractTier);
+            check(DungeonContracts.Price(DungeonContracts.Purchase.Scroll) == basic && DungeonContracts.Price(DungeonContracts.Purchase.Piece) == basic, $"a scroll and a piece cost {basic} seals on Tier {DungeonContracts.ContractTier}");
             foreach (int rank in new[] { 3, 10 })
             {
-                int price = DungeonContracts.ShopRankPrices[rank];
+                int price = DungeonContracts.Price(DungeonContracts.Purchase.Piece, rank);
                 seals.SetValue(null, price - 1);
                 check(!DungeonContracts.Buy(DungeonContracts.Purchase.Piece, Item.SlotType.Chest, 0, out message, rank), $"+{rank} refused one seal short: {message}");
                 seals.SetValue(null, price);
@@ -286,7 +289,7 @@ namespace AscendantRealms
             }
             inventory.UpdatePlayerInventory();
 
-            seals.SetValue(null, 30);
+            seals.SetValue(null, 2 * basic + DungeonContracts.ShopEssence + 1);
             var charm = DungeonContracts.ShopItem(DungeonContracts.Purchase.Piece, player, Item.SlotType.Charm, 0);
             int charms = Count(charm);
             check(DungeonContracts.Buy(DungeonContracts.Purchase.Piece, Item.SlotType.Charm, 0, out message), "bought: " + message);
@@ -295,7 +298,7 @@ namespace AscendantRealms
             essence = EquipmentEnchantments.CountEssence(inventory);
             check(DungeonContracts.Buy(DungeonContracts.Purchase.Essence, Item.SlotType.Charm, 0, out message), "bought: " + message);
             check(EquipmentEnchantments.CountEssence(inventory) == essence + DungeonContracts.ShopEssenceCount, "essence bundle arrived");
-            check(DungeonContracts.Seals == 30 - DungeonContracts.ShopPiece - DungeonContracts.Price(DungeonContracts.Purchase.Scroll, 0, 2) - DungeonContracts.ShopEssence, "seals spent");
+            check(DungeonContracts.Seals == 1, "seals spent");
             check(!DungeonContracts.Buy(DungeonContracts.Purchase.Piece, Item.SlotType.Head, 0, out message), "refused without seals: " + message);
             seals.SetValue(null, DungeonContracts.ShopRebirth - 1);
             check(!DungeonContracts.Buy(DungeonContracts.Purchase.Rebirth, Item.SlotType.Head, 0, out message), "refused a Rebirth Scroll one seal short: " + message);
@@ -1266,6 +1269,13 @@ namespace AscendantRealms
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }
+            // curses=1: every curse on a real elite, and the contract page with their texts, then stop.
+            if (settings.TryGetValue("curses", out var curseSetting) && curseSetting == "1")
+            {
+                foreach (var step in CurseTest.Steps(scene, player, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // spellxp=1: which spells and keystones earn spell XP when really cast, then stop.
             if (settings.TryGetValue("spellxp", out var experienceSetting) && experienceSetting == "1")
             {
@@ -1355,6 +1365,22 @@ namespace AscendantRealms
                 }
                 atlasPlugin.ShowMapForTest(-1, null);
                 Check(true, "map pictures taken");
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            // tooltips=1: every line of every item's text shows, and hotbar text closes when the mouse leaves, then stop.
+            if (settings.TryGetValue("tooltips", out var tooltipSetting) && tooltipSetting == "1")
+            {
+                foreach (var step in TooltipTest.Steps(scene, tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            // classgear=1: what each class alone can wear, in the game's own items and in tiered gear, then stop.
+            if (settings.TryGetValue("classgear", out var classSetting) && classSetting == "1")
+            {
+                foreach (var step in ClassGearTest.Steps(log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

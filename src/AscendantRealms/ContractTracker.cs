@@ -120,6 +120,7 @@ namespace AscendantRealms
             line ??= new GUIStyle(theme.Column) { wordWrap = false, clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft };
             right ??= new GUIStyle(line) { alignment = TextAnchor.MiddleRight };
             var panel = Panel;
+            if (!dragging && HoverText.Over(panel)) return;
             var tint = GUI.contentColor;
             var fill = GUI.color;
             skin.Panel(panel);

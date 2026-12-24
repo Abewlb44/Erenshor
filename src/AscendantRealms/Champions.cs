@@ -11,6 +11,7 @@ namespace AscendantRealms
     // Champions: about one ordinary enemy in twenty, in every dungeon and outdoor zone, is a champion. It is a little larger,
     // tinted, has 80% more health and hits 20% harder, and has a trait of its own (sometimes two from level 20). It gives two
     // and a half times the experience, three times the gold and a much better chance of gear.
+    // From level 8, half of them also carry one of the curses of the dungeon contracts (EnemyCurses).
     // In co-op the zone owner chooses them and runs their traits; the others are told which enemies they are.
     internal static class Champions
     {
@@ -19,8 +20,8 @@ namespace AscendantRealms
 
         internal const float Chance = .05f, Health = 1.8f, Damage = 1.2f, FrenzyDamage = 1.25f, FrenzyDelay = .6f, FrenzyBelow = .4f,
             ExperienceFactor = 2.5f, WardShare = .25f, WardAbsorb = .8f, VampireHeal = .02f, SplitHealth = .35f, GearChance = .6f, OutdoorGearChance = .3f;
-        private const int MinimumLevel = 3, TwoTraitLevel = 20, GoldFactor = 3;
-        private const float TwoTraitChance = .35f, Size = 1.2f;
+        private const int MinimumLevel = 3, TwoTraitLevel = 20, GoldFactor = 3, CurseLevel = 8;
+        private const float TwoTraitChance = .35f, Size = 1.2f, CurseChance = .5f;
         // The roaming warlord of a zone event is a champion with two traits, far more health and twice a champion's experience.
         internal const float WarlordHealth = 3.5f, WarlordExperience = 5f;
         private const float WarlordSize = 1.35f, SecretSize = 1.5f;
@@ -45,6 +46,7 @@ namespace AscendantRealms
         private sealed class State
         {
             internal Trait Traits;
+            internal DungeonTrials.Curse Curse;
             internal float Ward, NextRing;
             internal int Bonus;
             internal bool Announced, WardBroken;
@@ -93,6 +95,11 @@ namespace AscendantRealms
         internal static string OwnName(Character character) => IsSecret(character) ? SecretBosses.In(character.gameObject.scene.name)?.Name : IsWorld(character) ? WorldBoss.NameIn(character.gameObject.scene.name) : null;
         internal static bool IsChampion(LootTable loot) => loot != null && Living.Count > 0 && IsChampion(loot.GetComponent<Character>());
         internal static Trait TraitsOf(Character character) => character != null && Living.TryGetValue(character, out var state) ? state.Traits : Trait.None;
+        internal static DungeonTrials.Curse CurseOf(Character character) => cursed > 0 && Living.TryGetValue(character, out var state) ? state.Curse : DungeonTrials.Curse.None;
+        internal static void CurseForTest(Character character, DungeonTrials.Curse curse) { if (Living.TryGetValue(character, out var state)) { state.Curse = curse; state.Announced = false; cursed++; } }
+        // How many here were given a curse.
+        private static int cursed;
+        internal static bool AnyCursed => cursed > 0;
         internal static float WardOf(Character character) => character != null && Living.TryGetValue(character, out var state) ? state.Ward : 0f;
         internal static float DropChance(LootTable loot, float usual) => IsChampion(loot) ? Math.Max(usual, GearChance) : usual;
 
@@ -188,6 +195,7 @@ namespace AscendantRealms
             Splits.Clear();
             SplitQueue.Clear();
             NewSplits.Clear();
+            cursed = 0;
             scene = 0;
         }
 
@@ -204,7 +212,7 @@ namespace AscendantRealms
                 if (character?.MyStats == null || character.MyNPC == null || character.MyStats.CurrentMaxHP <= 0 || !character.Alive || npc.NamePlate == null) continue;
                 Seen.Add(npc.GetInstanceID());
                 if (!owner || UnityEngine.Random.value >= DungeonTwists.ChampionChance(Chance) || !Eligible(npc, character, active.name)) continue;
-                Promote(character, Roll(character));
+                Promote(character, Roll(character), curse: RollCurse(character));
             }
         }
 
@@ -217,6 +225,9 @@ namespace AscendantRealms
             choices.Remove(first);
             return first | choices[UnityEngine.Random.Range(0, choices.Count)];
         }
+
+        private static DungeonTrials.Curse RollCurse(Character character) => character.MyStats.Level < CurseLevel || UnityEngine.Random.value >= CurseChance
+            ? DungeonTrials.Curse.None : EnemyCurses.ForElites[UnityEngine.Random.Range(0, EnemyCurses.ForElites.Length)];
 
         // New enemies cannot be shared with a co-op party, so champions only split when you play alone.
         private static bool CanSplit(Character character) => !CoopInvites.Running
@@ -233,20 +244,21 @@ namespace AscendantRealms
             character.transform.localScale /= warlord ? WarlordSize : Size;
         }
 
-        internal static void Promote(Character character, Trait traits, float health = 0f)
+        internal static void Promote(Character character, Trait traits, float health = 0f, DungeonTrials.Curse curse = DungeonTrials.Curse.None)
         {
             if (character == null || traits == Trait.None || Living.ContainsKey(character)) return;
             var stats = character.MyStats;
             ScaleHealth(stats, health > 0f ? health : (traits & Trait.Warlord) != 0 ? WarlordHealth : Health);
-            var state = Mark(character, traits);
+            var state = Mark(character, traits, curse);
             if ((traits & Trait.Warded) != 0) state.Ward = stats.CurrentMaxHP * WardShare;
             if ((traits & Trait.Splitting) != 0) state.Prefab = PrefabOf(character.MyNPC, out _);
         }
 
         // What every player in the zone needs: the experience (each game awards its own player) and the looks.
-        private static State Mark(Character character, Trait traits)
+        private static State Mark(Character character, Trait traits, DungeonTrials.Curse curse)
         {
-            var state = Living[character] = new State { Traits = traits };
+            var state = Living[character] = new State { Traits = traits, Curse = curse };
+            if (curse != DungeonTrials.Curse.None) cursed++;
             Seen.Add(character.MyNPC != null ? character.MyNPC.GetInstanceID() : 0);
             bool warlord = (traits & Trait.Warlord) != 0, secret = (traits & Trait.Secret) != 0, world = (traits & Trait.World) != 0;
             // A world boss gives its experience to everyone at the end instead.
@@ -315,7 +327,7 @@ namespace AscendantRealms
                     : (state.Traits & Trait.World) != 0 ? WorldBoss.FullNameIn(character.gameObject.scene.name) : null;
                 // The game rewrites the name now and then.
                 if (plate != null && plate.text.IndexOf('\n') < 0)
-                    plate.text = $"{own ?? plate.text}\n<size=75%><color=#{ColorUtility.ToHtmlStringRGB(Color.Lerp(ColorOf(state.Traits), Color.white, .25f))}>{Rank(state.Traits)}</color></size>";
+                    plate.text = $"{own ?? plate.text}\n<size=75%><color=#{ColorUtility.ToHtmlStringRGB(Color.Lerp(ColorOf(state.Traits), Color.white, .25f))}>{Rank(state.Traits)}</color>{(state.Curse == DungeonTrials.Curse.None ? "" : $" <color=#DB8CF2>· {state.Curse}</color>")}</size>";
                 if (Time.time >= state.NextRing && distance < 40f)
                 {
                     state.NextRing = Time.time + 1.5f;
@@ -323,7 +335,7 @@ namespace AscendantRealms
                 }
                 if (state.Announced || distance > 30f || npc?.CurrentAggroTarget == null && GameData.PlayerControl?.CurrentTarget != character) continue;
                 state.Announced = true;
-                UpdateSocialLog.LogAdd($"{Rank(state.Traits)}: {own ?? DungeonClear.BossName(npc)}. {Explain(state.Traits)}", "yellow");
+                UpdateSocialLog.LogAdd($"{Rank(state.Traits)}: {own ?? DungeonClear.BossName(npc)}. {Explain(state.Traits)}{(state.Curse == DungeonTrials.Curse.None ? "" : $" {state.Curse}: {EnemyCurses.DescribeOne(state.Curse)}")}", "yellow");
             }
         }
 
@@ -465,11 +477,11 @@ namespace AscendantRealms
             return entity == null || entityId == null ? -1 : Convert.ToInt32(entityId.GetValue(entity), CultureInfo.InvariantCulture);
         }
 
-        // CHAMP|scene|number:traits,number:traits...
+        // CHAMP|scene|number:traits,number:traits:curse...
         private static void Broadcast(string zone)
         {
-            var list = Living.Where(pair => pair.Key != null && pair.Key.Alive).Select(pair => (Id: EntityOf(pair.Key), pair.Value.Traits)).Where(entry => entry.Id >= 0)
-                .Select(entry => FormattableString.Invariant($"{entry.Id}:{(int)entry.Traits}")).ToArray();
+            var list = Living.Where(pair => pair.Key != null && pair.Key.Alive).Select(pair => (Id: EntityOf(pair.Key), pair.Value.Traits, pair.Value.Curse)).Where(entry => entry.Id >= 0)
+                .Select(entry => FormattableString.Invariant($"{entry.Id}:{(int)entry.Traits}{(entry.Curse == DungeonTrials.Curse.None ? "" : ":" + (int)entry.Curse)}")).ToArray();
             if (list.Length == 0) return;
             foreach (string friend in DungeonClear.PlayersHere(zone)) CoopTrade.SendZone(friend, "CHAMP", zone, string.Join(",", list));
         }
@@ -480,10 +492,17 @@ namespace AscendantRealms
             foreach (var entry in (text ?? "").Split(','))
             {
                 var parts = entry.Split(':');
-                if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)
+                if ((parts.Length == 2 || parts.Length == 3) && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)
                     && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int traits) && traits > 0 && traits < 128) result[id] = (Trait)traits;
             }
             return result;
+        }
+
+        internal static DungeonTrials.Curse CurseIn(string text, int id)
+        {
+            var parts = (text ?? "").Split(',').Select(entry => entry.Split(':')).FirstOrDefault(entry => entry.Length == 3 && entry[0] == id.ToString(CultureInfo.InvariantCulture));
+            return parts != null && int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int curse) && EnemyCurses.ForElites.Contains((DungeonTrials.Curse)curse)
+                ? (DungeonTrials.Curse)curse : DungeonTrials.Curse.None;
         }
 
         internal static void Receive(string from, string[] parts)
@@ -498,7 +517,8 @@ namespace AscendantRealms
                 if (npc == null || npc.gameObject.scene != active || npc.SimPlayer) continue;
                 var character = npc.GetComponent<Character>();
                 if (character?.MyStats == null || character.MyNPC == null || !character.Alive || Living.ContainsKey(character)) continue;
-                if (named.TryGetValue(EntityOf(npc), out var traits)) Mark(character, traits);
+                int id = EntityOf(npc);
+                if (named.TryGetValue(id, out var traits)) Mark(character, traits, CurseIn(parts[2], id));
             }
         }
     }

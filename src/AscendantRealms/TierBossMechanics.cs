@@ -245,6 +245,8 @@ namespace AscendantRealms
                 prefix: new HarmonyMethod(typeof(TierBossMechanics), nameof(EmpowerPhysical)));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.MagicDamageMe)),
                 prefix: new HarmonyMethod(typeof(TierBossMechanics), nameof(EmpowerMagic)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.MagicDamageMe)),
+                prefix: new HarmonyMethod(typeof(TierBossMechanics), nameof(HoldBlow)) { priority = Priority.Last });
         }
 
         private static float Boost(Character source)
@@ -600,16 +602,31 @@ namespace AscendantRealms
             return offset.magnitude;
         }
 
+        // A share of the player's health. What makes enemies hit harder on Heroic Tiers must not raise it: it once turned 15% into
+        // twice the player's health. What protects the player still counts.
+        private static int blow;
+        private static void HoldBlow(Character __instance, ref int __0, ref int __5)
+        {
+            if (!Resolving || blow <= 0 || __instance != GameData.PlayerStats?.Myself) return;
+            __0 = Math.Min(__0, blow);
+            __5 = Math.Min(__5, blow);
+        }
+
+        internal static int Blow(Stats player, int percent, Character source)
+        {
+            int damage = blow = Mathf.Max(1, player.CurrentMaxHP * percent / 100);
+            Resolving = true;
+            try { player.Myself.MagicDamageMe(damage, false, GameData.DamageType.Magic, source, 0f, damage); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Boss mechanic: " + exception.Message); }
+            finally { Resolving = false; blow = 0; }
+            return damage;
+        }
+
         private static void HitMe(Stats player, int percent, string boss, string name, bool quiet = false)
         {
             var me = player.Myself;
             if (me == null || !me.Alive || percent <= 0) return;
-            int damage = Mathf.Max(1, player.CurrentMaxHP * percent / 100);
-            var source = FindBoss(boss) ?? me;
-            Resolving = true;
-            try { me.MagicDamageMe(damage, false, GameData.DamageType.Magic, source, 0f, damage); }
-            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Boss mechanic: " + exception.Message); }
-            finally { Resolving = false; }
+            int damage = Blow(player, percent, FindBoss(boss) ?? me);
             if (!quiet) UpdateSocialLog.LogAdd($"{boss}'s {name} hits you for {damage}.", "red");
             BlowLanded?.Invoke(boss);
         }

@@ -173,6 +173,38 @@ namespace AscendantRealms
                 + (clarification.Length == 0 ? "" : "\n" + clarification);
         }
 
+        // Where the next text in the same row starts, in the label's own space.
+        private static float NextColumn(object panel, TMP_Text label)
+        {
+            var window = panel is CompareEquipment compare ? compare.transform
+                : ((GameObject)AccessTools.Field(typeof(ItemInfoWindow), "ParentWindow").GetValue(panel)).transform;
+            var rect = label.rectTransform.rect;
+            float next = float.PositiveInfinity;
+            foreach (var other in window.GetComponentsInChildren<TMP_Text>())
+            {
+                if (other == label || !other.isActiveAndEnabled || string.IsNullOrWhiteSpace(other.text)) continue;
+                if (!(panel is CompareEquipment) && other.GetComponentInParent<CompareEquipment>() != null) continue;
+                other.ForceMeshUpdate();
+                var low = label.transform.InverseTransformPoint(other.transform.TransformPoint(other.textBounds.min));
+                var high = label.transform.InverseTransformPoint(other.transform.TransformPoint(other.textBounds.max));
+                if (low.y < rect.center.y && high.y > rect.center.y && low.x > rect.xMin + label.margin.x + 8f) next = Mathf.Min(next, low.x);
+            }
+            return next;
+        }
+
+        // How far the shown stats run into the text beside them; for the live test.
+        internal static float StatOverlapForTest(ItemInfoWindow window)
+        {
+            float most = float.NegativeInfinity;
+            foreach (string name in PrimaryStatLabels.Skip(1))
+                if (ItemStatLabels[name]?.GetValue(window) is TMP_Text label && label.text.Contains("("))
+                {
+                    label.ForceMeshUpdate();
+                    most = Mathf.Max(most, label.textBounds.max.x - NextColumn(window, label));
+                }
+            return most;
+        }
+
         private static void ShowBracketedItemStats(object panel, Dictionary<string, FieldInfo> labels, Item item, int quality,
             EquipmentEnchantments.Kind kind, int tier, EquipmentEnchantments.Primary primary)
         {
@@ -189,7 +221,7 @@ namespace AscendantRealms
                     margins.y = margins.w = 0f;
                     label.margin = margins;
                 }
-                float width = rect.width - label.margin.x - label.margin.z;
+                float width = Mathf.Min(rect.width - label.margin.x - label.margin.z, NextColumn(panel, label) - rect.xMin - label.margin.x - 5f);
                 float height = rect.height - label.margin.y - label.margin.w;
                 float scale = Mathf.Min(width > 0f ? width / preferred.x : 1f, height > 0f ? height / preferred.y : 1f);
                 label.text = scale < 1.05f
@@ -435,10 +467,20 @@ namespace AscendantRealms
                 float width = Mathf.Max(20f, window.rect.width - 4f * Padding);
                 body.text = text;
                 sectionTitle.text = heading;
-                float contentHeight = Mathf.Ceil(body.GetPreferredValues(text, width, float.PositiveInfinity).y) + Padding;
-                float maximumHeight = owner == null ? 105f : 170f;
-                float available = canvas == null ? maximumHeight : canvas.rect.height - contentStart - 4f * Padding;
-                float viewHeight = Mathf.Min(contentHeight, Mathf.Clamp(available, 72f, maximumHeight));
+                // Every line shows: the panel grows as far as the screen allows, then the text gets smaller. Two worn items to
+                // compare with stand above each other, so each has half the screen.
+                var screen = canvas != null ? canvas : window.GetComponentInParent<Canvas>()?.rootCanvas.transform as RectTransform;
+                float tallest = screen == null ? 480f : owner != null ? screen.rect.height : screen.rect.height / 2f;
+                float available = Mathf.Max(72f, tallest - contentStart - 4f * Padding);
+                float contentHeight, size = sourceStyle.fontSize;
+                do
+                {
+                    body.fontSize = size;
+                    contentHeight = Mathf.Ceil(body.GetPreferredValues(text, width, float.PositiveInfinity).y) + Padding;
+                    size -= .5f;
+                }
+                while (contentHeight > available && size >= sourceStyle.fontSize * .7f);
+                float viewHeight = Mathf.Min(contentHeight, available);
                 float fullHeight = Mathf.Max(window.rect.height, contentStart + viewHeight + Padding);
                 float extra = fullHeight - window.rect.height;
 

@@ -15,8 +15,9 @@ namespace AscendantRealms
         internal const float StatScrollBaseChance = .0224f;
         private const int CoreStatCount = (int)AtlasStat.Charisma - (int)AtlasStat.Strength + 1;
         private const int MaxStatScrollTier = 10;
-        // A scroll being read while the game closed was written down with what it gave then.
-        private static readonly int[] EarlierScrollAwards = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20 };
+        private static readonly int[] StatScrollAwards = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20 };
+        // For a short while scrolls gave 8 to 18. One being read while the game closed was written down with what it gave then.
+        private static int EarlierScrollAward(int tier) => 8 + 2 * (tier / 2);
         // Strength, Endurance, Dexterity, Agility, Intelligence, Wisdom, Charisma.
         private static readonly float[] StatScrollHues = { .015f, .115f, .34f, .49f, .61f, .77f, .91f };
         private readonly Item[] statScrolls = new Item[CoreStatCount * (MaxStatScrollTier + 1)];
@@ -47,7 +48,7 @@ namespace AscendantRealms
             return true;
         }
 
-        internal static int StatScrollAward(int tier) => 8 + 2 * (Mathf.Clamp(tier, 0, MaxStatScrollTier) / 2);
+        internal static int StatScrollAward(int tier) => StatScrollAwards[Mathf.Clamp(tier, 0, MaxStatScrollTier)];
 
         private static AtlasStat ScrollStat(int index) => AtlasStat.Strength + index;
 
@@ -314,7 +315,7 @@ namespace AscendantRealms
             }
             else throw new InvalidDataException("Invalid stat scroll receipt.");
             if (index < 0 || index >= CoreStatCount || tier < 0 || tier > MaxStatScrollTier
-                || award != StatScrollAward(tier) && award != EarlierScrollAwards[tier] || prior < 0 || originalCount < 1)
+                || award != StatScrollAward(tier) && award != EarlierScrollAward(tier) || prior < 0 || originalCount < 1)
                 throw new InvalidDataException("Invalid stat scroll receipt.");
             int next = checked(prior + award);
             int[] totals = LoadStatScrollTotals(path);

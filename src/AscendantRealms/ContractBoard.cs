@@ -324,8 +324,8 @@ public partial class AscendantRealmsPlugin
             for (int i = 0; i < slots.Length; i++)
                 ShopEntry(i % 2 * column, y + i / 2 * entry, column, DungeonContracts.Purchase.Piece, slots[i], 0, DungeonContracts.SlotName(slots[i]), null, player);
             y += (slots.Length + 1) / 2 * entry;
-            Header(tier >= 1 ? $"Stat scrolls · permanent, at Heroic Tier {tier} strength. Cheaper here: {AreaRewards.StatNames(DungeonContracts.OfferScene)}"
-                : $"Stat scrolls · permanent, stronger on Heroic Tiers. Cheaper here: {AreaRewards.StatNames(DungeonContracts.OfferScene)}");
+            Header(tier >= 1 ? $"Stat scrolls · permanent, at Heroic Tier {tier} strength."
+                : "Stat scrolls · permanent, stronger on Heroic Tiers.");
             for (int i = 0; i < stats; i++)
                 ShopEntry(i % 2 * column, y + i / 2 * entry, column, DungeonContracts.Purchase.Scroll, slots[0], i, FusionGameplay.StatScrollStatName(i), null, player);
             y += (stats + 1) / 2 * entry;
@@ -343,7 +343,7 @@ public partial class AscendantRealmsPlugin
     {
         var item = ShopStock(what, player, slot, stat);
         int rank = what == DungeonContracts.Purchase.Piece ? DungeonContracts.ShopRank(item, shopRank) : 0;
-        int price = DungeonContracts.Price(what, rank, stat);
+        int price = DungeonContracts.Price(what, rank);
         RewardCell(x + 3, y, item, rank > 0 ? "+" + rank : corner, EquipmentFusion.StandardQuality(rank));
         float left = x + Cell + 11, room = width - Cell - 11 - 92;
         Text(new Rect(left, y, room, 21), title, detail, AtlasBoardSkin.Light);

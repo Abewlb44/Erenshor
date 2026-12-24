@@ -139,8 +139,14 @@ namespace AscendantRealms
         // The share of a hit that the twist and the run's curses let through to this enemy.
         internal static float Taken(Character target)
         {
-            if (Mask == 0 || target is null || !Foes.TryGetValue(target, out bool boss)) return 1f;
-            float factor = DungeonTrials.EnemyTaken(target);
+            if (target is null) return 1f;
+            return EnemyCurses.Taken(target) * TwistTaken(target);
+        }
+
+        private static float TwistTaken(Character target)
+        {
+            if (Mask == 0 || !Foes.TryGetValue(target, out bool boss)) return 1f;
+            float factor = 1f;
             if (Has(Twist.Fortified)) factor *= FortifiedDamage;
             if (Has(Twist.Tyrannical) && boss) factor *= TyrantGuard;
             return factor;
@@ -154,14 +160,14 @@ namespace AscendantRealms
             float factor = 1f;
             if (attacks)
             {
-                factor *= DungeonTrials.EnemyDamage(target);
+                // Curses change hits by themselves (EnemyCurses).
                 if (Has(Twist.Brutal)) factor *= BrutalDamage;
                 if (Has(Twist.Tyrannical) && boss) factor *= TyrantDamage;
                 if (Has(Twist.Desperate) && attacker.MyStats.CurrentHP < attacker.MyStats.CurrentMaxHP * DesperateBelow) factor *= DesperateDamage;
             }
             else
             {
-                factor *= Taken(target);
+                factor *= TwistTaken(target);
             }
             if (factor == 1f) return;
             damage = Math.Max(1, Mathf.RoundToInt(damage * factor));
@@ -169,14 +175,6 @@ namespace AscendantRealms
         }
 
         internal static bool Knows(Character foe) => foe != null && Foes.ContainsKey(foe);
-
-        // A dungeon contract's curse: the dead enemy's friends recover.
-        internal static void HealNear(Character dead, float radius, float share)
-        {
-            if (dead == null || !Foes.ContainsKey(dead)) return;
-            foreach (var foe in Foes.Keys.Where(one => one != null && one != dead && one.Alive && one.MyStats != null && Vector3.Distance(one.transform.position, dead.transform.position) <= radius).ToArray())
-                foe.MyStats.HealMe(Math.Max(1, Mathf.RoundToInt(foe.MyStats.CurrentMaxHP * share)));
-        }
 
         private static void AfterHit(Character __instance, int __0, Character __3)
         {

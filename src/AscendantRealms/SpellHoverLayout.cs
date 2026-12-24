@@ -45,9 +45,16 @@ namespace AscendantRealms
             text.fontSizeMin = largest * .55f;
         }
 
+        // Giving the box its own size back also puts it back where it opened: the game had already moved it off the screen.
+        private static void CloseSpellHover()
+        {
+            ResetSpellHover();
+            if (GameData.Misc?.SpellTT != null) GameData.Misc.SpellTT.transform.position = new Vector3(-1000f, 0f, -1000f);
+        }
+
         private static void ResetSpellHover()
         {
-            if (active != null) active.hoveredHotkey = null;
+            if (active != null) active.hoveredHotkey = active.pointedHotkey = null;
             var text = GameData.Misc?.SpellDesc;
             if (text == null || !spellHoverStyles.TryGetValue(text, out var native)) return;
             native.RestoreBox();

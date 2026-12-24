@@ -6,13 +6,15 @@ using UnityEngine;
 namespace AscendantRealms
 {
     // Signature pieces: each tiered dungeon's bosses can drop, at every Heroic Tier, one piece made for each class. Each
-    // carries a build effect that strengthens one part of that class's kit (a Paladin branch, a Reaver role, a Druid
+    // is of three kinds: a weapon (or shield or off-hand), a piece of armor and a piece of jewelry, so any tier can dress a
+    // class. Each carries a build effect that strengthens one part of that class's kit (a Paladin branch, a Reaver role, a Druid
     // keystone kind, a spell school, damage over time, Windblade skills...) plus two stats that class leans on. Each class
     // has eight effects; which one a dungeon's piece carries changes from tier to tier and from dungeon to dungeon, so
     // different dungeons push different builds.
     internal static partial class DungeonLoot
     {
-        internal const int SignatureEntry = 300;
+        // Saved in item IDs: at first a tier had one kind per class (300 to 306); the other two kinds follow the pet pieces.
+        internal const int SignatureEntry = 300, SignatureMoreEntry = 350, SignatureKinds = 3;
         internal const float SignatureDropChance = .2f, OwnClassSignatureShare = .7f;
 
         // Append only: a signature's class is saved as its position here.
@@ -114,14 +116,21 @@ namespace AscendantRealms
             new[] { TwoHandedBase, 0, 3, DaggerBase }, new[] { 1, 2, 5 }, new[] { DaggerBase, 0, 3, 2 }
         };
 
-        internal static bool IsSignature(int entry) => entry >= SignatureEntry && entry < SignatureEntry + SignatureClasses.Length;
-        internal static int SignatureClass(int entry) => entry - SignatureEntry;
+        internal static bool IsSignature(int entry) => entry >= SignatureEntry && entry < SignatureEntry + SignatureClasses.Length
+            || entry >= SignatureMoreEntry && entry < SignatureMoreEntry + (SignatureKinds - 1) * SignatureClasses.Length;
+        internal static int SignatureClass(int entry) => entry >= SignatureMoreEntry ? (entry - SignatureMoreEntry) % SignatureClasses.Length : entry - SignatureEntry;
+        // 0 is the kind the tier always had.
+        private static int SignatureTurn(int entry) => entry >= SignatureMoreEntry ? 1 + (entry - SignatureMoreEntry) / SignatureClasses.Length : 0;
+        private static int SignatureEntryOf(int classIndex, int turn) => turn == 0 ? SignatureEntry + classIndex
+            : SignatureMoreEntry + (turn - 1) * SignatureClasses.Length + classIndex;
+        private static IEnumerable<int> SignatureEntries(int classIndex) => Enumerable.Range(0, SignatureKinds).Select(turn => SignatureEntryOf(classIndex, turn));
+        private static IEnumerable<int> AllSignatureEntries => Enumerable.Range(0, SignatureClasses.Length).SelectMany(SignatureEntries);
 
-        // Which of its class's eight effects a dungeon's piece carries at a tier.
-        private static Signature SignatureOf(DungeonTable table, int tier, int classIndex)
+        // Which of its class's eight effects a dungeon's piece carries at a tier: another for each of the three kinds.
+        private static Signature SignatureOf(DungeonTable table, int tier, int classIndex, int turn = 0)
         {
             var catalog = SignatureCatalog[classIndex];
-            int index = (Array.IndexOf(Tables, table) * 3 + tier * 5 + classIndex) % catalog.Length;
+            int index = (Array.IndexOf(Tables, table) * 3 + tier * 5 + classIndex + turn * 3) % catalog.Length;
             return catalog[index];
         }
 
@@ -137,11 +146,11 @@ namespace AscendantRealms
             return table.Families.Length - 1;
         }
 
-        // A weapon on tiers 1, 4, 7 and 10; armor and jewelry between, never the same kind twice in a row.
+        // The first of a tier's three is a weapon on tiers 1, 4, 7 and 10, and armor and jewelry between.
         private static int SignatureGear(DungeonTable table, int tier, int entry)
         {
             int classIndex = SignatureClass(entry), seed = Array.IndexOf(Tables, table) + classIndex;
-            switch ((tier - 1) % 3)
+            switch ((tier - 1 + SignatureTurn(entry)) % 3)
             {
                 case 0:
                     var weapons = SignatureWeapons[classIndex];
@@ -154,7 +163,7 @@ namespace AscendantRealms
         private static void ApplySignature(Item item, DungeonTable table, int tier, int visualTier, int entry, int gear, Item template)
         {
             int classIndex = SignatureClass(entry);
-            var signature = SignatureOf(table, tier, classIndex);
+            var signature = SignatureOf(table, tier, classIndex, SignatureTurn(entry));
             string className = SignatureClasses[classIndex];
             item.RareItem = true;
             if (templates.TryGetValue("Vithean Sea Salt Ring", out Item everyone))
@@ -172,13 +181,30 @@ namespace AscendantRealms
             int own = Array.IndexOf(SignatureClasses, player?.CharacterClass?.DisplayName);
             int classIndex = own >= 0 && UnityEngine.Random.value < OwnClassSignatureShare ? own
                 : UnityEngine.Random.Range(0, SignatureClasses.Length);
-            return Drop(table, SignatureFamily(table), tier, SignatureEntry + classIndex);
+            return Drop(table, SignatureFamily(table), tier, SignatureEntryOf(classIndex, UnityEngine.Random.Range(0, SignatureKinds)));
         }
 
-        internal static Item SignaturePiece(string scene, int tier, int classIndex)
+        // For the live test: how often a boss drops one, and that the three kinds come equally often.
+        internal static bool SignatureRollsForTest(int tier, Stats player, int kills, out string text)
+        {
+            int own = 0;
+            var turns = new int[SignatureKinds];
+            for (int i = 0; i < kills; i++)
+            {
+                if (!(RollSignature(Tables[i % Tables.Length], tier, player) is Item item) || !Decode(item.Id, out _, out _, out _, out int entry, out _)) continue;
+                turns[SignatureTurn(entry)]++;
+                if (SignatureClasses[SignatureClass(entry)] == player.CharacterClass.DisplayName) own++;
+            }
+            int all = turns.Sum();
+            float chance = DungeonTwists.SignatureChance(SignatureDropChance);
+            text = $"{kills} boss kills gave {all} signatures ({(float)all / kills:P1}, wanted {chance:P0}), kinds {string.Join("/", turns)}, {(float)own / Math.Max(1, all):P0} for the own class";
+            return Mathf.Abs((float)all / kills - chance) < .03f && turns.All(count => count > all * .27f && count < all * .4f) && own > all * .68f;
+        }
+
+        internal static Item SignaturePiece(string scene, int tier, int classIndex, int turn = 0)
         {
             var table = Array.Find(Tables, candidate => candidate.Scene == scene);
-            return table == null || tier < 1 || tier > table.Tiers.Length ? null : Drop(table, SignatureFamily(table), tier, SignatureEntry + classIndex);
+            return table == null || tier < 1 || tier > table.Tiers.Length ? null : Drop(table, SignatureFamily(table), tier, SignatureEntryOf(classIndex, turn));
         }
 
         // Equipped signature effects, refreshed with the affixes.
@@ -206,7 +232,7 @@ namespace AscendantRealms
                 if (IsPetGear(entry)) AddPetPiece(tier, entry, power);
                 if (!IsSignature(entry)) continue;
                 int classIndex = SignatureClass(entry);
-                var signature = SignatureOf(table, tier, classIndex);
+                var signature = SignatureOf(table, tier, classIndex, SignatureTurn(entry));
                 activeSignatures.Add((signature, SignaturePercent(signature, tier) * power));
                 foreach (var stat in SignatureStats[classIndex]) SignatureAtlasTotals[(int)stat] += SignatureStatAmount(tier) * power;
             }

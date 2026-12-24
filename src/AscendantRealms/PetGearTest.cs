@@ -22,7 +22,7 @@ namespace AscendantRealms
                     {
                         if (table.Families[family].Boss)
                         {
-                            for (int entry = 0; entry < PetEntry + PetStatCount * PetProcCount; entry++)
+                            for (int entry = 0; entry < SignatureMoreEntry + (SignatureKinds - 1) * SignatureClasses.Length; entry++)
                                 { pieces++; if (!seen.Add(Mix(family, entry, ""))) clashes++; }
                             continue;
                         }
@@ -73,9 +73,27 @@ namespace AscendantRealms
     // speed, critical hits, leech and all five procs from worn pet gear, and loses them when it comes off.
     internal static class PetGearTest
     {
+        // What the pet lost and to whom, should it die in the middle of the test.
+        private static Character watched;
+        private static readonly List<string> Lost = new List<string>();
+        private static void BeforeLoss(Character __instance, out int __state) => __state = __instance != null && __instance == watched ? __instance.MyStats.CurrentHP : int.MinValue;
+        private static void AfterLoss(Character __instance, int __state, Character __3, System.Reflection.MethodBase __originalMethod)
+        {
+            if (__state == int.MinValue || __instance.MyStats.CurrentHP >= __state) return;
+            if (Lost.Count > 7) Lost.RemoveAt(0);
+            Lost.Add($"{Time.time:0.00} {__originalMethod.Name} by {__3?.MyStats?.MyName} [{EnemyCurses.On(__3)}] {__state} -> {__instance.MyStats.CurrentHP}");
+        }
+        private static void OnDeath(Character __instance)
+        {
+            if (__instance == watched && watched != null) Lost.Add($"{Time.time:0.00} DEATH at {__instance.MyStats.CurrentHP} of {__instance.MyStats.CurrentMaxHP}: " + string.Join(" < ", new System.Diagnostics.StackTrace(1).GetFrames().Take(6).Select(frame => frame.GetMethod()?.DeclaringType?.Name + "." + frame.GetMethod()?.Name)));
+        }
+
         internal static IEnumerable<object> Steps(Stats player, Action<string> log, Action<bool, string> Check)
         {
             Champions.Paused = true;
+            // Another level than the character's own, for this run only.
+            int ownLevel = player.Level;
+            if (int.TryParse(Environment.GetEnvironmentVariable("ASCENDANT_REALMS_TEST_LEVEL"), out int wantedLevel) && wantedLevel > 0) { player.Level = wantedLevel; player.CalcStats(); log($"  played at level {wantedLevel}"); }
             var mixes = DungeonLoot.CountSharedMixes();
             log($"Mixes: {mixes.Pieces} pieces, {mixes.Clashes} shared; promoted vanilla {mixes.Promoted}, {mixes.PromotedClashes} shared; largest enemy gear pool {mixes.LargestPool}");
             Check(mixes.Clashes == 0, $"no two generated pieces of a dungeon tier share a mix ({mixes.Clashes} of {mixes.Pieces})");
@@ -107,6 +125,12 @@ namespace AscendantRealms
             void Bond(string when) => log($"  {when}: pet alive {pet != null && pet.Alive}, health {(pet != null ? pet.MyStats.CurrentHP : 0)}, mastered {pet != null && pet.Master == caster}, "
                 + $"current {FusionGameplay.ActiveCompanion(caster) == pet}; enemies " + string.Join(", ", foes.Select(foe => $"{foe.MyStats.MyName} {Champions.TraitsOf(foe)}")));
             Bond("Start");
+            var watch = new Harmony("ascendant.test.petwatch");
+            foreach (string name in new[] { nameof(Character.DamageMe), nameof(Character.MagicDamageMe) })
+                watch.Patch(AccessTools.DeclaredMethod(typeof(Character), name), prefix: new HarmonyMethod(typeof(PetGearTest), nameof(BeforeLoss)) { priority = Priority.First }, postfix: new HarmonyMethod(typeof(PetGearTest), nameof(AfterLoss)) { priority = Priority.Last });
+            watch.Patch(AccessTools.DeclaredMethod(typeof(Character), "DoDeath", Type.EmptyTypes), prefix: new HarmonyMethod(typeof(PetGearTest), nameof(OnDeath)) { priority = Priority.First });
+            watched = pet;
+            Lost.Clear();
 
             void Place()
             {
@@ -187,14 +211,15 @@ namespace AscendantRealms
             // Enemy hits on the pet, for Ironhide.
             // Its own ward soaks up hits for six seconds, and a soaked hit cannot trigger it, so keep hitting past that.
             until = Time.time + 15f;
-            int struck = 0, felt = 0;
+            int struck = 0, felt = 0, hardest = 0;
+            string died = "";
             float started = Time.time;
             while (Time.time < until && FusionGameplay.PetProcCounts[(int)DungeonLoot.PetProc.Ironhide] == 0)
             {
-                for (int i = 0; i < 20; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; struck++; if (Strike(foes[0], pet, 3000) > 0) felt++; }
+                for (int i = 0; i < 20; i++) { pet.MyStats.CurrentHP = pet.MyStats.CurrentMaxHP; struck++; int took = Strike(foes[0], pet, 3000); if (took > 0) felt++; hardest = Math.Max(hardest, took); if (!pet.Alive && died == "") died = $"; it died to hit {struck}, which took {took}"; }
                 yield return null;
             }
-            log($"  Enemy hits on the pet: {felt} of {struck} felt in {Time.time - started:0.0} s; ward {pet.MyStats.SpellShield}, invulnerable {pet.Invulnerable}, enemy alive {foes[0] != null && foes[0].Alive}, chance {DungeonLoot.PetProcChance(DungeonLoot.PetProc.Ironhide)}, cooldown {FusionGameplay.PetProcCooldownNow}");
+            log($"  Enemy hits on the pet: {felt} of {struck} felt in {Time.time - started:0.0} s, the hardest took {hardest} of {pet.MyStats.CurrentMaxHP}{died}; ward {pet.MyStats.SpellShield}, invulnerable {pet.Invulnerable}, enemy alive {foes[0] != null && foes[0].Alive}, chance {DungeonLoot.PetProcChance(DungeonLoot.PetProc.Ironhide)}, cooldown {FusionGameplay.PetProcCooldownNow}");
             // Frenzy may have run out meanwhile.
             for (int i = 0; i < 100; i++) { Place(); Strike(pet, foes[0]); }
             log("Procs: " + string.Join(", ", Enum.GetValues(typeof(DungeonLoot.PetProc)).Cast<DungeonLoot.PetProc>().Select(proc => $"{proc} {FusionGameplay.PetProcCounts[(int)proc]}")));
@@ -202,6 +227,8 @@ namespace AscendantRealms
                 Check(DungeonLoot.PetProcChance(proc) > 0f && FusionGameplay.PetProcCounts[(int)proc] > 0, $"{proc} triggers ({FusionGameplay.PetProcCounts[(int)proc]} times)");
             Check(FusionGameplay.PetGearHaste(pet) >= haste + DungeonLoot.FrenzyHaste - .1f, $"Frenzy adds speed ({FusionGameplay.PetGearHaste(pet):0.#}%)");
 
+            Bond("Before the extra strikes");
+            if (!pet.Alive) foreach (string line in Lost) log("    " + line);
             // The extra strikes land a moment later, as damage of their own.
             FusionGameplay.PetStrikeDamage.Clear();
             for (int round = 0; round < 6; round++)
@@ -231,6 +258,8 @@ namespace AscendantRealms
                 for (int i = 0; i < 5; i++) yield return null;
                 readings.Add(pet.MyStats.CurrentMaxHP);
             }
+            player.Level = ownLevel;
+            player.CalcStats();
             Check(readings[1] > readings[0] && readings[2] == readings[0] && DungeonLoot.PetPieces == 0,
                 $"pet health follows the gear off, on and off ({string.Join(" -> ", readings)}; {baseHealth} before training)");
         }

@@ -284,7 +284,7 @@ namespace AscendantRealms
                         least = Math.Min(least, skillHit);
                         most = Math.Max(most, skillHit);
                         float slack = 1.5f + high * .01f, where = (skillHit - low) / (float)Math.Max(1, high - low);
-                        if (skillHit < low - slack || skillHit > high + slack) { outside++; worst = $"; {skillHit} was outside {low}-{high} (raw {skillRaw}, after the bonuses {skillLast}, {skill.DmgType}, bare {player.MyInv.MHDmg}, enemy {foe.name} level {foe.MyStats.Level}, taking x{DungeonTrials.EnemyTaken(foe):0.00}, amplified {foe.MyStats.AmplifyDmg:0.00}, champion {Champions.TraitsOf(foe)})"; if (outside <= 4) log("    " + skill.SkillName + worst); }
+                        if (skillHit < low - slack || skillHit > high + slack) { outside++; worst = $"; {skillHit} was outside {low}-{high} (raw {skillRaw}, after the bonuses {skillLast}, {skill.DmgType}, bare {player.MyInv.MHDmg}, enemy {foe.name} level {foe.MyStats.Level}, taking x{EnemyCurses.Taken(foe):0.00}, amplified {foe.MyStats.AmplifyDmg:0.00}, champion {Champions.TraitsOf(foe)})"; if (outside <= 4) log("    " + skill.SkillName + worst); }
                         bottom = Math.Min(bottom, where);
                         top = Math.Max(top, where);
                     }
@@ -361,13 +361,13 @@ namespace AscendantRealms
             return (100f * strong.Length / dealt.Count, strong.Length == 0 ? 0f : strong.Min() / usual, strong.Length == 0 ? 0f : strong.Max() / usual, active.ReaverDamageLine(ReaverArt.VoidLance, player).Replace("\n", " | "));
         }
 
-        internal static Action ShowHotbarTextForTest(Stats player, string id)
+        internal static Action ShowHotbarTextForTest(Stats player, string id, UnityEngine.EventSystems.PointerEventData mouse = null)
         {
             var slot = UnityEngine.Object.FindObjectsOfType<Hotkeys>().First();
             var spell = GameData.SpellDatabase.GetSpellByID(id);
             var was = (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot));
             HotbarSpell(slot) = spell; HotbarSkill(slot) = null; HotbarType(slot) = Hotkeys.HKType.Spell; HotbarName(slot) = spell.SpellName;
-            slot.OnPointerEnter(null);
+            slot.OnPointerEnter(mouse);
             return () => { slot.OnPointerExit(null); (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot)) = was; };
         }
 

@@ -600,6 +600,7 @@ namespace AscendantRealms
             if (!Visible) return;
             bool confirming = confirmReset;
             var panel = Panel;
+            if (HoverText.Over(panel)) return;
             skin.Panel(panel);
             Rect inner = new Rect(panel.x + 12, panel.y + 7, panel.width - 24, panel.height - 14);
             GUI.BeginGroup(inner);

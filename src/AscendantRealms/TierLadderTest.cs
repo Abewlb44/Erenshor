@@ -50,7 +50,7 @@ namespace AscendantRealms
             Check(DungeonContracts.Seals == 0, "none of them count on Tier 5");
             bool bought = DungeonContracts.Buy(DungeonContracts.Purchase.Scroll, Item.SlotType.Head, 0, out string refused);
             Check(!bought && DungeonContracts.SealsAt(1) == 200, $"they buy nothing on Tier 5: {refused}");
-            DungeonContracts.AddSeals(8, 5);
+            DungeonContracts.AddSeals(DungeonContracts.ShopBase(5), 5);
             bought = DungeonContracts.Buy(DungeonContracts.Purchase.Scroll, Item.SlotType.Head, 0, out string message);
             Check(bought && DungeonContracts.SealsAt(5) == 0 && DungeonContracts.SealsAt(1) == 200, $"Tier 5 seals do: {message}");
             foreach (var step in Play(0)) yield return step;
@@ -109,7 +109,7 @@ namespace AscendantRealms
             plugin.ShowHeroicForTest(false);
 
             string awards = string.Join(" ", Enumerable.Range(0, TierLadder.Highest + 1).Select(FusionGameplay.StatScrollAward));
-            Check(awards == "8 8 10 10 12 12 14 14 16 16 18" && FusionGameplay.ContractStatScroll(0, 0).ItemName == "Stat Scroll: Strength +8" && FusionGameplay.ContractStatScroll(6, 10).ItemName == "Stat Scroll: Charisma +18 (T10)", "stat scrolls give " + awards);
+            Check(awards == "1 2 3 4 5 6 8 10 12 15 20" && FusionGameplay.ContractStatScroll(0, 0).ItemName == "Stat Scroll: Strength +1" && FusionGameplay.ContractStatScroll(6, 10).ItemName == "Stat Scroll: Charisma +20 (T10)", "stat scrolls give " + awards);
             // The same choice in the header of the dungeon finder.
             plugin.ShowTrialsForTest(true);
             yield return new WaitForSecondsRealtime(1.5f);

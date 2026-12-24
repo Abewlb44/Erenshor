@@ -12,7 +12,7 @@ namespace AscendantRealms
 {
     // Dungeon contracts, on their own page of the Dungeon Finder. Nothing is accepted or collected along the way as on the
     // boards at the wells: each contract is one dungeon run with fixed twists, a medal to earn and few deaths allowed, and
-    // it is met in a single run or not at all. The harder ones also carry curses, which nothing else has.
+    // it is met in a single run or not at all. The harder ones also carry curses (EnemyCurses), as some elites do.
     //   Daily: a Veteran, an Elite and an Impossible contract, new at midnight UTC, each paid once. Try as often as you like.
     //   Meeting at least one on days in a row pays more, up to half again.
     //   Weekly: a gauntlet of five runs, each harder than the last, on one pool of lives. A death, a missed medal or a run
@@ -21,12 +21,15 @@ namespace AscendantRealms
     internal static class DungeonTrials
     {
         [Flags]
-        internal enum Curse { None = 0, Escalating = 1, Stalwart = 2, Merciless = 4, Vengeful = 8 }
+        // Saved with the contracts by number: only ever add to the end.
+        internal enum Curse
+        {
+            None = 0, Escalating = 1, Stalwart = 2, Merciless = 4, Vengeful = 8, Thorned = 16, Volatile = 32, Flickering = 64, Adaptive = 128, Packbound = 256, Grudging = 512,
+            Withering = 1024, Draining = 2048, Undying = 4096, Numbing = 8192, Ambushing = 16384, Mending = 32768, Stormbound = 65536
+        }
 
         internal const int Lives = 5, Stages = 5, StreakDays = 5;
-        internal const float EscalatingStep = .04f, EscalatingMost = .6f, StalwartAbove = .7f, StalwartDamage = .65f, MercilessBelow = .4f, MercilessDamage = 1.4f,
-            VengefulHeal = .2f, VengefulRadius = 15f, StreakStep = .1f;
-        private static readonly Curse[] AllCurses = { Curse.Escalating, Curse.Stalwart, Curse.Merciless, Curse.Vengeful };
+        internal const float StreakStep = .1f;
 
         // One run to win: a daily contract, or a stage of a gauntlet.
         internal sealed class Trial
@@ -173,8 +176,7 @@ namespace AscendantRealms
             // Only where several bosses are known.
             rush &= TierBossMechanics.Bosses(scene).Count() > 1;
             int mask = Shuffled(DungeonTwists.Choices(scene), random).Take(twists).Sum(DungeonTwists.Bit);
-            // Nobody is left to be healed by a death in a boss rush.
-            var curse = Shuffled(AllCurses.Where(one => !rush || one != Curse.Vengeful), random).Take(curses).Aggregate(Curse.None, (all, one) => all | one);
+            var curse = Shuffled(EnemyCurses.All.Where(one => !rush || (one & EnemyCurses.NeedsCrowd) == 0), random).Take(curses).Aggregate(Curse.None, (all, one) => all | one);
             return new Trial { Scene = scene, Grade = grade, Kind = rush ? DungeonRuns.Kind.Rush : DungeonRuns.Kind.Timed, Twists = mask, Curses = curse, Medal = medal, Deaths = deaths, Day = when, Tier = tier };
         }
 
@@ -341,36 +343,8 @@ namespace AscendantRealms
             if (mine != null) Met(mine, scene, tier);
         }
 
-        // --- Curses (on the game that runs the enemies) ---------------------------------------------------------------------
-
-        internal static float EnemyDamage(Character target)
-        {
-            var curses = DungeonRuns.Curses;
-            if (curses == Curse.None) return 1f;
-            float factor = 1f;
-            if ((curses & Curse.Escalating) != 0) factor += Mathf.Min(EscalatingMost, EscalatingStep * Mathf.Floor(DungeonRuns.Elapsed / 60f));
-            if ((curses & Curse.Merciless) != 0 && target?.MyStats != null && target.MyStats.CurrentHP < target.MyStats.CurrentMaxHP * MercilessBelow) factor *= MercilessDamage;
-            return factor;
-        }
-
-        internal static float EnemyTaken(Character target) => (DungeonRuns.Curses & Curse.Stalwart) != 0 && target?.MyStats != null
-            && target.MyStats.CurrentHP > target.MyStats.CurrentMaxHP * StalwartAbove ? StalwartDamage : 1f;
-
-        internal static void FoeDied(Character dead)
-        {
-            if ((DungeonRuns.Curses & Curse.Vengeful) != 0 && Champions.Owner) DungeonTwists.HealNear(dead, VengefulRadius, VengefulHeal);
-        }
-
-        internal static IEnumerable<Curse> Each(Curse curses) => AllCurses.Where(one => (curses & one) != 0);
-
-        internal static string Describe(Curse curse) => curse switch
-        {
-            Curse.Escalating => "Enemies hit 4% harder for every minute on the clock.",
-            Curse.Stalwart => "Enemies above 70% health take 35% less damage.",
-            Curse.Merciless => "Enemies hit 40% harder while their target is below 40% health.",
-            Curse.Vengeful => "A dying enemy heals the others near it for 20% of their health.",
-            _ => ""
-        };
+        internal static IEnumerable<Curse> Each(Curse curses) => EnemyCurses.Each(curses);
+        internal static string Describe(Curse curse) => EnemyCurses.Describe(curse);
 
         // --- Words ----------------------------------------------------------------------------------------------------------
 

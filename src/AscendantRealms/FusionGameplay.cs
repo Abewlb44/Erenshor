@@ -2301,7 +2301,7 @@ namespace AscendantRealms
                 if (scroll != null) UnityEngine.Object.Destroy(scroll);
             DisposeNativeFusionScrolls();
             RestoreNativeCastBar();
-            ResetSpellHover();
+            CloseSpellHover();
             FlushMastery();
             ClearKeystoneRoots();
             ClearKeystoneStuns();

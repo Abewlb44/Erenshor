@@ -174,6 +174,7 @@ namespace AscendantRealms
             }
 
             float y = HudRect(druidVitals.XPBar.rectTransform, camera).yMax + 3f * scale;
+            if (HoverText.Over(new Rect(hp.x, y, hp.width + 30f * scale, 60f * scale))) return;
             float size = 23f * scale;
             var openSlots = new List<Rect>();
             bool nativeRowFound = false;

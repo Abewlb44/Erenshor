@@ -286,7 +286,7 @@ namespace AscendantRealms
                 if (bars.Count < MaxBars)
                 {
                     var add = AddButton();
-                    if (add.width > 0f && GUI.Button(add, new GUIContent("+", "Add a hotbar"), handleStyle))
+                    if (add.width > 0f && !HoverText.Over(add) && GUI.Button(add, new GUIContent("+", "Add a hotbar"), handleStyle))
                     {
                         try { AddBar(null, false); Save(); }
                         catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not add a hotbar: " + exception); }
@@ -295,6 +295,7 @@ namespace AscendantRealms
                 if (current.type == EventType.Repaint) foreach (var bar in bars) KeepOnScreen(bar);
                 foreach (var (bar, grip, turn, remove) in Handles().ToArray())
                 {
+                    if (dragging == null && (HoverText.Over(grip) || HoverText.Over(turn) || HoverText.Over(remove))) continue;
                     GUI.Box(grip, new GUIContent("≡", "Drag to move this hotbar"), handleStyle);
                     if (current.type == EventType.MouseDown && current.button == 0 && grip.Contains(current.mousePosition))
                     {

@@ -23,7 +23,7 @@ namespace AscendantRealms
         private static string PieceName(DungeonTable table, int family, int tier, int visualTier, int entry, int gear, Item template)
         {
             string design = table.Tiers[visualTier - 1], kind = GearName(table, gear, template), title = table.Families[family].Title;
-            if (IsSignature(entry)) return $"{design} {SignatureOf(table, tier, SignatureClass(entry)).Title} {kind}";
+            if (IsSignature(entry)) return $"{design} {SignatureOf(table, tier, SignatureClass(entry), SignatureTurn(entry)).Title} {kind}";
             string name = $"{design} {title} {kind}";
             if (IsPetGear(entry)) return name + " of " + PetProcName(PetProcOf(entry));
             if (IsAttuned(entry))
@@ -50,7 +50,7 @@ namespace AscendantRealms
         private static int IconRank(int family, int entry)
         {
             int group = entry < AttunedEntry ? Math.Min(entry, 99) : entry < SignatureEntry ? 100 + entry - AttunedEntry
-                : entry < PetEntry ? 150 + entry - SignatureEntry : 160;
+                : entry < PetEntry ? 150 + entry - SignatureEntry : entry < SignatureMoreEntry ? 160 : 161 + entry - SignatureMoreEntry;
             return family + group * 15;
         }
 
@@ -115,7 +115,7 @@ namespace AscendantRealms
                     foreach (int entry in AttunedEntries(table, family, tier)) yield return (family, entry, false);
                     yield return (family, PetEntryOf(table, family, tier), false);
                     if (family == SignatureFamily(table))
-                        for (int kind = 0; kind < SignatureClasses.Length; kind++) yield return (family, SignatureEntry + kind, false);
+                        foreach (int entry in AllSignatureEntries) yield return (family, entry, false);
                 }
             }
             foreach (var table in Tables)

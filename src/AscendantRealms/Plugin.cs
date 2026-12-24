@@ -51,6 +51,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install world bosses. " + exception); }
      try { DungeonTwists.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install dungeon twists. " + exception); }
+     try { EnemyCurses.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install enemy curses. " + exception); }
      try { LevelSync.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install level sync. " + exception); }
      try { SavedSpellsKeeper.Install(atlasInput); }
@@ -105,6 +107,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      HalloweenEvent.Tick();
      DungeonTwists.Tick();
      Champions.Tick();
+     EnemyCurses.Tick();
      ZoneEvents.Tick();
      WorldBoss.Tick();
      BossBook.Tick();

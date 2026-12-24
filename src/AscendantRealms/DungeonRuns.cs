@@ -693,6 +693,7 @@ namespace AscendantRealms
             if (!Visible) return;
             line ??= new GUIStyle(theme.Column) { wordWrap = false, clipping = TextClipping.Clip };
             var panel = Panel;
+            if (HoverText.Over(panel)) return;
             skin.Panel(panel);
             float x = panel.x + 12f, y = panel.y + 6f, width = panel.width - 24f;
             var tint = GUI.contentColor;

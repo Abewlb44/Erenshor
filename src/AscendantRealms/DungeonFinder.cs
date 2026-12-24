@@ -482,7 +482,7 @@ public partial class AscendantRealmsPlugin
             string key = area.Scene + "|" + boss + "|" + finderJournalTier;
             if (!journalLoot.TryGetValue(key, out string loot))
             {
-                var drops = DungeonLoot.BossDrops(area.Scene, boss, finderJournalTier).Select(item => item.ItemName).Take(8).ToArray();
+                var drops = DungeonLoot.BossDrops(area.Scene, boss, finderJournalTier).Select(item => item.ItemName).Take(12).ToArray();
                 journalLoot[key] = loot = drops.Length == 0 ? "Drops: its usual loot." : "Drops: " + string.Join(", ", drops) + ".";
             }
             return (Boss: boss, Lines: lines, Loot: loot);

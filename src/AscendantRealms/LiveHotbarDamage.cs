@@ -1,11 +1,15 @@
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace AscendantRealms
 {
     internal sealed partial class FusionGameplay
     {
-        private Hotkeys hoveredHotkey;
+        // The slot whose text is kept up to date, and the slot the mouse went onto.
+        private Hotkeys hoveredHotkey, pointedHotkey;
+        internal static bool HoverTrackedForTest => active != null && (object)active.pointedHotkey != null;
         private float nextHotbarRefresh;
         private static readonly AccessTools.FieldRef<Hotkeys, Spell> HotbarSpell = AccessTools.FieldRefAccess<Hotkeys, Spell>("AssignedSpell");
         private static readonly AccessTools.FieldRef<Hotkeys, Hotkeys.HKType> HotbarType = AccessTools.FieldRefAccess<Hotkeys, Hotkeys.HKType>("thisHK");
@@ -13,8 +17,9 @@ namespace AscendantRealms
         private static readonly AccessTools.FieldRef<Hotkeys, string> HotbarName = AccessTools.FieldRefAccess<Hotkeys, string>("HKName");
         private static readonly AccessTools.FieldRef<Stats, float> SpellFocus = AccessTools.FieldRefAccess<Stats, float>("seSpellFocus");
 
-        private static void TrackHotbarHover(Hotkeys __instance, Spell ___AssignedSpell, Hotkeys.HKType ___thisHK, string ___HKName)
+        private static void TrackHotbarHover(Hotkeys __instance, PointerEventData __0, Spell ___AssignedSpell, Hotkeys.HKType ___thisHK, string ___HKName)
         {
+            if (active != null && __0 != null && !string.IsNullOrEmpty(___HKName)) active.pointedHotkey = __instance;
             if (active != null && ___thisHK == Hotkeys.HKType.Skill)
             {
                 // Kept up to date like a spell: its damage depends on the selected enemy.
@@ -32,17 +37,32 @@ namespace AscendantRealms
 
         private static void EndHotbarHover(Hotkeys __instance)
         {
-            if (active != null && active.hoveredHotkey == __instance) ResetSpellHover();
+            if (active != null && (active.hoveredHotkey == __instance || active.pointedHotkey == __instance)) CloseSpellHover();
+        }
+
+        // The game is not always told that the mouse left, for example when the slot is hidden or the camera takes the mouse.
+        private static bool MouseOn(Hotkeys slot)
+        {
+            if (slot == null || !slot.isActiveAndEnabled) return false;
+            var canvas = slot.GetComponentInParent<Canvas>();
+            var camera = canvas == null || canvas.rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.rootCanvas.worldCamera;
+            Vector2 mouse = Input.mousePosition;
+            if (RectTransformUtility.RectangleContainsScreenPoint((RectTransform)slot.transform, mouse, camera)) return true;
+            foreach (var graphic in slot.GetComponentsInChildren<Graphic>())
+                if (graphic.raycastTarget && RectTransformUtility.RectangleContainsScreenPoint(graphic.rectTransform, mouse, camera)) return true;
+            return false;
         }
 
         private void RefreshHotbarHover()
         {
+            if ((object)pointedHotkey != null && !MouseOn(pointedHotkey)) { CloseSpellHover(); return; }
+            if ((object)hoveredHotkey != null && hoveredHotkey == null) { CloseSpellHover(); return; }
             if (hoveredHotkey == null || Time.unscaledTime < nextHotbarRefresh) return;
             if (!hoveredHotkey.isActiveAndEnabled || !FusionTestSession.IsActive(GameData.PlayerStats)
                 || GameData.Misc?.SpellTT == null || !GameData.Misc.SpellTT.activeInHierarchy
                 || HotbarType(hoveredHotkey) != Hotkeys.HKType.Spell && HotbarType(hoveredHotkey) != Hotkeys.HKType.Skill)
             {
-                ResetSpellHover();
+                CloseSpellHover();
                 return;
             }
             nextHotbarRefresh = Time.unscaledTime + .15f;

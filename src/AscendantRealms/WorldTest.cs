@@ -181,8 +181,13 @@ namespace AscendantRealms
                 results.Clear();
                 int seals = DungeonContracts.Seals;
                 log($"  {kind} to be ignored, {Vector3.Distance(ZoneEvents.State.Value.At, caster.transform.position):0} m away: " + string.Join(", ", foes.Select(foe => $"{foe.MyStats.MyName} after {(foe.MyNPC.CurrentAggroTarget == null ? "nobody" : foe.MyNPC.CurrentAggroTarget.name)}")));
+                // An event does not run out while its enemies are after someone, and these may have noticed the character.
                 ZoneEvents.Expire();
-                yield return new WaitForSecondsRealtime(.5f);
+                for (float calm = Time.realtimeSinceStartup + .5f; Time.realtimeSinceStartup < calm;)
+                {
+                    foreach (var foe in foes) if (foe != null && foe.MyNPC != null) { foe.MyNPC.AggroTable?.Clear(); foe.MyNPC.CurrentAggroTarget = null; }
+                    yield return null;
+                }
                 Check(results.Count == 1 && results[0].Outcome == ZoneEvents.Outcome.Lost && !results[0].Paid && DungeonContracts.Seals == seals, $"{kind}: ignored, it ends without a reward");
                 var from = foes.Select(foe => foe.transform.position).ToArray();
                 yield return new WaitForSecondsRealtime(7f);
@@ -200,9 +205,8 @@ namespace AscendantRealms
                 foreach (var foe in ZoneEvents.Enemies.ToArray())
                     for (int i = 0; i < 90 && foe != null && foe.Alive; i++) Strike(foe, caster, i, foe.MyStats.CurrentMaxHP * 10);
                 Stand(caster, start + Vector3.zero);
-                caster.transform.position = start + 400f * Vector3.up;
-                yield return null;
-                yield return null;
+                // Without the sync the character controller can put the character straight back.
+                for (int i = 0; i < 3; i++) { caster.transform.position = start + 400f * Vector3.up; Physics.SyncTransforms(); yield return null; }
                 Stand(caster, start);
                 Check(results.Count == 1 && !results[0].Paid, $"no reward from far away ({string.Join(", ", results)})");
             }

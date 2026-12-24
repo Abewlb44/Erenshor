@@ -569,7 +569,7 @@ namespace AscendantRealms
                     : kind == PieceKind.Boss ? bosses.SelectMany(family => plain.Select(entry => (family, entry)))
                     : bosses.SelectMany(family => AttunedEntries(table, family, tier).Select(entry => (family, entry)));
                 if (kind == PieceKind.Finest)
-                    choices = choices.Concat(Enumerable.Range(0, SignatureClasses.Length).Select(index => (SignatureFamily(table), SignatureEntry + index)));
+                    choices = choices.Concat(AllSignatureEntries.Select(entry => (SignatureFamily(table), entry)));
                 var fitting = choices.Where(choice => TemplateFor(BaseIndex(table, choice.Item1, tier, choice.Item2)) is Item template
                     && SlotFits(template.RequiredSlot, slot)).ToArray();
                 for (int i = 0; i < fitting.Length; i++)
@@ -661,7 +661,7 @@ namespace AscendantRealms
             if (family < 0) yield break;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             int own = Array.IndexOf(SignatureClasses, GameData.PlayerStats?.CharacterClass?.DisplayName);
-            var signatures = own >= 0 ? new[] { SignatureEntry + own } : Array.Empty<int>();
+            var signatures = own >= 0 ? SignatureEntries(own) : Array.Empty<int>();
             foreach (int entry in BossEntries(table, family, tier, 1).Distinct().Concat(AttunedEntries(table, family, tier)).Concat(signatures)
                 .Concat(new[] { PetEntryOf(table, family, tier) }))
             {

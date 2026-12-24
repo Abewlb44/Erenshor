@@ -70,9 +70,11 @@ namespace AscendantRealms
 
         internal const int MaxActive = 3, Offers = 8, RotationHours = 6, GrandDungeons = 4;
         internal const int CullKills = 55, OnslaughtKills = 45, OnslaughtMinutes = 10;
-        internal const int ShopPiece = 12, ShopScroll = 8, ShopLocalScroll = 6, ShopEssence = 3, ShopEssenceCount = 10, ShopRebirth = 60;
-        // What a piece costs at each fusion rank, from +0 to +10.
-        internal static readonly int[] ShopRankPrices = { ShopPiece, 16, 22, 30, 40, 54, 72, 96, 128, 170, 225 };
+        internal const int ShopEssence = 3, ShopEssenceCount = 10, ShopRebirth = 60;
+        // What a stat scroll or an unfused piece costs: 8 seals on Normal and 2 more every second tier, up to 18 on Tier 10.
+        internal static int ShopBase(int tier) => 8 + 2 * (Math.Max(0, Math.Min(10, tier)) / 2);
+        // What each fusion rank adds to a piece's price, from +0 to +10.
+        internal static readonly int[] ShopRankPrices = { 0, 4, 10, 18, 28, 42, 60, 84, 116, 158, 213 };
         private const int FileVersion = 2; // Later fields are added at the end of a line.
         private static readonly DateTime Epoch = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         // A Monday: Grand Contracts change at the start of each week (UTC).
@@ -302,7 +304,7 @@ namespace AscendantRealms
         internal static void ObserveKill(Character defeated)
         {
             var me = GameData.PlayerStats?.Myself;
-            DungeonTrials.FoeDied(defeated);
+            EnemyCurses.FoeDied(defeated);
             if (defeated == null || me == null || defeated.MyNPC == null || !DungeonClear.Combatant(defeated.MyNPC)) return;
             if (Vector3.Distance(defeated.transform.position, me.transform.position) > 60f) return;
             string scene = defeated.gameObject.scene.name;
@@ -600,11 +602,10 @@ namespace AscendantRealms
         internal static int ShopRank(Item item, int rank) => item != null && EquipmentFusion.CanFuse(item)
             && item.RequiredSlot != Item.SlotType.Aura ? Math.Max(0, Math.Min(EquipmentFusion.MaxRank, rank)) : 0;
 
-        // An area sells the scrolls of its own three stats for less.
-        internal static int Price(Purchase what, int rank = 0, int stat = -1) => what switch
+        internal static int Price(Purchase what, int rank = 0) => what switch
         {
-            Purchase.Piece => ShopRankPrices[rank],
-            Purchase.Scroll => offerScene != null && AreaRewards.Stats(offerScene).Contains(stat) ? ShopLocalScroll : ShopScroll,
+            Purchase.Piece => ShopBase(ContractTier) + ShopRankPrices[rank],
+            Purchase.Scroll => ShopBase(ContractTier),
             Purchase.Rebirth => ShopRebirth,
             _ => ShopEssence
         };
@@ -637,7 +638,7 @@ namespace AscendantRealms
             var item = ShopItem(what, player, slot, stat);
             if (item == null) { message = "Nothing for that slot yet."; return false; }
             int rank = what == Purchase.Piece ? ShopRank(item, wantedRank) : 0;
-            int price = Price(what, rank, stat);
+            int price = Price(what, rank);
             if (Seals < price) { message = $"You need {SealName(price, ContractTier)}."; return false; }
             var items = new List<(Item Item, int Count)> { (item, what == Purchase.Essence ? ShopEssenceCount : EquipmentFusion.StandardQuality(rank)) };
             if (what == Purchase.Essence)

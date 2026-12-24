@@ -144,6 +144,8 @@ namespace AscendantRealms
                     TierBossMechanics.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("CHAMP|", StringComparison.Ordinal))
                     Champions.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
+                else if (zone && text.Substring(ZoneMarker.Length).StartsWith("CURSE|", StringComparison.Ordinal))
+                    EnemyCurses.Receive(text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("EVENT|", StringComparison.Ordinal))
                     ZoneEvents.Receive(from, text.Substring(ZoneMarker.Length).Split('|'));
                 else if (zone && text.Substring(ZoneMarker.Length).StartsWith("WORLD|", StringComparison.Ordinal))

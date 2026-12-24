@@ -36,7 +36,7 @@ namespace AscendantRealms
                     good &= three.Count == 3 && three.Select(one => one.Scene).Distinct().Count() == 3 && week.Runs.Count == DungeonTrials.Stages;
                     foreach (var one in three.Concat(week.Runs))
                         good &= DungeonRuns.Runnable(one.Scene) && (one.Kind == DungeonRuns.Kind.Timed || TierBossMechanics.Bosses(one.Scene).Count() > 1) && one.Twists != 0
-                            && (one.Twists & ~DungeonTwists.MaskFor(one.Scene)) == 0 && !(one.Kind == DungeonRuns.Kind.Rush && (one.Curses & DungeonTrials.Curse.Vengeful) != 0);
+                            && (one.Twists & ~DungeonTwists.MaskFor(one.Scene)) == 0 && !(one.Kind == DungeonRuns.Kind.Rush && (one.Curses & EnemyCurses.NeedsCrowd) != 0);
                     good &= DungeonTrials.Each(three[2].Curses).Count() == 2 && DungeonTrials.Each(three[1].Curses).Count() == 1 && three[2].Medal == DungeonRuns.Medal.Gold && three[2].Deaths == 0;
                     good &= string.Join("|", three.Select(DungeonTrials.Title)) == string.Join("|", DungeonTrials.MakeDailies(when, level, on).Select(DungeonTrials.Title));
                     // Every tier has its own.
@@ -131,7 +131,7 @@ namespace AscendantRealms
             while (Time.realtimeSinceStartup - met < 8f && !foes.Take(2).All(DungeonTwists.Knows)) yield return null;
             Check(foes.Take(2).All(DungeonTwists.Knows), $"the enemies are registered after {Time.realtimeSinceStartup - met + 2.5f:0.0} s");
             int full = player.CurrentMaxHP;
-            float Factor(float health) { int own = player.CurrentHP; player.CurrentHP = Mathf.Max(1, Mathf.RoundToInt(full * health)); float by = DungeonTrials.EnemyDamage(caster); player.CurrentHP = own; return by; }
+            float Factor(float health) { int own = player.CurrentHP; player.CurrentHP = Mathf.Max(1, Mathf.RoundToInt(full * health)); float by = EnemyCurses.Dealt(foe, caster); player.CurrentHP = own; return by; }
             float Hurt(float health)
             {
                 int max = foe.MyStats.CurrentMaxHP;
@@ -149,25 +149,25 @@ namespace AscendantRealms
             }
             foe.Invulnerable = false;
             foe.MyStats.CurrentHP = foe.MyStats.CurrentMaxHP;
-            var change = AccessTools.DeclaredMethod(typeof(DungeonTwists), "Change");
+            var change = AccessTools.DeclaredMethod(typeof(EnemyCurses), "Change");
             int Changed(float health)
             {
                 foe.MyStats.CurrentHP = Mathf.RoundToInt(foe.MyStats.CurrentMaxHP * health);
-                var parts = new object[] { foe, caster, 1000, 1000 };
+                var parts = new object[] { foe, caster, GameData.DamageType.Magic, 1000, 1000 };
                 change.Invoke(null, parts);
                 foe.MyStats.CurrentHP = foe.MyStats.CurrentMaxHP;
-                return (int)parts[2];
+                return (int)parts[3];
             }
             log($"  1000 damage becomes {Changed(.5f)} at 50% and {Changed(.95f)} at 95%");
             Check(Changed(.5f) == 1000 && Changed(.95f) == 650, "Stalwart changes a hit by its share");
             float low = 0f, high = 0f;
             for (int round = 0; round < 6; round++) { low += Hurt(.5f); high += Hurt(.95f); }
             log($"  damage at 95% health x{high / Mathf.Max(1f, low):0.00} of that at 50%");
-            Check(low > 0f && Mathf.Abs(high / low - DungeonTrials.StalwartDamage) < .1f, "Stalwart: healthy enemies take less");
-            Check(Mathf.Abs(Factor(.2f) / Factor(1f) - DungeonTrials.MercilessDamage) < .01f, "Merciless: enemies hit the wounded harder");
+            Check(low > 0f && Mathf.Abs(high / low - EnemyCurses.StalwartDamage) < .1f, "Stalwart: healthy enemies take less");
+            Check(Mathf.Abs(Factor(.2f) / Factor(1f) - EnemyCurses.MercilessDamage) < .01f, "Merciless: enemies hit the wounded harder");
             float early = Factor(1f);
             DungeonRuns.Skip(120f);
-            Check(Mathf.Abs(Factor(1f) - early - 2f * DungeonTrials.EscalatingStep) < .001f, $"Escalating: {early:0.00} becomes {Factor(1f):0.00} two minutes later");
+            Check(Mathf.Abs(Factor(1f) - early - 2f * EnemyCurses.EscalatingStep) < .001f, $"Escalating: {early:0.00} becomes {Factor(1f):0.00} two minutes later");
             DungeonRuns.Skip(-120f);
             // Two that stand together.
             foe = foes.Where(one => one != null && one.Alive).OrderBy(one => foes.Where(other => other != one && other != null && other.Alive).Min(other => Vector3.Distance(one.transform.position, other.transform.position))).First();

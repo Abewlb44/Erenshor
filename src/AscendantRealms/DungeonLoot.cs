@@ -707,6 +707,9 @@ namespace AscendantRealms
 
         internal static float WeaponBudgetOf(int tier, bool boss) => (float)WeaponBudget(tier, boss);
 
+        // The greatblade's vanilla pattern is weaker than the one-handed sword's, and it costs the shield: it hits harder for that.
+        private static decimal GripBonus(int gear) => gear == TwoHandedBase ? 1.4m : 1m;
+
         // Resistance is a percentage with a cap, so on StatBudget one piece would max it. It grows by a fifth of the item's own
         // value a tier instead, slightly slower than enemies push through it (DefensePressure), and the part of an item's own
         // resistance above 12 counts 40%. It takes several pieces at every tier to reach the cap.
@@ -790,7 +793,7 @@ namespace AscendantRealms
 
             decimal budget = StatBudget(tier, family.Boss) * (decimal)table.BudgetScale;
             int Scale(int value) => decimal.ToInt32(Math.Round(value * budget, MidpointRounding.ToEven));
-            item.WeaponDmg = decimal.ToInt32(Math.Round(template.WeaponDmg * WeaponBudget(tier, family.Boss) * (decimal)table.BudgetScale, MidpointRounding.ToEven));
+            item.WeaponDmg = decimal.ToInt32(Math.Round(template.WeaponDmg * WeaponBudget(tier, family.Boss) * GripBonus(gear) * (decimal)table.BudgetScale, MidpointRounding.ToEven));
             int vitality = basis.ArmorOrAccessory ? 14 : 9;
             int defenseTier = Math.Max(0, tier - 2);
             bool armor = Defensive(gear);

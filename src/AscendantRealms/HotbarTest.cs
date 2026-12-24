@@ -248,13 +248,14 @@ namespace AscendantRealms
                     var great = SkillDamageRange(skill, player, null);
                     Check(great.Low > weak.High, $"{skill.SkillName}: an upgraded weapon raises it from {weak.Low}-{weak.High} to {great.Low}-{great.High}");
                 }
-                for (int i = 0; i < tries; i++)
+                // Longer against an enemy that dodges a lot; never against a ward, which soaks the damage by design.
+                for (int i = 0; i < tries || hits < 80 && i < tries * 3; i++)
                 {
                     if (skill.AESkill) player.MyInv.MHDmg = player.MyInv.MH.MyItem.WeaponDmg * 4 + 60;
-                    if (!foe.Alive || !player.Myself.Alive)
+                    if (!foe.Alive || !player.Myself.Alive || Champions.WardOf(foe) > 0f)
                     {
                         log($"  {skill.SkillName} after {i} tries: enemy alive {foe.Alive}, player alive {player.Myself.Alive}");
-                        foe = UnityEngine.Object.FindObjectsOfType<NPC>().Where(DungeonClear.Combatant).Select(npc => npc.GetComponent<Character>()).Where(one => one.Alive && one.MyStats.CurrentMaxHP > 0 && !one.Invulnerable)
+                        foe = UnityEngine.Object.FindObjectsOfType<NPC>().Where(DungeonClear.Combatant).Select(npc => npc.GetComponent<Character>()).Where(one => one.Alive && one.MyStats.CurrentMaxHP > 0 && !one.Invulnerable && Champions.WardOf(one) <= 0f)
                             .OrderBy(one => Vector3.Distance(one.transform.position, player.transform.position)).First();
                         agent = foe.GetComponent<UnityEngine.AI.NavMeshAgent>();
                     }

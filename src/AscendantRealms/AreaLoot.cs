@@ -196,7 +196,7 @@ namespace AscendantRealms
             int Scale(float value) => Mathf.RoundToInt(value * budget);
             // The same total a dungeon's piece of this kind has, shared out the way the area's own item shares it.
             if (pattern.WeaponDmg > 0 && source.WeaponDmg > 0)
-                item.WeaponDmg = Math.Max(source.WeaponDmg, Mathf.RoundToInt(WeaponBudgetOf(tier, false) * scale * pattern.WeaponDmg
+                item.WeaponDmg = Math.Max(source.WeaponDmg, Mathf.RoundToInt(WeaponBudgetOf(tier, false) * (float)GripBonus(gear) * scale * pattern.WeaponDmg
                     * (pattern.WeaponDly > 0f && source.WeaponDly > 0f ? source.WeaponDly / pattern.WeaponDly : 1f)));
             item.HP = Math.Max(source.HP, Scale(pattern.HP + (worn ? 14 : 9)) + Mathf.RoundToInt((armor ? defense * (9 + 2 * defense) : worn ? 4 * defense : 0) * scale));
             item.Mana = Math.Max(source.Mana, Scale(pattern.Mana + 10));

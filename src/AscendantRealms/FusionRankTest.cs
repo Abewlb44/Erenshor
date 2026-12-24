@@ -102,6 +102,13 @@ namespace AscendantRealms
             Check(Boss(Enchant(EquipmentEnchantments.Kind.Arcane), 10) < Boss(Atlas(AtlasStat.FireDamage), 10), "one school gets more than every school at once");
             string mixed = DungeonLoot.RankedLore("Affixes · +3% attack and cast recovery · +20 HP · +3% block chance (blocks halve a physical hit)", 10);
             Check(mixed == "Affixes · +7.5% attack and cast recovery · +39 HP · +7.5% block chance (blocks halve a physical hit)", "tooltip at +10: " + mixed);
+            foreach (int at in new[] { 1, 5, 10 })
+            {
+                float Mean(Item.WeaponType type) => (float)Enumerable.Range(0, 12).SelectMany(family => Enumerable.Range(0, 20).Select(entry => { try { return DungeonLoot.Drop(family, at, entry); } catch (Exception) { return null; } }))
+                    .Where(item => item != null && item.WeaponDmg > 0 && item.ThisWeaponType == type).Select(item => item.WeaponDmg).DefaultIfEmpty(0).Average();
+                float great = Mean(Item.WeaponType.TwoHandMelee), single = Mean(Item.WeaponType.OneHandMelee);
+                Check(great > single * 1.15f, $"Tier {at} greatblades out-damage one-handers ({great:0} against {single:0})");
+            }
             string half = DungeonLoot.RankedLore("Affixes · +4.4% healing", 10);
             Check(half == "Affixes · +11% healing", "a decimal affix at +10: " + half);
             foreach (var (piece, read, label) in new (Item, Func<float>, string)[]

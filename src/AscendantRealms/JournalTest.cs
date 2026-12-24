@@ -99,7 +99,7 @@ namespace AscendantRealms
                         yield return null;
                         if (foe == null || Vector3.Distance(foe.transform.position, caster.transform.position) > 25f) continue;
                     }
-                    int amount = foe.MyStats.CurrentMaxHP * 10;
+                    int amount = (int)System.Math.Min(1000000000L, foe.MyStats.CurrentMaxHP * 10L);
                     if (i % 2 == 0) foe.MagicDamageMe(amount, true, GameData.DamageType.Magic, caster, 0f, 0); else foe.DamageMe(amount, true, GameData.DamageType.Physical, caster, false, false, 0);
                     yield return null;
                 }
@@ -167,6 +167,14 @@ namespace AscendantRealms
                         yield return new WaitForSecondsRealtime(1f);
                     }
                     Check(ZoneJournal.Of(scene).Named.Count > 0, $"bosses are ticked off ({string.Join(", ", ZoneJournal.Of(scene).Named)})");
+                    break;
+                case SecretBosses.Call.Vow:
+                    RaidVows.MeetForTest();
+                    Check(RaidVows.Swear(RaidVows.Vow.Glory), "a vow is sworn");
+                    var god = Alive().Select(npc => npc.GetComponent<Character>()).FirstOrDefault(foe => DungeonClear.BossName(foe.MyNPC) == RaidVows.LastBoss(scene));
+                    log($"  {RaidVows.LastBoss(scene)} {(god == null ? "is not here" : "is here")}");
+                    if (god != null) { foreach (var step in Slay(god)) yield return step; slain++; }
+                    else SecretBosses.VowsKept();
                     break;
                 case SecretBosses.Call.Massacre:
                 case SecretBosses.Call.Night:
@@ -303,7 +311,7 @@ namespace AscendantRealms
             string saved = FusionTestSession.StoragePath(player) + ".zone-journal-v1";
             ZoneJournal.Reload();
             var kept = File.ReadAllLines(saved);
-            File.WriteAllLines(saved, kept.Where(line => !line.StartsWith(scene + "|")).Concat(new[] { $"{scene}|1|1|0|0|50|3|2|50|0|3|2|||{tier}|0" }));
+            File.WriteAllLines(saved, kept.Where(line => !line.StartsWith(scene + "|")).Concat(new[] { $"{scene}|1|1|0|0|50|3|2|50|0|3|2|||{tier}|0" + (RaidVows.LastBoss(scene) != null ? "|1|0|3" : "") }));
             ZoneJournal.Reload();
             page = ZoneJournal.Of(scene);
             Check(page.Finished && !page.Claimed && page.NeedEnemies == 50 && ZoneJournal.Of(scene, next).NeedEnemies != 50, "progress from before is kept with the goals it had");

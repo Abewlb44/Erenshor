@@ -586,6 +586,7 @@ namespace AscendantRealms
                 if (Champions.EmptySplit(loot, defeated)) return loot;
                 DungeonLoot.ReplaceRolledGear(loot, HeroicRewards.ActiveTier);
                 Champions.AddReward(loot, defeated);
+                RaidVows.AddReward(loot, defeated);
                 if (Champions.IsChampion(defeated)) HeroicRewards.FuseEliteDrops(loot, (Champions.TraitsOf(defeated) & (Champions.Trait.Warlord | Champions.Trait.Secret | Champions.Trait.World)) != 0,
                     HeroicRewards.ActiveTier, () => UnityEngine.Random.value);
                 game.TryDropKeystoneScroll(loot, defeated, defeated.LastHitBy);
@@ -603,6 +604,8 @@ namespace AscendantRealms
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Dungeon clear reward: " + exception); }
             try { ZoneEvents.ObserveKill(defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Zone event progress: " + exception); }
+            try { RaidVows.ObserveKill(defeated); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Raid vow progress: " + exception); }
             try { SecretBosses.ObserveKill(defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Secret boss progress: " + exception); }
             try { DungeonContracts.ObserveKill(defeated); }

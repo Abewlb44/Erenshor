@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
-    // Champions: about one ordinary enemy in twenty, in every dungeon and outdoor zone, is a champion. It is a little larger,
+    // Champions: about one ordinary enemy in twenty, in every dungeon, raid and outdoor zone, is a champion. It is a little larger,
     // tinted, has 80% more health and hits 20% harder, and has a trait of its own (sometimes two from level 20). It gives two
     // and a half times the experience, three times the gold and a much better chance of gear.
     // From level 8, half of them also carry one of the curses of the dungeon contracts (EnemyCurses).
@@ -120,7 +120,7 @@ namespace AscendantRealms
         private static Color ColorOf(Trait traits) => (traits & Trait.World) != 0 ? WorldBoss.Tint : (traits & Trait.Secret) != 0 ? SecretColor : (traits & Trait.Warlord) != 0 ? new Color(1f, .78f, .25f) : (traits & Trait.Vampiric) != 0 ? new Color(1f, .25f, .3f)
             : (traits & Trait.Frenzied) != 0 ? new Color(1f, .58f, .16f) : (traits & Trait.Warded) != 0 ? new Color(.36f, .66f, 1f) : new Color(.5f, .95f, .4f);
 
-        private static bool Zone(string name) => DungeonClear.IsDungeon(name) || DungeonClear.IsOutdoor(name);
+        private static bool Zone(string name) => DungeonClear.IsDungeon(name) || DungeonClear.IsOutdoor(name) || DungeonClear.IsRaid(name);
 
         // An ordinary enemy at full health and out of combat: no bosses, named or rare enemies, quest targets or scripted ones.
         private static bool Eligible(NPC npc, Character character, string zone) => Refusal(npc, character, zone) == null;
@@ -129,8 +129,11 @@ namespace AscendantRealms
         internal static string Refusal(NPC npc, Character character, string zone, bool wounded = false)
         {
             if (!DungeonClear.Combatant(npc)) return "not an enemy";
-            if (DungeonClear.Boss(npc, zone) || character.BossXp > 1f) return "boss";
-            if (npc.GroupEncounter) return "group encounter";
+            bool raid = DungeonClear.IsRaid(zone);
+            // Everything in a raid is meant for a group and gives boss experience, so there only the raid's own bosses count.
+            if (DungeonClear.Boss(npc, zone) || character.BossXp > 1f && !raid) return "boss";
+            if (npc.GroupEncounter && !raid) return "group encounter";
+            if (raid && RaidVows.Scripted(npc)) return "part of a boss fight";
             if (character.Invulnerable || npc.GetComponent<NPCInvuln>() != null) return "protected";
             if (character.Master != null) return "summoned";
             if (character.QuestCompleteOnDeath != null || character.SpawnOnDeath != null || !string.IsNullOrEmpty(npc.SetAchievementOnDefeat)) return "quest target";
@@ -216,6 +219,19 @@ namespace AscendantRealms
             }
         }
 
+        // Raids always have enough champions for their vow: some of the enemies that are far away become them.
+        internal static void Fill(string zone, int wanted)
+        {
+            if (Paused || !owner || GameData.PlayerStats?.Myself == null) return;
+            wanted -= Living.Count(pair => pair.Key != null && pair.Key.Alive && (pair.Value.Traits & (Trait.Secret | Trait.World)) == 0);
+            if (wanted <= 0) return;
+            foreach (var npc in ZoneEvents.Recruits(zone, GameData.PlayerStats).OrderBy(_ => UnityEngine.Random.value).Take(wanted))
+            {
+                var character = npc.GetComponent<Character>();
+                Promote(character, Roll(character), curse: RollCurse(character));
+            }
+        }
+
         private static Trait Roll(Character character)
         {
             var choices = new List<Trait> { Trait.Vampiric, Trait.Frenzied, Trait.Warded };
@@ -294,18 +310,22 @@ namespace AscendantRealms
         }
 
         // Changes the enemy's own base health, so every later recalculation keeps it.
-        private static void ScaleHealth(Stats stats, float factor)
+        private const double MostHealth = 2000000000.0;
+        internal static void ScaleHealth(Stats stats, float factor)
         {
-            int before = stats.CurrentMaxHP, goal = Math.Max(1, Mathf.RoundToInt(before * factor)), added = goal - before;
-            if (before <= 0 || added == 0) return;
-            stats.BaseHP += added;
-            stats.CalcStats();
-            int after = stats.CurrentMaxHP;
-            // Tier and co-op scaling multiply what was added: correct for it once.
-            if (after != before && Math.Abs(after - goal) > goal / 50)
+            int before = stats.CurrentMaxHP, goal = (int)Math.Min(MostHealth, Math.Max(1.0, Math.Round(before * (double)factor)));
+            if (before <= 0 || goal == before) return;
+            // Tier and co-op scaling multiply what is added: start from the base, so that even a raid boss stays within a number's limits.
+            int added = (int)Math.Round(stats.BaseHP * ((double)goal / before - 1.0));
+            if (added == 0) added = goal > before ? 1 : -1;
+            int from = before;
+            for (int i = 0; i < 3 && added != 0; i++)
             {
-                stats.BaseHP += Mathf.RoundToInt((goal - after) * (float)added / (after - before));
+                stats.BaseHP += added;
                 stats.CalcStats();
+                int now = stats.CurrentMaxHP;
+                if (now == from || Math.Abs((long)now - goal) <= goal / 50) break;
+                (added, from) = ((int)Math.Round((goal - (double)now) * added / ((double)now - from)), now);
             }
             stats.CurrentHP = stats.CurrentMaxHP;
         }
@@ -349,7 +369,14 @@ namespace AscendantRealms
 
         private static void Change(Character target, Character attacker, ref int damage, ref int baseDamage)
         {
-            if (Living.Count == 0 || !owner || damage <= 0 || TierBossMechanics.Resolving) return;
+            if (!owner || damage <= 0 || TierBossMechanics.Resolving) return;
+            float vow = attacker != target ? RaidVows.DamageFactor(attacker) : 1f;
+            if (vow != 1f)
+            {
+                damage = Mathf.RoundToInt(damage * vow);
+                baseDamage = Mathf.RoundToInt(baseDamage * vow);
+            }
+            if (Living.Count == 0) return;
             if (attacker != null && attacker != target && Living.TryGetValue(attacker, out var champion))
             {
                 float factor = ((champion.Traits & Trait.World) != 0 ? WorldBoss.Damage : (champion.Traits & Trait.Secret) != 0 ? SecretBosses.Damage : Damage) * (Frenzied(attacker, champion) ? FrenzyDamage : 1f);
@@ -376,6 +403,7 @@ namespace AscendantRealms
 
         private static void QuickenFrenzied(Stats __instance)
         {
+            if (owner) RaidVows.Quicken(__instance);
             if (Living.Count > 0 && owner && __instance.Myself != null && Living.TryGetValue(__instance.Myself, out var state) && Frenzied(__instance.Myself, state))
                 AttackDelay(__instance) *= FrenzyDelay;
         }

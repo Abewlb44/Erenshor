@@ -166,7 +166,7 @@ namespace AscendantRealms
                 if (npc.gameObject.scene != active || Vector3.Distance(npc.transform.position, here) < RecruitDistance) return false;
                 var character = npc.GetComponent<Character>();
                 if (character?.MyStats == null || character.MyNPC == null || !character.Alive || character.MyStats.CurrentMaxHP <= 0
-                    || !wounded && character.MyStats.Level > player.Level + 3 || Champions.IsChampion(character)
+                    || !wounded && character.MyStats.Level > player.Level + 3 && !DungeonClear.IsRaid(zone) || Champions.IsChampion(character)
                     || current != null && current.Members.Any(member => member.Character == character)) return false;
                 // Night enemies vanish in the morning.
                 return Champions.Refusal(npc, character, zone, wounded) == null && npc.GetSpawnPoint()?.NightSpawn != true;

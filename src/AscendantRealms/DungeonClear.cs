@@ -101,6 +101,9 @@ namespace AscendantRealms
             ["PlaneOfBrax"] = new HashSet<string> { "Brax, God of Elements", "Elementalist Mizuki", "Frost", "Inferno", "Warder of Flame", "Warder of Ice" },
             ["PlaneOfVitheo"] = new HashSet<string> { "Vitheo the Tactician", "The Skald" }
         };
+        internal static IEnumerable<string> RaidBossNames(string zone) => IsRaid(zone) ? RaidBosses[zone] : Enumerable.Empty<string>();
+        // Something more for the clear chest.
+        internal static void AddReward(Item item, int quality) { if (item != null) Rewards.Add((item, quality)); }
         internal static bool IsRaid(string zone) => zone != null && RaidBosses.ContainsKey(zone);
         private static readonly AccessTools.FieldRef<NPC, SpawnPoint> SpawnOf =
             AccessTools.FieldRefAccess<NPC, SpawnPoint>("MySpawnPoint");

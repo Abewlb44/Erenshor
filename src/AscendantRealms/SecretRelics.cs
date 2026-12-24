@@ -34,7 +34,8 @@ namespace AscendantRealms
             return true;
         }
 
-        private static int SecretPlace(string scene) => SecretBosses.Scenes.OrderBy(name => name, StringComparer.Ordinal).ToList().IndexOf(scene);
+        // The place decides what kind of item it is, so later additions go to the end: relics already found must not change.
+        private static int SecretPlace(string scene) => SecretBosses.Scenes.OrderBy(name => DungeonClear.IsRaid(name)).ThenBy(name => name, StringComparer.Ordinal).ToList().IndexOf(scene);
         private static int SecretKind(string scene, bool keepsake) => SecretKinds[(SecretPlace(scene) + (keepsake ? 3 : 0)) % SecretKinds.Length];
 
         private static readonly Dictionary<(string Scene, int Tier), Item> secretRelics = new Dictionary<(string, int), Item>();

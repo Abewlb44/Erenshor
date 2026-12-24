@@ -17,7 +17,7 @@ namespace AscendantRealms
     // medal in a dungeon run, the secret boss), and each page pays its own reward of that tier.
     internal static class ZoneJournal
     {
-        internal enum Goal { Enemies, Named, Champions, Clear, Events, Medal, Secret }
+        internal enum Goal { Enemies, Named, Champions, Clear, Events, Medal, Secret, Vows }
 
         internal sealed class Page
         {
@@ -28,6 +28,9 @@ namespace AscendantRealms
             internal bool Flat;
             // Medal: the best one earned in a dungeon run.
             internal int Enemies, Champions, Events, Clears, Medal;
+            // Raids: the most vows sworn when the last boss fell.
+            internal int Vows;
+            internal int NeedVows => RaidVows.LastBoss(Scene) == null ? 0 : Harder >= GoldTier ? 3 : Harder >= SecretTier ? 2 : 1;
             // The difficulty it belongs to: 0 is Normal.
             internal int Tier;
             // What lives in the zone asks for this much on Normal.
@@ -53,6 +56,7 @@ namespace AscendantRealms
                     yield return (Goal.Clear, Math.Min(Clears, NeedClears), NeedClears);
                     if (NeedEvents > 0) yield return (Goal.Events, Math.Min(Events, NeedEvents), NeedEvents);
                     if (NeedMedal > 0) yield return (Goal.Medal, Medal >= NeedMedal ? 1 : 0, 1);
+                    if (NeedVows > 0) yield return (Goal.Vows, Math.Min(Vows, NeedVows), NeedVows);
                     if (NeedSecret) yield return (Goal.Secret, Secret ? 1 : 0, 1);
                 }
             }
@@ -78,7 +82,7 @@ namespace AscendantRealms
         private static float surveyAt, saveAt = -1f;
         private static bool hooked;
 
-        internal static bool Listed(TravelZones.Area area) => area != null && area.MaxLevel >= 5 && (DungeonClear.IsDungeon(area.Scene) || DungeonClear.IsOutdoor(area.Scene));
+        internal static bool Listed(TravelZones.Area area) => area != null && area.MaxLevel >= 5 && (DungeonClear.IsDungeon(area.Scene) || DungeonClear.IsOutdoor(area.Scene) || DungeonClear.IsRaid(area.Scene));
 
         internal static TravelZones.Area[] Zones(string query)
         {
@@ -135,6 +139,7 @@ namespace AscendantRealms
             Goal.Clear => needed == 1 ? "Complete a full clear" : $"Complete {needed} full clears",
             Goal.Medal => "Earn a medal in a dungeon run",
             Goal.Secret => "Defeat the secret boss",
+            Goal.Vows => needed == 1 ? "Defeat the last boss with a vow sworn" : $"Defeat the last boss with {needed} vows sworn",
             _ => needed == 1 ? "Win a zone event" : $"Win {needed} zone events"
         };
 
@@ -142,6 +147,8 @@ namespace AscendantRealms
 
         // A dungeon run was finished here.
         internal static void RunFinished(string scene, int tier, DungeonRuns.Medal medal) => Change(scene, tier, page => page.Medal = Math.Max(page.Medal, (int)medal));
+
+        internal static void VowsKept(string scene, int tier, int vows) => Change(scene, tier, page => page.Vows = Math.Max(page.Vows, vows));
 
         internal static void Tick()
         {
@@ -205,6 +212,8 @@ namespace AscendantRealms
         {
             var (enemies, common, named) = DungeonClear.Survey(active);
             if (enemies == 0) return false;
+            // Raid bosses can come later in the raid.
+            named = named.Union(DungeonClear.RaidBossNames(active.name)).ToList();
             int tier = HeroicRewards.ActiveTier;
             bool first = !pages.TryGetValue((active.name, tier), out var page) || !page.Visited;
             page = Open(active.name, tier);
@@ -328,7 +337,7 @@ namespace AscendantRealms
         {
             Change(scene, HeroicRewards.ActiveTier, page =>
             {
-                page.Enemies = page.NeedEnemies; page.Champions = page.NeedChampions; page.Events = page.NeedEvents; page.Clears = page.NeedClears; page.Medal = page.NeedMedal; page.Secret = true;
+                page.Enemies = page.NeedEnemies; page.Champions = page.NeedChampions; page.Events = page.NeedEvents; page.Clears = page.NeedClears; page.Medal = page.NeedMedal; page.Vows = page.NeedVows; page.Secret = true;
                 page.Named.UnionWith(page.Known);
             });
         }
@@ -365,6 +374,7 @@ namespace AscendantRealms
                     // Older files have one page for all tiers. It stays with the tier it was worked on, asking what it asked.
                     if (fields.Length > 17) { page.Flat = fields[16] == "1"; page.Medal = Number(17); }
                     else page.Flat = page.Tier > 0;
+                    if (fields.Length > 18) page.Vows = Number(18);
                     pages[(page.Scene, page.Tier)] = page;
                 }
             }
@@ -386,7 +396,7 @@ namespace AscendantRealms
                 foreach (var page in pages.Values)
                     text.Append(string.Join("|", page.Scene, Flag(page.Visited), page.Clears.ToString(CultureInfo.InvariantCulture), Flag(page.Secret), Flag(page.Claimed),
                         FormattableString.Invariant($"{page.Enemies}|{page.Champions}|{page.Events}|{page.BaseEnemies}|{page.BaseNamed}|{page.BaseChampions}|{page.BaseEvents}"),
-                        Names(page.Known), Names(page.Named), page.Tier.ToString(CultureInfo.InvariantCulture), Flag(page.Kept), Flag(page.Flat), page.Medal.ToString(CultureInfo.InvariantCulture))).Append('\n');
+                        Names(page.Known), Names(page.Named), page.Tier.ToString(CultureInfo.InvariantCulture), Flag(page.Kept), Flag(page.Flat), page.Medal.ToString(CultureInfo.InvariantCulture), page.Vows.ToString(CultureInfo.InvariantCulture))).Append('\n');
                 SaveFile.Write(path, text.ToString());
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -452,8 +462,14 @@ public partial class AscendantRealmsPlugin
                 if (goal != ZoneJournal.Goal.Named || done >= needed) continue;
                 var left = page.Known.Except(page.Named).Take(6).ToArray();
                 if (left.Length == 0) continue;
-                string names = "Not defeated yet: " + string.Join(", ", left) + ".";
-                float height = Mathf.Min(page.Total > 5 ? 38f : 58f, journalText.CalcHeight(new GUIContent(names), 376));
+                // As many names as fit, and how many more there are.
+                float most = page.Total > 5 ? 40f : 60f;
+                int all = page.Known.Except(page.Named).Count();
+                string Names(int shown) => "Not defeated yet: " + string.Join(", ", left.Take(shown)) + (all > shown ? $" and {all - shown} more." : ".");
+                int fit = left.Length;
+                while (fit > 1 && journalText.CalcHeight(new GUIContent(Names(fit)), 376) > most) fit--;
+                string names = Names(fit);
+                float height = Mathf.Min(most, journalText.CalcHeight(new GUIContent(names), 376));
                 Text(new Rect(757, y, 376, height), names, journalText, AtlasBoardSkin.Muted);
                 y += height + 6;
             }

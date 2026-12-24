@@ -107,6 +107,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      HalloweenEvent.Tick();
      DungeonTwists.Tick();
      Champions.Tick();
+     RaidVows.Tick();
      EnemyCurses.Tick();
      ZoneEvents.Tick();
      WorldBoss.Tick();
@@ -207,6 +208,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              DrawWellTravel();
              DrawBossBanner();
              DungeonClear.Draw(skin, theme);
+             RaidVows.Draw(skin, theme);
              ZoneEvents.Draw(skin, theme);
              WorldBoss.Draw(skin, theme);
              DungeonRuns.Draw(skin, theme);
@@ -243,6 +245,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
  {
      if (!open && DungeonClear.Covers(position)) return true;
      if (!open && ZoneEvents.Covers(position)) return true;
+     if (!open && RaidVows.Covers(position)) return true;
      if (!open && WorldBoss.Covers(position)) return true;
      if (!open && DungeonRuns.Covers(position)) return true;
      if (!open && ContractTracker.Covers(position)) return true;

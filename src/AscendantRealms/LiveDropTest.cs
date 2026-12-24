@@ -1492,6 +1492,14 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // raids=1, in a raid: its champions and vows, then stop.
+            if (settings.TryGetValue("raids", out var raidSetting) && raidSetting == "1")
+            {
+                foreach (var step in RaidTest.Steps(scene, tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             if (settings.TryGetValue("journal", out var journalSetting) && journalSetting == "1")
             {
                 foreach (var step in JournalTest.Steps(scene, tier, player, home, log, Check)) yield return step;

@@ -210,7 +210,8 @@ public partial class AscendantRealmsPlugin
     {
         open = showDungeonFinder = area != null;
         showStatSheet = false;
-        finderRaids = finderJournal = finderZones = finderRuns = finderTrials = false;
+        finderJournal = finderZones = finderRuns = finderTrials = false;
+        finderRaids = area != null && DungeonClear.IsRaid(area.Scene);
         finderSelected = area;
     }
 
@@ -382,7 +383,12 @@ public partial class AscendantRealmsPlugin
                 runMessage = null;
             }
             GUI.enabled = gui;
-            if (!hasJournal && twist == DungeonTwists.Twist.None)
+            if (finderRaids && RaidVows.LastBoss(finderSelected.Scene) is string lastBoss)
+            {
+                journalText ??= new GUIStyle(detail) { wordWrap = true, alignment = TextAnchor.UpperLeft };
+                Text(new Rect(741, 534, 392, 72), $"Raid vows: meet up to three optional goals, then swear them before you attack {lastBoss}. Each makes the fight harder and pays more. Its goals and secret boss are in the Zone journal.", journalText, AtlasBoardSkin.Gold);
+            }
+            else if (!hasJournal && twist == DungeonTwists.Twist.None)
                 Text(new Rect(741, 534, 392, 40), "No boss journal for this area yet.", detail, AtlasBoardSkin.Muted);
         }
         string returnName = dungeonFinder.ReturnName(player);

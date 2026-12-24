@@ -8,12 +8,12 @@ using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
-    // Every dungeon and outdoor zone hides one secret boss. Something the player does during one visit calls it; the zone
+    // Every dungeon, raid and outdoor zone hides one secret boss. Something the player does during one visit calls it; the zone
     // journal only gives a hint until it has been found. It takes over one of the zone's own strongest enemies, so its
     // respawn and a co-op party's view of it work as usual. It fights with boss moves and carries the zone's relic.
     internal static class SecretBosses
     {
-        internal enum Call { Champions, Bosses, Massacre, Ritual, Warlord, Night }
+        internal enum Call { Champions, Bosses, Massacre, Ritual, Warlord, Night, Vow }
 
         internal sealed class Secret
         {
@@ -66,7 +66,11 @@ namespace AscendantRealms
             ["Azynthi"] = new Secret("Seraphel", "the Broken Petal", "Seraphel's", Call.Ritual),
             ["ShiveringStep"] = new Secret("Bjarnhild", "the White Hunt", "Bjarnhild's", Call.Warlord),
             ["Willowwatch"] = new Secret("Tangleroot", "the Old Watcher", "Tangleroot's", Call.Champions),
-            ["Brake"] = new Secret("Puck Thistlewick", "the Unkind Jest", "Thistlewick's", Call.Night)
+            ["Brake"] = new Secret("Puck Thistlewick", "the Unkind Jest", "Thistlewick's", Call.Night),
+            ["PlaneOfFernalla"] = new Secret("Sylvaine", "the Withered Handmaiden", "Sylvaine's Withered", Call.Champions),
+            ["PlaneOfSoluna"] = new Secret("Noctelle", "the Eclipsed Choir", "Noctelle's Eclipsed", Call.Vow),
+            ["PlaneOfBrax"] = new Secret("Tephros", "the Fifth Element", "Tephros's Primal", Call.Champions),
+            ["PlaneOfVitheo"] = new Secret("Marshal Corvane", "the Unforgiven", "Corvane's Unforgiven", Call.Vow)
         };
 
         private static int scene, champions, night, called;
@@ -89,6 +93,7 @@ namespace AscendantRealms
             Call.Massacre => "It can smell blood. Spill a great deal of it quickly, and it will wake.",
             Call.Ritual => "Dark rituals are sung for it. Silence one, and it will ask who dared.",
             Call.Warlord => "The warlords who roam here swear to it. Kill one, and it will want an answer.",
+            Call.Vow => "It heeds only those who keep their word. Swear an oath here, and see it through to the end.",
             _ => "It sleeps by day. Those who hunt here after dark are hunted in turn."
         };
 
@@ -99,6 +104,7 @@ namespace AscendantRealms
             Call.Massacre => $"Defeat {MassacreKills} enemies within {MassacreMinutes:0} minutes.",
             Call.Ritual => "Stop a dark ritual.",
             Call.Warlord => "Defeat a roaming warlord.",
+            Call.Vow => "Defeat the last boss with a raid vow sworn.",
             _ => $"Defeat {NightKills} enemies between 8 PM and 6 AM in one visit."
         };
 
@@ -180,6 +186,8 @@ namespace AscendantRealms
             if (DungeonClear.BossesDone(SceneManager.GetActiveScene().name)) Met(Call.Bosses);
         }
 
+        internal static void VowsKept() => Met(Call.Vow);
+
         // For the live test.
         internal static void CallNow(bool fromNothing) { Reset(); wanted = true; appearAt = checkAt = 0f; alone = fromNothing; }
         private static bool alone;
@@ -236,7 +244,7 @@ namespace AscendantRealms
                 .Select(prefab => (Prefab: prefab, Npc: prefab.GetComponent<NPC>(), Character: prefab.GetComponent<Character>(), Stats: prefab.GetComponent<Stats>()))
                 .Where(entry => entry.Npc != null && entry.Character != null && entry.Stats != null && DungeonClear.Combatant(entry.Npc)
                     && entry.Character.QuestCompleteOnDeath == null && entry.Character.SpawnOnDeath == null && string.IsNullOrEmpty(entry.Npc.SetAchievementOnDefeat)
-                    && !entry.Npc.GroupEncounter && !entry.Character.Invulnerable && entry.Prefab.GetComponent<NPCInvuln>() == null).ToArray();
+                    && (!entry.Npc.GroupEncounter || DungeonClear.IsRaid(active.name)) && !entry.Character.Invulnerable && entry.Prefab.GetComponent<NPCInvuln>() == null).ToArray();
             if (choices.Length == 0) return null;
             return choices.OrderBy(entry => DungeonClear.Boss(entry.Npc, active.name) ? 1 : 0).ThenByDescending(entry => entry.Stats.Level).First().Prefab;
         }

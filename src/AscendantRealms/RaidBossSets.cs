@@ -32,10 +32,11 @@ namespace AscendantRealms
             if (Resolved.TryGetValue(id, out var existing) && existing != null) return existing;
             var piece = database.GetItemByID(plain);
             if (piece == null || !SetPiece(piece, out _, out _)) return null;
-            var item = UnityEngine.Object.Instantiate(piece);
-            item.Id = id;
+            // Made like any other piece, but by the boss's measure.
+            Decode(plain, out var table, out int family, out int tier, out int entry, out int gear);
+            var item = Resolve(database, table, id, family, tier, entry, gear, tier, null);
+            if (item == null) return null;
             var look = RaidSets.BossLooks[mark];
-            Decode(plain, out var table, out int family, out _, out _, out _);
             // The boss takes the place of the piece's own title: "Frost's Four Winds Armguards".
             item.name = item.ItemName = $"{look.Owner} {piece.ItemName.Replace($" {table.Families[family].Title} ", " ")}";
             item.ItemIcon = KrakengardArt.Marked(id + "_icon", piece.ItemIcon, look.Dark, look.Light) ?? piece.ItemIcon;
@@ -46,11 +47,8 @@ namespace AscendantRealms
             item.ItemMetalDark = Color.Lerp(look.Dark, Color.black, .6f);
             item.ItemLeatherPrimary = Color.Lerp(look.Dark, Color.black, .35f);
             item.ItemLeatherSecondary = Color.Lerp(look.Dark, look.Light, .35f);
-            // Worn in the cut of its wearer's class, like the piece itself.
-            if (Themed.TryGetValue(plain, out var theme)) Themed[id] = theme;
-            item.hideFlags = HideFlags.HideAndDontSave;
-            item.Lore = piece.Lore + $"\nMarked by {RaidSets.Bosses[mark].Boss}";
-            return Resolved[id] = item;
+            item.Lore += $"\nMarked by {RaidSets.Bosses[mark].Boss}";
+            return item;
         }
 
         internal static bool WornAlikeForTest(Item one, Item other) => new[] { Garb.Plate, Garb.Leather, Garb.Robe }.All(garb =>

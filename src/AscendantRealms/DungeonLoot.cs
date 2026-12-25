@@ -759,7 +759,7 @@ namespace AscendantRealms
             if (Resolved.TryGetValue(id, out Item existing) && existing != null)
             {
                 if (table.Families[familyIndex].Boss && !existing.WornEffect)
-                    DungeonWornEffects.Apply(existing, table.Scene, familyIndex, tier, gear);
+                    DungeonWornEffects.Apply(existing, table.Scene, familyIndex, tier, gear, RaidTurn(table, BossMark(existing)));
                 return existing;
             }
             if (native != null)
@@ -842,9 +842,11 @@ namespace AscendantRealms
             if (item.IsWand) item.WandBoltColor = Color.Lerp(template.WandBoltColor, profile.Accent, .46f);
             profile.Apply(item);
             profile.ApplyProc(item);
-            if (family.Boss) DungeonWornEffects.Apply(item, table.Scene, familyIndex, tier, gear);
-            DungeonItemSpells.Apply(item, profile);
+            int turn = RaidTurn(table, BossMark(item));
+            if (family.Boss) DungeonWornEffects.Apply(item, table.Scene, familyIndex, tier, gear, turn);
+            DungeonItemSpells.Apply(item, profile, turn);
             DungeonGearBonuses.Apply(item, profile);
+            if (Focused(table, familyIndex, item)) ApplyFocus(item, table, familyIndex, tier, BossMark(item));
             if (IsAttuned(entry))
             {
                 ApplyAttunement(item, entry, tier);

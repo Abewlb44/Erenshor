@@ -38,6 +38,8 @@ namespace AscendantRealms
             item.Lore += $"\nWorn · {Describe(stat, amount)}";
         }
 
+        internal static bool Has(Item item) => item?.Id != null && Bonuses.ContainsKey(EquipmentEnchantments.OriginalId(item));
+
         private static string Describe(Kind kind, int amount) => kind switch
         {
             Kind.ProcChance => $"+{amount} percentage points to on-hit proc chance",

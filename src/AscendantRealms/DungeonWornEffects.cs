@@ -34,7 +34,15 @@ namespace AscendantRealms
                 prefix: new HarmonyMethod(typeof(DungeonWornEffects), nameof(ExpireUnequipped)));
         }
 
-        internal static void Apply(Item item, string scene, int family, int tier, int gear)
+        // The effects each raid's armor is known for, in the order of RaidSets.All.
+        private static readonly Effect[][] RaidEffects =
+        {
+            new[] { Effect.Regeneration, Effect.Nourished, Effect.EmbalmedGuard }, new[] { Effect.Tideglass, Effect.Candleward, Effect.Regeneration },
+            new[] { Effect.Bloodbane, Effect.SivakayasTouch, Effect.Breakwater }, new[] { Effect.OssuaryGuard, Effect.MinorProtection, Effect.Nourished }
+        };
+
+        // "turn" is zero outside raids.
+        internal static void Apply(Item item, string scene, int family, int tier, int gear, int turn = 0)
         {
             Effect? kind = scene switch
             {
@@ -76,6 +84,12 @@ namespace AscendantRealms
                 },
                 _ => null
             };
+            if (turn > 0 && kind != null && !item.Instrument && Array.IndexOf(DungeonLoot.SetSlots, item.RequiredSlot) >= 0)
+            {
+                // A marked piece can have any of them, by its boss.
+                int mark = (turn - 1) / 5;
+                kind = mark == 0 ? RaidEffects[turn - 1][(family + gear) % 3] : (Effect)((mark * 3 + gear) % 10);
+            }
             if (item.Instrument)
                 kind = ((tier + family) % 4) switch
                 {

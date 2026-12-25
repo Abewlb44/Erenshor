@@ -199,7 +199,7 @@ namespace AscendantRealms
         private static (Affix Affix, float Amount)[] AffixesOf(string id)
         {
             if (AffixCache.TryGetValue(id, out var cached)) return cached;
-            if (SplitMark(id, out string plain, out _)) return AffixCache[id] = AffixesOf(plain);
+            SplitMark(id, out _, out int mark);
             if (IsLevelId(id)) return AffixCache[id] = LevelAffixes(id);
             if (IsSecretId(id)) return AffixCache[id] = SecretAffixes(id);
             if (IsAreaId(id)) return AffixCache[id] = AreaAffixes(id);
@@ -208,7 +208,10 @@ namespace AscendantRealms
                 return AffixCache[id] = Array.Empty<(Affix, float)>();
             var parts = id.Substring(table.Prefix.Length).Split('_');
             bool boss = table.Families[family].Boss;
-            return AffixCache[id] = AffixIndices(table, tier, family, entry, parts.Length == 5 ? parts[4] : "")
+            // The slot is read off the vanilla item it is made from.
+            if (table.Raid && !LoadTemplates(GameData.ItemDB)) return Array.Empty<(Affix, float)>();
+            bool focused = table.Raid && boss && Decode(id, out _, out _, out _, out _, out int gear) && TemplateFor(gear) is Item basis && Array.IndexOf(SetSlots, basis.RequiredSlot) >= 0;
+            return AffixCache[id] = (focused ? FocusAffixes(table, tier, family, entry, mark) : AffixIndices(table, tier, family, entry, mark < 0 && parts.Length == 5 ? parts[4] : ""))
                 .Select(index => (AffixPool[index], RaidStrength(table, AffixAmount(AffixPool[index], tier, boss)))).ToArray();
         }
 

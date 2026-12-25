@@ -123,11 +123,57 @@ namespace AscendantRealms
                     all0++;
                     string grown = EquipmentEnchantments.AffixId(made.Id, EquipmentEnchantments.Options(made).FirstOrDefault(), 3, EquipmentEnchantments.Primary.Strength, "");
                     var enchanted = EquipmentEnchantments.Eligible(made) ? GameData.ItemDB.GetItemByID(grown) : made;
-                    if (made != piece && DungeonLoot.BossMark(made) == mark && DungeonLoot.BossMark(enchanted) == mark && DungeonLoot.ItemTier(made) == at && made.HP == piece.HP && made.AC == piece.AC && DungeonLoot.ItemAffixes(made).Count == DungeonLoot.ItemAffixes(piece).Count
+                    if (made != piece && DungeonLoot.BossMark(made) == mark && DungeonLoot.BossMark(enchanted) == mark && DungeonLoot.ItemTier(made) == at && DungeonLoot.ItemAffixes(made).Count == DungeonLoot.ItemAffixes(piece).Count
                         && GameData.ItemDB.GetItemByID(made.Id) == made && DungeonLoot.SceneOf(made) == RaidSets.Bosses[mark].Scene && DungeonLoot.SetPiece(made, out _, out _) && DungeonLoot.BossMark(piece) < 0 && DungeonLoot.Marked(made, mark) == made && DungeonLoot.Rarity(made) == DungeonLoot.Rarity(piece)) sound++;
                     else if (bad.Length < 300) bad += $" {made.Id}: {made != piece} {DungeonLoot.BossMark(made)} {(enchanted == null ? "no enchanted one" : DungeonLoot.BossMark(enchanted).ToString())} {DungeonLoot.ItemTier(made)} {DungeonLoot.SceneOf(made)} {made.HP}/{piece.HP} {DungeonLoot.ItemAffixes(made).Count}/{DungeonLoot.ItemAffixes(piece).Count} {GameData.ItemDB.GetItemByID(made.Id) == made};";
                 }
-            Check(sound == all0, $"{sound} of {all0} marked pieces are the same piece with a mark, also when enchanted{bad}");
+            Check(sound == all0, $"{sound} of {all0} marked pieces are known by their mark, also when enchanted{bad}");
+            // --- As strong as each other, and good at other things -----------------------------------------------------------------------
+            int[] Attributes(Item item) => new[] { item.Str, item.End, item.Dex, item.Agi, item.Int, item.Wis, item.Cha };
+            float Own(Item item, EquipmentEnchantments.Kind kind) => DungeonLoot.ItemAffixes(item).Where(one => one.Affix.Hook == DungeonLoot.AffixHook.Native && one.Affix.Enchant == kind).Sum(one => Mathf.RoundToInt(one.Amount));
+            // Without what its affixes add.
+            int[] Resists(Item item) => new[] { item.MR - (int)Own(item, EquipmentEnchantments.Kind.Spellward), item.ER - (int)Own(item, EquipmentEnchantments.Kind.Elementward), item.PR - (int)Own(item, EquipmentEnchantments.Kind.Antivenom), item.VR - (int)Own(item, EquipmentEnchantments.Kind.Voidward) };
+            float Body(Item item) => item.HP - Own(item, EquipmentEnchantments.Kind.Vitality) + .3f * (item.Mana - Own(item, EquipmentEnchantments.Kind.Reservoir)) + 10f * (item.AC - Own(item, EquipmentEnchantments.Kind.Plated));
+            string Mix(Item item) => string.Join(",", DungeonLoot.ItemAffixes(item).Select(one => DungeonLoot.AffixText(one.Affix, one.Amount)).OrderBy(text => text));
+            int same0 = 0, twins = 0, bonuses = 0; var unequal = new List<string>();
+            var tops = new HashSet<int>(); var bests = new HashSet<int>();
+            foreach (var kind in DungeonLoot.SetSlots)
+                foreach (int at in new[] { 1, 5, 10 })
+                {
+                    var plain = RaidSets.All.Select(set => RaidVault.Offer(set.Scene, kind, at, player, 3)).Where(one => one != null).ToArray();
+                    var group = plain.Concat(Enumerable.Range(0, RaidSets.Bosses.Length).Select(mark => RaidVault.Offer(RaidSets.Bosses[mark].Scene, kind, at, player, 3, mark)).Where(one => one != null)).ToArray();
+                    if (group.Length == 0) continue;
+                    var first0 = group[0];
+                    foreach (var one in group)
+                    {
+                        // A little of each piece came from its slot's own measure, which is the same for all of these.
+                        if (Math.Abs(Attributes(one).Sum() - Attributes(first0).Sum()) <= 1 && Math.Abs(Resists(one).Sum() - Resists(first0).Sum()) <= 1 && Mathf.Abs(Body(one) / Body(first0) - 1f) < .02f) same0++;
+                        else if (unequal.Count < 6) unequal.Add($"{one.ItemName} {Attributes(one).Sum()}/{Attributes(first0).Sum()} {Resists(one).Sum()}/{Resists(first0).Sum()} {Body(one):0}/{Body(first0):0}");
+                        if (at < 10) continue;
+                        tops.Add(Array.IndexOf(Attributes(one), Attributes(one).Max())); bests.Add(Array.IndexOf(Resists(one), Resists(one).Max()));
+                    }
+                    if (at == 10) twins += group.Length - group.Select(one => string.Join(",", Attributes(one).Concat(Resists(one)))).Distinct().Count() + group.Length - group.Select(Mix).Distinct().Count();
+                    if (at == 10)
+                        foreach (var pair in group.GroupBy(one => string.Join(",", Attributes(one).Concat(Resists(one)))).Concat(group.GroupBy(Mix)).Where(pair => pair.Count() > 1)) log($"  alike: {string.Join(" and ", pair.Select(one => one.ItemName + " " + one.Id))}: {pair.Key}");
+                    foreach (var one in group.Where(one => one.Lore.Contains("critical damage") || one.Lore.Contains("on-hit proc chance"))) if (one.RequiredSlot == Item.SlotType.Bracer && one.Lore.Contains("\nWorn · +") && !DungeonGearBonuses.Has(one)) bonuses++;
+                    if (kind == Item.SlotType.Chest && at == 10)
+                        foreach (var one in group) log($"  {one.ItemName}: {string.Join("/", Attributes(one))} HP {one.HP} mana {one.Mana} AC {one.AC} resists {string.Join("/", Resists(one))}; {Mix(one)}; {(one.WornEffect ? one.WornEffect.SpellName : "no worn effect")}, {(one.ItemEffectOnClick ? one.ItemEffectOnClick.SpellName : "no use")}");
+                }
+            Check(unequal.Count == 0 && same0 > 200, $"{same0} raid pieces are as strong as the others of their slot and tier: {string.Join("; ", unequal)}");
+            Check(twins == 0, $"no two pieces of a slot have the same stats or affixes ({twins} do)");
+            Check(tops.Count >= 6 && bests.Count == 4, $"{tops.Count} of 7 attributes and {bests.Count} of 4 resistances are the best of some piece");
+            // What the pieces do when used, over every design.
+            foreach (var set in RaidSets.All)
+            {
+                var uses = DungeonLoot.SetSlots.SelectMany(kind => Enumerable.Range(0, 24).Select(design => RaidVault.Offer(set.Scene, kind, 10, player, design))).Where(one => one != null).GroupBy(one => one.Id).Select(one => one.First()).ToArray();
+                log($"  {set.Name}: {uses.Length} pieces; used: {string.Join(", ", uses.GroupBy(one => one.ItemEffectOnClick ? one.ItemEffectOnClick.SpellName : "nothing").Select(one => $"{one.Key} {one.Count()}"))}; worn: {string.Join(", ", uses.GroupBy(one => one.WornEffect ? one.WornEffect.SpellName : "nothing").Select(one => $"{one.Key} {one.Count()}"))}");
+            }
+            Check(bonuses == 0, "built-in bonuses work on marked pieces too");
+            foreach (var set in RaidSets.All)
+            {
+                var designs = Enumerable.Range(0, 12).Select(design => RaidVault.Offer(set.Scene, Item.SlotType.Chest, 10, player, design)).Where(one => one != null).GroupBy(one => one.Id).Select(one => one.First()).ToArray();
+                Check(designs.Length >= 2 && designs.Select(one => string.Join(",", Attributes(one))).Distinct().Count() == designs.Length, $"{set.Name}: {designs.Length} different chests for this class: {string.Join("; ", designs.Select(one => one.ItemName + " " + string.Join("/", Attributes(one))))}");
+            }
             var frost = Array.FindIndex(RaidSets.Bosses, one => one.Mark == RaidSets.Mark.Frost);
             var three = bags.EquipmentSlots.Where(slot => slot != null && !slot.CosmeticOnly && (slot.ThisSlotType == Item.SlotType.Head || slot.ThisSlotType == Item.SlotType.Leg || slot.ThisSlotType == Item.SlotType.Foot)).ToArray();
             foreach (var slot in three) slot.MyItem = RaidVault.Offer("PlaneOfBrax", slot.ThisSlotType, 7, player, 0, frost);
@@ -285,6 +331,38 @@ namespace AscendantRealms
                     else Check(sound && relics > 420 && relics < 580, $"{last} leaves its relic {relics / 20f:0.#}% of the time");
                 }
                 RaidVault.SetForTest(scene, tier, 0, 0);
+            }
+
+            if (part == "stats")
+            {
+                // The game's own calculations for this character in each raid's armor, against the same armor without a focus.
+                var worn = player.MyInv.EquipmentSlots.Where(slot => slot != null).Select(slot => (slot, slot.MyItem, slot.Quantity)).ToArray();
+                var foe = Resources.FindObjectsOfTypeAll<NPC>().Where(one => one.gameObject.scene == active && one.GetComponent<Stats>() != null).Select(one => one.GetComponent<Stats>()).OrderByDescending(one => one.Level).First();
+                float[] Put(string from, int design, int mark, bool even)
+                {
+                    DungeonLoot.SetEvenForTest(even);
+                    foreach (var slot in player.MyInv.EquipmentSlots.Where(slot => slot != null && !slot.CosmeticOnly && Array.IndexOf(DungeonLoot.SetSlots, slot.ThisSlotType) >= 0))
+                    {
+                        var piece = RaidVault.Offer(from, slot.ThisSlotType, Math.Max(1, tier), player, design, mark);
+                        if (piece != null) { slot.MyItem = piece; slot.Quantity = 1; }
+                    }
+                    EquipmentEnchantments.Invalidate(); player.MyInv.UpdatePlayerInventory(); player.CalcStats(); player.CalcStats();
+                    return FusionGameplay.PowerForTest(player, foe);
+                }
+                var ratios = new List<float[]>();
+                foreach (var set in RaidSets.All)
+                    foreach (int mark in new[] { -1 }.Concat(Enumerable.Range(0, RaidSets.Bosses.Length).Where(one => RaidSets.Bosses[one].Scene == set.Scene)))
+                    {
+                        var even = Put(set.Scene, 3, mark, true); var now = Put(set.Scene, 3, mark, false);
+                        ratios.Add(now.Select((value, i) => value / Math.Max(1f, even[i])).ToArray());
+                        log($"  {set.Name}{(mark < 0 ? "" : ", " + RaidSets.Bosses[mark].Boss)}: " + string.Join(", ", new[] { "weapon", "weapon crit", "spell", "spell crit", "health", "mana", "armor" }.Select((name, i) => $"{name} {now[i]:0} ({now[i] / Math.Max(1f, even[i]) - 1f:+0%;-0%;0%})")) + $"; attributes {player.GetCurrentStr()}/{player.GetCurrentEnd()}/{player.GetCurrentDex()}/{player.GetCurrentAgi()}/{player.GetCurrentInt()}/{player.GetCurrentWis()}/{player.GetCurrentCha()}, resists {player.GetCurrentMR()}/{player.GetCurrentER()}/{player.GetCurrentPR()}/{player.GetCurrentVR()}");
+                    }
+                DungeonLoot.SetEvenForTest(false);
+                foreach (var one in worn) { one.slot.MyItem = one.MyItem; one.slot.Quantity = one.Quantity; }
+                EquipmentEnchantments.Invalidate(); player.MyInv.UpdatePlayerInventory(); player.CalcStats();
+                foreach (var (i, name) in new[] { (0, "weapon damage"), (2, "spell damage") }) // At Tier 1 a little more Dexterity passes a step in the game's hit calculation that even pieces just miss.
+                    Check(ratios.All(one => one[i] > .65f && one[i] < (tier < 2 ? 1.8f : 1.3f)), $"{name} is {ratios.Min(one => one[i]):0.00} to {ratios.Max(one => one[i]):0.00} of what even pieces give");
+                Done(); yield break;
             }
 
             if (items) foreach (var step in Items(scene, tier, player, home, log, Check)) yield return step;
@@ -797,6 +875,26 @@ namespace AscendantRealms
             foreach (var one in ring) { one.MyNPC.CurrentAggroTarget = null; }
             Done();
             yield return null;
+        }
+    }
+}
+
+namespace AscendantRealms
+{
+    internal sealed partial class FusionGameplay
+    {
+        // An average swing with a weapon of 300 and a cast of a spell of 1000, both criticals, health, mana and armor.
+        internal static float[] PowerForTest(Stats player, Stats foe)
+        {
+            var dice = UnityEngine.Random.state;
+            UnityEngine.Random.InitState(7);
+            double swing = 0; for (int i = 0; i < 4000; i++) swing += Math.Max(0, NativeMeleeSwing(player, 300, foe.Level, foe, 0));
+            UnityEngine.Random.state = dice;
+            var spell = ScriptableObject.CreateInstance<Spell>();
+            spell.Type = Spell.SpellType.Damage; spell.TargetDamage = 1000;
+            float cast = NativeDamageBeforeAtlas(spell, player);
+            UnityEngine.Object.Destroy(spell);
+            return new[] { (float)(swing / 4000), CriticalChanceSheet.Melee(player), cast, CriticalChanceSheet.DirectSpell(player), player.CurrentMaxHP, player.GetCurrentMaxMana(), (float)player.CurrentAC };
         }
     }
 }

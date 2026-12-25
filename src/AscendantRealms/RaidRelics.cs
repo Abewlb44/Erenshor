@@ -77,6 +77,8 @@ namespace AscendantRealms
             item.Res = Scale(template.Res);
             item.MR = Resist(template.MR); item.ER = Resist(template.ER); item.PR = Resist(template.PR); item.VR = Resist(template.VR);
             item.ItemValue = Mathf.Max(1, Mathf.RoundToInt(Math.Max(250, template.ItemValue) * PriceBudget(tier, true) * RaidBudgetScale));
+            var focus = RaidFocusOf(set);
+            Shape(item, tier, focus.Attributes, focus.Health, focus.Mana, focus.Armor, focus.Resists);
             ApplyAffixes(item);
             return Resolved[id] = item;
         }
@@ -87,8 +89,10 @@ namespace AscendantRealms
             if (!DecodeRelic(id, out var set, out int tier)) return Array.Empty<(Affix, float)>();
             var table = Array.Find(Tables, one => one.Scene == set.Scene);
             var random = new System.Random(DungeonContracts.StableHash("raid relic " + set.Scene));
-            return AffixPool.Where(affix => affix.Hook != AffixHook.Pet && !(affix.Hook == AffixHook.Enchant && affix.Enchant == EquipmentEnchantments.Kind.Vampiric))
-                .OrderBy(_ => random.Next()).Take(5).Select(affix => (affix, RaidStrength(table, AffixAmount(affix, tier, true)))).ToArray();
+            bool Suits(Affix affix) => affix.Hook != AffixHook.Pet && !(affix.Hook == AffixHook.Enchant && affix.Enchant == EquipmentEnchantments.Kind.Vampiric);
+            // Three of what the raid is known for, and two others.
+            var known = RaidFocusOf(set).Affixes.Where(Suits).OrderBy(_ => random.Next()).Take(3).ToArray();
+            return known.Concat(AffixPool.Where(affix => Suits(affix) && Array.IndexOf(known, affix) < 0).OrderBy(_ => random.Next()).Take(2)).Select(affix => (affix, RaidStrength(table, AffixAmount(affix, tier, true)))).ToArray();
         }
 
         // --- One relic at a time ----------------------------------------------------------------------------------------------------

@@ -204,6 +204,7 @@ namespace AscendantRealms
             DungeonWornEffects.Install(harmony);
             DungeonWeaponProcs.Install(harmony);
             InstallAffixes(harmony);
+            InstallRelics(harmony);
             DungeonItemSpells.Install(harmony);
             DungeonGearBonuses.Install(harmony);
         }
@@ -225,7 +226,7 @@ namespace AscendantRealms
             Array.Find(Tables, table => table.Scene == scene)?.Families.Any(family => family.Boss && family.Name == name) == true;
 
         private static bool GeneratedId(string id) => id != null
-            && (IsLevelId(id) || IsSecretId(id) || IsAreaId(id) || Array.Exists(Tables, table => id.StartsWith(table.Prefix, StringComparison.Ordinal)));
+            && (IsLevelId(id) || IsSecretId(id) || IsAreaId(id) || IsRaidRelicId(id) || Array.Exists(Tables, table => id.StartsWith(table.Prefix, StringComparison.Ordinal)));
 
         // The bosses contracts can send players to hunt, with their dungeon's scene and name.
         // Dungeons without a hand-made table list the bosses this computer has met there.
@@ -239,7 +240,7 @@ namespace AscendantRealms
 
         internal static bool IsDungeonGear(Item item) => item != null && IsGearId(EquipmentEnchantments.OriginalId(item));
 
-        internal static bool IsGearId(string id) => IsLevelId(id) || IsSecretId(id) || IsAreaId(id) || Decode(id, out _, out _, out _, out _, out _);
+        internal static bool IsGearId(string id) => IsLevelId(id) || IsSecretId(id) || IsAreaId(id) || IsRaidRelicId(id) || Decode(id, out _, out _, out _, out _, out _);
 
         internal static bool IsProc(Spell spell) => spell?.Id != null && GeneratedId(spell.Id)
             && spell.Id.EndsWith("_proc", StringComparison.Ordinal);
@@ -613,6 +614,7 @@ namespace AscendantRealms
             if (IsLevelId(__0)) return (__result = ResolveLevelGear(__instance, __0)) == null;
             if (IsSecretId(__0)) return (__result = ResolveSecret(__instance, __0)) == null;
             if (IsAreaId(__0)) return (__result = ResolveArea(__instance, __0)) == null;
+            if (IsRaidRelicId(__0)) return (__result = ResolveRelic(__instance, __0)) == null;
             if (!Decode(__0, out var table, out int family, out int tier, out int entry, out int gear)) return true;
             var variant = __0.Substring(table.Prefix.Length).Split('_');
             int visualTier = variant.Length == 5 ? tier - 1 : tier;
@@ -650,10 +652,10 @@ namespace AscendantRealms
 
         internal static int Rarity(Item item) => item?.Id != null
             && Decode(EquipmentEnchantments.OriginalId(item), out var table, out int family, out int tier, out _, out _)
-            ? tier + (table.Families[family].Boss ? 1 : 0) : Math.Max(Math.Max(LevelGearRarity(item), SecretRarity(item)), item?.Id == null ? 0 : AreaTier(item));
+            ? tier + (table.Families[family].Boss ? 1 : 0) : Math.Max(Math.Max(LevelGearRarity(item), SecretRarity(item)), item?.Id == null ? 0 : Math.Max(AreaTier(item), RelicTier(item) > 0 ? RelicTier(item) + 2 : 0));
 
         internal static int ItemTier(Item item) => item?.Id != null
-            && Decode(EquipmentEnchantments.OriginalId(item), out _, out _, out int tier, out _, out _) ? tier : item?.Id != null ? Math.Max(SecretTier(item), AreaTier(item)) : 0;
+            && Decode(EquipmentEnchantments.OriginalId(item), out _, out _, out int tier, out _, out _) ? tier : item?.Id != null ? Math.Max(Math.Max(SecretTier(item), AreaTier(item)), RelicTier(item)) : 0;
 
         // The gear a boss can drop at a Heroic Tier, for the boss journal.
         internal static IEnumerable<Item> BossDrops(string scene, string boss, int tier)

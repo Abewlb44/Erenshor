@@ -106,11 +106,31 @@ namespace AscendantRealms
         // Vanilla sprites are not CPU-readable, so copy them through a render texture.
         private static readonly Dictionary<string, Sprite> fusedIcons = new Dictionary<string, Sprite>(System.StringComparer.Ordinal);
 
+        // Its light and shade in two colours, with a little of its own left.
+        private static Color Dye(Color paint, Color dark, Color light, float own)
+        {
+            float shade = Mathf.Min(1f, (paint.r * .35f + paint.g * .5f + paint.b * .15f) * 1.34f);
+            var made = shade < .55f ? dark * (shade / .55f) : Color.Lerp(dark, light, (shade - .55f) / .45f);
+            made = Color.Lerp(made, paint, own);
+            made.a = paint.a;
+            return made;
+        }
+
+        internal static Sprite Tinted(string key, Sprite source, Color dark, Color light, float own)
+        {
+            if (source == null) return null;
+            if (fusedIcons.TryGetValue(key, out var cached) && cached != null) return cached;
+            var pixels = ReadSprite(source);
+            if (pixels == null) return null;
+            for (int i = 0; i < pixels.Length; i++) { Color paint = pixels[i]; if (paint.a > .01f) pixels[i] = Dye(paint, dark, light, own); }
+            return fusedIcons[key] = MakeIcon(pixels, key);
+        }
+
         // A vanilla item icon recoloured toward its dungeon's colour, with a second vanilla icon (a gem, skull or
         // trinket) set into its lower corner as a charm, so every dungeon tier gets a picture of its own.
         // The piece's own colour goes on its coloured parts and tints the dungeon's colour on its metal.
         internal static Sprite Fused(string key, Sprite source, Sprite charm, Color dungeon, Color piece, bool charmLeft,
-            KrakengardRelicProfile profile, int powerTier)
+            KrakengardRelicProfile profile, int powerTier, (Color Dark, Color Light)? set = null)
         {
             if (source == null) return null;
             if (fusedIcons.TryGetValue(key, out var cached) && cached != null) return cached;
@@ -125,6 +145,7 @@ namespace AscendantRealms
             {
                 Color paint = pixels[i];
                 if (paint.a <= .01f) continue;
+                if (set.HasValue) { pixels[i] = Dye(paint, set.Value.Dark, set.Value.Light, .14f); continue; }
                 Color.RGBToHSV(paint, out _, out float saturation, out float value);
                 var material = (saturation >= .25f ? enamel : metal) * (.44f + value * .65f);
                 var pixel = Color.Lerp(paint, material, tintWeight * (1f - .45f * value));

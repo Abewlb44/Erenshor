@@ -29,6 +29,7 @@ namespace AscendantRealms
         internal static void BoonSoulsForTest(int souls) => active.reaverSouls = souls;
         internal static (int Sun, int Moon) BoonOrbsForTest => active.ConvictionOrbs;
         internal static int BoonWardForTest => active.barriers.TryGetValue(GameData.PlayerStats.Myself, out var ward) && ward.Expires > Time.time ? ward.Amount : 0;
+        internal static void BoonClearWardForTest() => active.barriers.Remove(GameData.PlayerStats.Myself);
         internal static void BoonCooldownForTest(string key, float seconds) { if (TryReaverMasteryKey(key, out var art)) active.reaverCooldowns[(int)art] = Time.time + seconds; else active.abilityCooldown[key] = Time.time + seconds; }
         internal static void BoonTicksForTest(Action ticks) { active.periodicHitDepth++; try { ticks(); } finally { active.periodicHitDepth--; } }
         internal static void BoonClearOrbsForTest() => active.conviction = default;

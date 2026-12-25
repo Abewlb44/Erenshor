@@ -1,0 +1,562 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.SceneManagement;
+using Set = AscendantRealms.RaidSets.Set;
+
+namespace AscendantRealms
+{
+    // raidsets=1 in the live test, on a Heroic Tier: raid set bonuses, relics, marks and the exchange, on real enemies and items.
+    internal static class RaidSetTest
+    {
+        private static bool allowed;
+        private static bool OnlyMeasured(Character __instance, ref int __result)
+        {
+            if (allowed || __instance != GameData.PlayerStats?.Myself) return true;
+            __result = 0;
+            return false;
+        }
+
+        private static int[][] None() => new[] { new int[0], new int[0], new int[0], new int[0] };
+        private static void Done()
+        {
+            RaidSets.PiecesForTest = null; RaidSets.RelicForTest = null; RaidSets.Struck = null; BossBoons.Struck = null;
+            RaidSets.ResetForTest();
+            BossBoons.ExactForTest = false;
+            GameData.InCombat = false;
+        }
+
+        private static IEnumerable<object> Items(string scene, int tier, Stats player, string home, Action<string> log, Action<bool, string> Check)
+        {
+            var bags = player.MyInv;
+            foreach (var set in RaidSets.All)
+            {
+                var pieces = DungeonLoot.SetSlots.Select(slot => RaidVault.Offer(set.Scene, slot, 10, player, 0)).ToArray();
+                Check(pieces.Count(piece => piece != null && DungeonLoot.SetPiece(piece, out var info, out int at) && info == set && at == 10 && piece.Classes.Contains(player.CharacterClass)) >= 7,
+                    $"{set.Name}: {pieces.Count(piece => piece != null)} of {pieces.Length} slots have a piece for this class: {string.Join(", ", pieces.Where(piece => piece != null).Select(piece => piece.ItemName))}");
+                foreach (int at in new[] { 1, 5, 10 })
+                {
+                    var relic = DungeonLoot.RaidRelic(set.Scene, at);
+                    bool again = relic != null && GameData.ItemDB.GetItemByID(relic.Id) == relic;
+                    var boss = Enumerable.Range(0, 30).Select(seed => DungeonLoot.ContractPiece(set.Scene, relic.RequiredSlot, at, player.CharacterClass, seed, DungeonLoot.PieceKind.Boss)).Where(piece => piece != null).ToArray();
+                    float Worth(Item item) => item.HP + 10f * item.AC + 5f * (item.Str + item.End + item.Dex + item.Agi + item.Int + item.Wis + item.Cha);
+                    float usual = boss.Length == 0 ? 0f : boss.Average(Worth);
+                    Check(again && relic.ItemIcon != null && relic.ItemName == set.Relic && DungeonLoot.ItemTier(relic) == at && relic.Classes.Contains(player.CharacterClass) && Worth(relic) > usual,
+                        $"{relic?.ItemName} Tier {at}: {relic?.RequiredSlot}, worth {Worth(relic):0} against {usual:0} for a boss piece, HP {relic.HP} AC {relic.AC}, resists {relic.MR}/{relic.ER}/{relic.PR}/{relic.VR}");
+                }
+            }
+
+            // --- Worn for real ---------------------------------------------------------------------------------------------------------
+            var worn = bags.EquipmentSlots.Where(slot => slot != null).Select(slot => (slot, slot.MyItem, slot.Quantity)).ToArray();
+            void Update() { EquipmentEnchantments.Invalidate(); bags.UpdatePlayerInventory(); player.CalcStats(); EquipmentEnchantments.Invalidate(); }
+            var empty = GameData.PlayerInv.Empty;
+            foreach (var one in worn) { one.slot.MyItem = empty; one.slot.Quantity = 1; }
+            Update();
+            yield return null;
+            var forest = RaidSets.Of(Set.Forest);
+            var places = DungeonLoot.SetSlots.Select(type => (Slot: bags.EquipmentSlots.FirstOrDefault(slot => slot != null && !slot.CosmeticOnly && slot.ThisSlotType == type), Piece: RaidVault.Offer(forest.Scene, type, type == Item.SlotType.Chest ? 4 : 10, player, 0)))
+                .Where(pair => pair.Slot != null && pair.Piece != null).ToArray();
+            var steps = new List<string>();
+            foreach (var (slot, piece) in places.OrderBy(pair => pair.Piece.RequiredSlot == Item.SlotType.Chest ? 1 : 0).Take(6))
+            {
+                slot.MyItem = piece; slot.Quantity = 1;
+                Update();
+                yield return null;
+                steps.Add($"{RaidSets.Pieces(Set.Forest)}:{RaidSets.TierOf(Set.Forest, 2)}/{RaidSets.TierOf(Set.Forest, 4)}/{RaidSets.TierOf(Set.Forest, 6)}");
+                yield return null;
+            }
+            Check(places.Length >= 7 && steps.Last().StartsWith("6:10/10/") && steps[0] == "1:0/0/0", $"worn pieces are counted, each bonus at its weakest piece's tier: {string.Join(" ", steps)}");
+            var totals = new float[Enum.GetValues(typeof(AtlasStat)).Length]; var enchants = new float[Enum.GetValues(typeof(EquipmentEnchantments.Kind)).Length + 8];
+            RaidSets.AddTotals(totals, enchants);
+            Check(totals[(int)AtlasStat.Healing] == 12f && totals[(int)AtlasStat.CompanionDamage] == 12f && totals[(int)AtlasStat.PeriodicDamage] == 12f, "two pieces of the First Forest: +12% healing, pet damage and damage over time");
+            var panel = GameData.ItemInfoWindow;
+            string words = RaidSets.Describe(places[0].Piece);
+            Check(words.Contains("6 of 6 worn") && words.Contains("4 pieces: ") && words.Contains("For your class"), "a set piece tells what it gives");
+
+            // --- Pictures of the real tooltips ---------------------------------------------------------------------------------------------
+            RaidVault.SetForTest(forest.Scene, 10, 14, 6);
+            RaidVault.SetForTest(RaidSets.Of(Set.Legion).Scene, 10, 20, 15);
+            var cards = RaidSets.All.Select(set => (Name: set.Set + "-set", Item: RaidVault.Offer(set.Scene, Item.SlotType.Chest, 10, player, 0))).Concat(RaidSets.All.Select(set => (Name: set.Set + "-relic", Item: DungeonLoot.RaidRelic(set.Scene, 10))));
+            foreach (var card in cards)
+            {
+                panel.DisplayItem(card.Item, new Vector2(Screen.width * .45f, Screen.height * .85f), 1, bags);
+                yield return new WaitForSecondsRealtime(.4f);
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-raidset-{card.Name}.png"));
+                yield return new WaitForSecondsRealtime(.4f);
+                panel.CloseItemWindow();
+            }
+
+            // --- One relic ---------------------------------------------------------------------------------------------------------------
+            var neck = bags.EquipmentSlots.First(slot => slot != null && slot.ThisSlotType == Item.SlotType.Neck);
+            var ring1 = bags.EquipmentSlots.First(slot => slot != null && slot.ThisSlotType == Item.SlotType.Ring);
+            var bag = bags.StoredSlots.First(slot => slot != null && (slot.MyItem == null || slot.MyItem == empty));
+            var check = AccessTools.DeclaredMethod(typeof(ItemIcon), "DoInitialChecks", Type.EmptyTypes);
+            var swap = AccessTools.Field(typeof(ItemIcon), "SwapWith");
+            bool May(ItemIcon from, ItemIcon to) { var was = swap.GetValue(from); swap.SetValue(from, to); bool result = (bool)check.Invoke(from, null); swap.SetValue(from, was); return result; }
+            var (held, heldCount) = (bag.MyItem, bag.Quantity);
+            bag.MyItem = DungeonLoot.RaidRelic(RaidSets.Of(Set.Winds).Scene, 10); bag.Quantity = 1;
+            bool first = May(bag, ring1);
+            neck.MyItem = DungeonLoot.RaidRelic(forest.Scene, 10); neck.Quantity = 1;
+            bool second = May(bag, ring1);
+            bag.MyItem = DungeonLoot.RaidRelic(RaidSets.Of(Set.Legion).Scene, 10);
+            bool instead = May(bag, neck);
+            Check(first && !second && instead, $"one raid relic can be worn, not two, and it can be exchanged for another ({first}, {second}, {instead})");
+            bag.MyItem = held; bag.Quantity = heldCount;
+
+            // --- Marks -------------------------------------------------------------------------------------------------------------------
+            foreach (var set in RaidSets.All)
+            {
+                string last = RaidVows.LastBoss(set.Scene);
+                var names = DungeonClear.RaidBossNames(set.Scene).ToArray();
+                int all = names.Sum(name => RaidVault.MarksFor(set.Scene, name, 0));
+                Check(names.Contains(last) && all >= 5 && all <= 8 && RaidVault.MarksFor(set.Scene, last, 3) == RaidVault.MarksFor(set.Scene, last, 0) + 3, $"{set.Name}: {all} marks for all {names.Length} bosses, {RaidVault.MarksFor(set.Scene, last, 0)} of them from {last}");
+            }
+            string land = forest.Scene;
+            RaidVault.SetForTest(land, 9, 0, 0);
+            RaidVault.SetForTest(land, 10, 0, 0);
+            RaidVault.BossFell(land, RaidVows.LastBoss(land), 10); RaidVault.BossFell(land, "A rat", 10); RaidVault.BossFell(land, RaidVows.LastBoss(land), 0);
+            int got = RaidVault.Marks(land, 10);
+            Check(got == RaidVault.MarksFor(land, RaidVows.LastBoss(land), 0) && RaidVault.Marks(land, 9) == 0, $"the last boss leaves {got} marks of its own tier, and none in normal mode");
+            Check(!RaidVault.Buy(land, Item.SlotType.Head, 10, 0, out string message), "too few marks: " + message);
+            RaidVault.SetForTest(land, 10, RaidVault.PiecePrice + RaidVault.RelicPrice, 0);
+            int Owned(string id) => bags.StoredSlots.Count(slot => slot?.MyItem != null && slot.MyItem.Id == id);
+            var bought = RaidVault.Offer(land, Item.SlotType.Head, 10, player, 0); var prize = RaidVault.Offer(land, null, 10, player, 0);
+            int had = Owned(bought.Id), hadRelic = Owned(prize.Id);
+            bool ok = RaidVault.Buy(land, Item.SlotType.Head, 10, 0, out message) & RaidVault.Buy(land, null, 10, 0, out string message2);
+            Check(ok && Owned(bought.Id) == had + 1 && Owned(prize.Id) == hadRelic + 1 && RaidVault.Marks(land, 10) == 0, $"{message} {message2}");
+            foreach (var slot in bags.StoredSlots.Where(slot => slot?.MyItem != null && (slot.MyItem.Id == bought.Id || slot.MyItem.Id == prize.Id))) { slot.MyItem = empty; slot.Quantity = 1; }
+            var stages = new List<string>();
+            foreach (int more in new[] { 0, 1, 1, 3, 4, 5, 3 }) { RaidVault.VowsKept(land, more); stages.Add($"{RaidVault.Kept(land)}:{RaidVault.Awakened(land)}"); }
+            Check(string.Join(" ", stages) == "0:1 1:1 2:2 5:3 9:4 14:5 17:5" && RaidVault.StageOf(land, 1) == 1 && RaidVault.StageOf(land, 8) == 5 && RaidVault.StageOf(land, 5) == 3, "a relic awakens with vows kept, as far as its tier allows: " + string.Join(" ", stages));
+            RaidVault.SetForTest(land, 7, 11, 17);
+            RaidVault.Reload();
+            Check(RaidVault.Marks(land, 7) == 11 && RaidVault.Kept(land) == 17, "marks and awakening are saved with the character");
+
+            // The page on the board.
+            var plugin = UnityEngine.Object.FindObjectOfType<AscendantRealmsPlugin>();
+            foreach (var set in RaidSets.All) RaidVault.SetForTest(set.Scene, tier, 13, 6);
+            plugin.ShowMarksForTest(0);
+            yield return new WaitForSecondsRealtime(1.2f);
+            yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-raidset-marks.png"));
+            yield return new WaitForSecondsRealtime(.5f);
+            AccessTools.Field(typeof(AscendantRealmsPlugin), "contractsOpen").SetValue(plugin, false);
+            foreach (var one in worn) { one.slot.MyItem = one.MyItem; one.slot.Quantity = one.Quantity; }
+            foreach (var set in RaidSets.All) RaidVault.SetForTest(set.Scene, tier, 0, 0);
+            Update();
+            yield return null;
+
+            RaidSets.PiecesForTest = None(); RaidSets.ResetForTest();
+        }
+
+        internal static IEnumerable<object> Steps(string scene, int tier, Stats player, string home, Harmony harmony, string part, Action<string> log, Action<bool, string> Check)
+        {
+            // raidsets=items or raidsets=fight does one half.
+            // raidsets=measure compares the damage of a fight in full raid gear: without a set, with each, and with each relic.
+            bool items = part != "fight" && part != "measure" && part != "legion", fight = part != "items";
+            Champions.Paused = ZoneEvents.Paused = true;
+            DungeonTwists.Force(DungeonTwists.Twist.None);
+            foreach (string name in new[] { nameof(Character.DamageMe), nameof(Character.MagicDamageMe), nameof(Character.BleedDamageMe) })
+                harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), name), prefix: new HarmonyMethod(typeof(RaidSetTest), nameof(OnlyMeasured)) { priority = Priority.First + 1 });
+            var caster = player.Myself;
+            yield return new WaitForSecondsRealtime(3f);
+            var active = SceneManager.GetActiveScene();
+            bool reaver = FusionGameplay.IsReaver(player), paladin = FusionGameplay.IsPaladin(player);
+            FusionGameplay.BoonLearnForTest();
+            BossBoons.HoldForTest();
+            BossBoons.ExactForTest = true;
+            void Wearing(Set set, int count, int at = 10) { var all = None(); all[(int)set] = Enumerable.Repeat(at, count).ToArray(); RaidSets.PiecesForTest = all; RaidSets.RelicForTest = null; RaidSets.ResetForTest(); }
+            void Bearing(Set set, int stage) { RaidSets.PiecesForTest = None(); RaidSets.RelicForTest = (set, stage); RaidSets.ResetForTest(); }
+
+            if (DungeonClear.IsRaid(scene))
+            {
+                // What really happens when its bosses fall.
+                string last = RaidVows.LastBoss(scene);
+                RaidVault.SetForTest(scene, tier, 0, 0);
+                BossBoons.BossFell(last);
+                int once = RaidVault.Marks(scene, tier);
+                BossBoons.BossFell(last);
+                Check(once == RaidVault.MarksFor(scene, last, RaidVows.Count(RaidVows.Sworn)) && RaidVault.Marks(scene, tier) == once, $"{last} falls: {once} marks, only once");
+                BossBoons.HoldForTest();
+                var npc = Resources.FindObjectsOfTypeAll<NPC>().Where(one => one.gameObject.scene == active && DungeonClear.BossName(one) == last && one.GetComponent<LootTable>() != null).OrderByDescending(one => one.gameObject.activeInHierarchy).FirstOrDefault();
+                if (npc == null) log($"  {last} is not in the scene yet");
+                else
+                {
+                    var loot = npc.GetComponent<LootTable>(); var (drops, quality) = (loot.ActualDrops, loot.ActualDropsQual); int relics = 0; bool sound = true;
+                    for (int i = 0; i < 2000; i++)
+                    {
+                        loot.ActualDrops = new List<Item>(); loot.ActualDropsQual = new List<int>();
+                        RaidVault.AddReward(loot, npc.GetComponent<Character>());
+                        relics += loot.ActualDrops.Count; sound &= loot.ActualDrops.Count == loot.ActualDropsQual.Count && loot.ActualDrops.All(item => DungeonLoot.IsRaidRelic(item, out var info, out int at) && info.Scene == scene && at == tier);
+                    }
+                    (loot.ActualDrops, loot.ActualDropsQual) = (drops, quality);
+                    if (relics == 0 && !RaidVows.Fights(npc.GetComponent<Character>())) log($"  {last} does not fight yet, so it leaves nothing");
+                    else Check(sound && relics > 420 && relics < 580, $"{last} leaves its relic {relics / 20f:0.#}% of the time");
+                }
+                RaidVault.SetForTest(scene, tier, 0, 0);
+            }
+
+            if (items) foreach (var step in Items(scene, tier, player, home, log, Check)) yield return step;
+            if (!fight) { Done(); yield break; }
+
+            // --- The enemies ------------------------------------------------------------------------------------------------------------
+            var foes = UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => npc.gameObject.scene == active && DungeonClear.Combatant(npc) && !DungeonClear.Boss(npc, scene)).Select(npc => npc.GetComponent<Character>())
+                .Where(one => one != null && one.Alive && one.MyStats != null && !one.Invulnerable && one.Master == null && one.MyStats.CurrentHP > 0).OrderBy(one => Vector3.Distance(one.transform.position, caster.transform.position)).ToList();
+            var center = foes[0].transform.position;
+            const int Big = 40000000;
+            var ring = new List<Character>();
+            void Place(Character who, Vector3 at)
+            {
+                if (NavMesh.SamplePosition(at, out var ground, 3f, NavMesh.AllAreas)) at = ground.position;
+                var agent = who.GetComponent<NavMeshAgent>();
+                if (agent != null && agent.enabled && agent.isOnNavMesh) agent.Warp(at); else who.transform.position = at;
+            }
+            void Refill()
+            {
+                ring.RemoveAll(one => one == null || !one.Alive);
+                foreach (var one in foes) if (ring.Count < 6 && one != null && one.Alive && !ring.Contains(one) && one.MyStats.CurrentHP > 0) ring.Add(one);
+            }
+            var resists = typeof(Stats).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+                .Where(field => (field.FieldType == typeof(int) || field.FieldType == typeof(float)) && System.Text.RegularExpressions.Regex.IsMatch(field.Name, "^(Current|Base)(MR|ER|PR|VR)$")).ToArray();
+            var resistOf = new Dictionary<string, int>();
+            void Hold()
+            {
+                for (int i = 0; i < ring.Count; i++)
+                {
+                    var one = ring[i];
+                    if (one == null || !one.Alive) continue;
+                    one.MyNPC.enabled = false;
+                    var agent = one.GetComponent<NavMeshAgent>();
+                    if (agent != null && agent.enabled && agent.isOnNavMesh) agent.isStopped = true;
+                    one.MyNPC.CurrentAggroTarget = caster;
+                    if (one.MyStats.CurrentMaxHP < 1000000) one.MyStats.CurrentHP = one.MyStats.CurrentMaxHP = Big;
+                    foreach (var field in resists) field.SetValue(one.MyStats, Convert.ChangeType(0, field.FieldType));
+                    var at = center + (i == 0 ? Vector3.zero : Quaternion.Euler(0f, i * 60f, 0f) * Vector3.forward * 2.5f);
+                    if (Vector3.Distance(one.transform.position, at) > 1.5f) Place(one, at);
+                }
+                GameData.PlayerControl.CurrentTarget = ring[0];
+                GameData.InCombat = true;
+                player.CurrentMana = player.GetCurrentMaxMana();
+            }
+            var struck = new List<(string Name, Character Foe, int Amount)>();
+            RaidSets.Struck = (name, foe, amount) => struck.Add((name, foe, amount));
+            var boons = new List<string>();
+            BossBoons.Struck = (name, foe, amount) => boons.Add(name);
+            Refill();
+            if (NavMesh.SamplePosition(center + 3.5f * Vector3.back, out var beside, 4f, NavMesh.AllAreas)) caster.transform.position = beside.position + .2f * Vector3.up;
+            Hold();
+            Physics.SyncTransforms();
+            GameData.PlayerCombat.ForceAttackOff();
+            IEnumerable<object> Wait(float seconds) { float end = Time.time + seconds; while (Time.time < end) { Hold(); yield return null; } }
+            void Fresh() { Refill(); Hold(); foreach (var one in ring) one.MyStats.CurrentHP = one.MyStats.CurrentMaxHP = Big; struck.Clear(); boons.Clear(); RaidSets.Twists = 0; }
+            int Hit(Character foe, int amount = 100000, GameData.DamageType type = GameData.DamageType.Magic, bool critical = false, Character by = null)
+            {
+                foe.MyStats.SpellShield = 0;
+                int before = foe.MyStats.CurrentHP, lost = 0;
+                for (int i = 0; i < 20 && lost <= 0; i++)
+                {
+                    if (type == GameData.DamageType.Physical) foe.DamageMe(amount, true, type, by ?? caster, false, critical, amount); else foe.MagicDamageMe(amount, true, type, by ?? caster, 0f, amount);
+                    lost = before - Math.Max(0, foe.MyStats.CurrentHP);
+                }
+                return lost;
+            }
+            int Taken(int amount, Character by, bool deadly = false)
+            {
+                int health = player.CurrentHP;
+                if (!deadly) player.CurrentHP = 50000000;
+                bool safe = caster.Invulnerable;
+                caster.Invulnerable = false; allowed = true;
+                int before = player.CurrentHP, lost = 0;
+                for (int i = 0; i < 40 && lost == 0; i++) { caster.MagicDamageMe(amount, false, GameData.DamageType.Magic, by, 0f, amount); lost = before - player.CurrentHP; }
+                allowed = false; caster.Invulnerable = safe;
+                if (!deadly) player.CurrentHP = health;
+                return lost;
+            }
+            List<(string Name, Character Foe, int Amount)> By(string name) => struck.Where(one => one.Name == name).ToList();
+            bool Is(double value, double wanted, double slack = .06) => Math.Abs(value - wanted) <= wanted * slack + 2;
+            string Say(string name) => $"{By(name).Count} strikes of {string.Join("/", By(name).Select(one => one.Amount).Distinct().Take(4))}";
+
+            RaidSets.PiecesForTest = None(); RaidSets.ResetForTest();
+            Fresh();
+            foreach (var step in Wait(1f)) yield return step;
+            foreach (var one in ring.ToArray()) { Hit(one); Hit(one); if (Hit(one) == 100000) continue; log($"  {one.MyStats.MyName} is left out"); ring.Remove(one); foes.Remove(one); }
+            Refill(); Hold();
+            foreach (var step in Wait(.3f)) yield return step;
+            int plain = Hit(ring[0]);
+            log($"  max health {player.CurrentMaxHP}");
+            Check(ring.Count >= 5 && plain == 100000 && struck.Count == 0, $"a steady hit to measure with ({plain}, {ring.Count} enemies), and nothing without a set");
+
+            var keystones = FusionGameplay.BoonKeystones();
+            string strike = null;
+            if (part == "measure")
+            {
+                var before = player.MyInv.EquipmentSlots.Where(slot => slot != null).Select(slot => (slot, slot.MyItem, slot.Quantity)).ToArray();
+                foreach (var slot in player.MyInv.EquipmentSlots.Where(slot => slot != null && !slot.CosmeticOnly))
+                {
+                    var piece = DungeonLoot.ContractPiece("PlaneOfBrax", slot.ThisSlotType, 10, player.CharacterClass, 5, DungeonLoot.PieceKind.Boss);
+                    if (piece != null) { slot.MyItem = piece; slot.Quantity = 1; }
+                }
+                BossBoons.ExactForTest = false;
+                void Again() { EquipmentEnchantments.Invalidate(); player.MyInv.UpdatePlayerInventory(); player.CalcStats(); }
+                var configs = new List<(string Name, Action Put)> { ("no set", () => Wearing(Set.Forest, 0)) };
+                foreach (var set in RaidSets.All) { configs.Add((set.Name + " 6", () => Wearing(set.Set, 6))); }
+                foreach (var set in RaidSets.All.Take(1)) configs.Add((set.Relic, () => Bearing(set.Set, 5)));
+                configs.Add(("no set, again", () => Wearing(Set.Forest, 0)));
+                double basis = 0, basisFirst = 0;
+                foreach (var (name, put) in configs)
+                {
+                    put(); yield return null; Again(); yield return null; Again();
+                    Fresh();
+                    FusionGameplay.BoonReadyForTest();
+                    player.CurrentHP = player.CurrentMaxHP;
+                    double all = 0, one = 0;
+                    var was = ring.ToDictionary(foe => foe, foe => foe.MyStats.CurrentHP);
+                    int repeated = FusionGameplay.BoonRepeats; float end = Time.time + 16f, healAt = 0f, hurtAt = 0f; int turn = 0, casts = 0;
+                    GameData.PlayerCombat.ForceAttackOn();
+                    while (Time.time < end)
+                    {
+                        Hold();
+                        if (!FusionGameplay.BoonBusyForTest)
+                            for (int i = 0; i < keystones.Count; i++) if (FusionGameplay.BoonRecharge(keystones[(turn + i) % keystones.Count].Key) <= 0f && FusionGameplay.BoonCastForTest(keystones[(turn + i) % keystones.Count].Key)) { turn += i + 1; casts++; break; }
+                        // Hurt now and then, and healed somewhat more than that.
+                        if (Time.time >= hurtAt) { hurtAt = Time.time + .4f; Taken(500, ring[0]); }
+                        if (Time.time >= healAt) { healAt = Time.time + 1.5f; player.CurrentHP = Mathf.RoundToInt(player.CurrentMaxHP * (name.StartsWith("Banner") ? .6f : 1f)); player.HealMe(player.CurrentMaxHP / 10); if (name.StartsWith("Banner")) player.CurrentHP = Mathf.RoundToInt(player.CurrentMaxHP * .6f); }
+                        yield return null;
+                        foreach (var foe in was.Keys.ToArray())
+                        {
+                            if (foe == null || !foe.Alive) { was.Remove(foe); continue; }
+                            int lost = was[foe] - foe.MyStats.CurrentHP;
+                            if (lost > 0) { all += lost; if (foe == ring[0]) one += lost; }
+                            if (foe.MyStats.CurrentHP < Big / 2) foe.MyStats.CurrentHP = Big;
+                            was[foe] = foe.MyStats.CurrentHP;
+                        }
+                    }
+                    GameData.PlayerCombat.ForceAttackOff();
+                    if (basis == 0) { basis = all; basisFirst = one; }
+                    log($"  {name}: target {one / 16:N0} a second ({one / basisFirst - 1:+0%;-0%}), all {all / 16:N0} ({all / basis - 1:+0%;-0%}); {casts} keystones and {FusionGameplay.BoonRepeats - repeated} repeated, max health {player.CurrentMaxHP}, sets dealt {struck.Sum(hit => (double)hit.Amount) / Math.Max(1, all):0%}: {string.Join(", ", struck.GroupBy(hit => hit.Name).Select(group => $"{group.Key} {group.Count()}"))}");
+                }
+                foreach (var one in before) { one.slot.MyItem = one.MyItem; one.slot.Quantity = one.Quantity; }
+                Again();
+                Done();
+                yield return null;
+                yield break;
+            }
+
+            if (part != "legion")
+            {
+            // --- First Forest -----------------------------------------------------------------------------------------------------------
+            void Tick(Character foe) => FusionGameplay.BoonTicksForTest(() => Hit(foe));
+            Wearing(Set.Forest, 4);
+            foreach (var step in Wait(.6f)) yield return step;
+            Fresh();
+            player.CurrentHP = player.CurrentMaxHP / 2;
+            int low = player.CurrentHP;
+            for (int i = 0; i < 4; i++) { Tick(ring[0]); Hit(ring[0]); }
+            foreach (var step in Wait(.3f)) yield return step;
+            bool early = struck.Count > 0;
+            Tick(ring[0]);
+            foreach (var step in Wait(.3f)) yield return step;
+            Check(!early && By("Bloom").Count >= ring.Count && By("Bloom").Count(one => Is(one.Amount, 500000 * RaidSets.BloomShare)) >= ring.Count - 1 && player.CurrentHP > low && RaidSets.Twists == 0, $"First Forest, 4: the fifth seed blooms for a quarter of what planted it: {Say("Bloom")}, healed {player.CurrentHP - low}");
+            Wearing(Set.Forest, 6);
+            foreach (var step in Wait(.6f)) yield return step;
+            Fresh();
+            for (int i = 0; i < 5; i++) Tick(ring[0]);
+            foreach (var step in Wait(.3f)) yield return step;
+            int blooms = By("Bloom").Count;
+            for (int i = 0; i < 4; i++) Tick(ring[1]);
+            foreach (var step in Wait(.3f)) yield return step;
+            Check(blooms >= ring.Count && Is(By("Bloom")[0].Amount, 500000 * RaidSets.BloomShareSix) && By("Bloom").Count >= 2 * ring.Count && RaidSets.Twists == 1, $"First Forest, 6: a stronger bloom, and it seeds the others: {Say("Bloom")}, {RaidSets.Twists} class gift");
+
+            // --- Turning Moon ---------------------------------------------------------------------------------------------------------------
+            IEnumerable<object> Cast(string key, Action<bool> done)
+            {
+                float limit = Time.time + 5f;
+                while (FusionGameplay.BoonBusyForTest && Time.time < limit) { Hold(); yield return null; }
+                FusionGameplay.BoonReadyForTest();
+                if (reaver) { FusionGameplay.BoonSoulsForTest(8); FusionGameplay.BoonCorrupt(ring[0], 5); }
+                Hold();
+                bool cast = FusionGameplay.BoonCastForTest(key);
+                yield return null;
+                limit = Time.time + 6f;
+                while (FusionGameplay.BoonBusyForTest && Time.time < limit) { Hold(); yield return null; }
+                done(cast);
+            }
+            foreach (var one in keystones) { bool can = false; Fresh(); foreach (var step in Cast(one.Key, ok => can = ok)) yield return step; if (!can) continue; strike = one.Key; log($"  measuring with {one.Name}"); break; }
+            if (strike != null)
+            {
+                foreach (int pieces in new[] { 4, 6 })
+                {
+                    Wearing(Set.Moon, pieces);
+                    foreach (var step in Wait(1f)) yield return step;
+                    var phases = new List<int>(); var repeats = new List<int>();
+                    int from = FusionGameplay.BoonRepeats;
+                    RaidSets.Twists = 0;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        Refill();
+                        foreach (var step in Cast(strike, _ => { })) yield return step;
+                        foreach (var step in Wait(.9f)) yield return step;
+                        phases.Add(RaidSets.Phase); repeats.Add(FusionGameplay.BoonRepeats - from);
+                    }
+                    bool right = pieces == 4 ? repeats.Take(4).All(one => one == 0) && repeats[4] == 1 && repeats[5] == 1 && phases[4] == 0 : repeats.Take(4).All(one => one == 0) && repeats[4] == 1 && repeats[5] == 2 && phases[5] == 0;
+                    Check(right && RaidSets.Twists == (pieces == 6 ? 1 : 0), $"Turning Moon, {pieces}: phases {string.Join(" ", phases)}, repeated {string.Join(" ", repeats)}");
+                }
+            }
+            else log("  no keystone could be used");
+
+            // --- Four Winds --------------------------------------------------------------------------------------------------------------------
+            foreach (int pieces in new[] { 4, 6 })
+            {
+                Wearing(Set.Winds, pieces);
+                RaidSets.NoCalmForTest = true;
+                foreach (var step in Wait(.6f)) yield return step;
+                Fresh();
+                FusionGameplay.BoonClearOrbsForTest();
+                int swing = 0, opening = 0; float slow = 0f; int ward = 0;
+                bool quiet = false;
+                for (int i = 0; i < 4; i++)
+                {
+                    FusionGameplay.BoonClearWardForTest();
+                    swing = Hit(ring[0], type: GameData.DamageType.Physical, critical: true);
+                    if (i == 0) opening = swing;
+                    int seen = 0;
+                    foreach (var step in Wait(i == 0 ? 3.3f : .6f)) { seen = Math.Max(seen, FusionGameplay.BoonWardForTest); yield return step; }
+                    // An ordinary hit does not go on with the cycle.
+                    if (i == 1) { int had = struck.Count; Hit(ring[0], type: GameData.DamageType.Physical); foreach (var step in Wait(.3f)) yield return step; quiet = struck.Count == had; }
+                    if (i == 1) slow = RaidSets.SlowOf(ring[0].MyStats);
+                    if (i == 3) ward = seen;
+                }
+                var burn = By("Burning Wind"); var storm = By("Storm Wind"); var last = By("Cataclysm");
+                Check(quiet && burn.Count == 3 && Is(burn.Sum(one => one.Amount), opening * .4) && slow == RaidSets.CycleSlow && storm.Count == 3 && storm.All(one => one.Foe != ring[0] && Is(one.Amount, swing * .3, .1)) && ward > 0,
+                    $"Four Winds, {pieces}: from {swing}: burn {Say("Burning Wind")}, slow {slow}, lightning {Say("Storm Wind")}, ward {ward} of {player.CurrentMaxHP}");
+                Check(pieces == 4 ? last.Count == 0 && RaidSets.Twists == 0 : last.Count >= ring.Count && Is(last[0].Amount, swing * .7) && RaidSets.Twists == 1, $"Four Winds, {pieces}: cataclysm {Say("Cataclysm")}");
+                RaidSets.NoCalmForTest = false;
+                if (pieces == 6) continue;
+                RaidSets.ResetForTest();
+                Fresh();
+                Hit(ring[0], type: GameData.DamageType.Physical);
+                foreach (var step in Wait(.5f)) yield return step;
+                Hit(ring[0], type: GameData.DamageType.Physical);
+                foreach (var step in Wait(2.9f)) yield return step;
+                bool one1 = By("Burning Wind").Count == 3 && By("Storm Wind").Count == 0 && RaidSets.SlowOf(ring[0].MyStats) == 1f;
+                Hit(ring[0], type: GameData.DamageType.Physical);
+                foreach (var step in Wait(.3f)) yield return step;
+                Check(one1 && RaidSets.SlowOf(ring[0].MyStats) == RaidSets.CycleSlow, "without critical hits, one hit every 3 seconds goes on with the cycle");
+            }
+
+            }
+
+            // --- Endless Legion ------------------------------------------------------------------------------------------------------------------
+            foreach (int pieces in new[] { 4, 6 })
+            {
+                Wearing(Set.Legion, pieces);
+                foreach (var step in Wait(.6f)) yield return step;
+                Fresh();
+                int swing = Hit(ring[0]);
+                for (int i = 0; i < 32; i++) { Taken(500, ring[0]); if (i == 8) Check(RaidSets.Soldiers == 0 && RaidSets.Valor == 9, $"Endless Legion, {pieces}: {RaidSets.Valor} Valor, no soldier yet"); foreach (var step in Wait(.27f)) yield return step; }
+                if (ring[0] != null) caster.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(ring[0].transform.position - caster.transform.position, Vector3.up));
+                int most = RaidSets.Soldiers;
+                var body = RaidSets.SoldierForTest; var shapes = body == null ? new Renderer[0] : body.GetComponentsInChildren<Renderer>();
+                log($"  a soldier: {shapes.Length} parts, {shapes.Count(one => one.isVisible)} in view, {(shapes.Length > 0 ? shapes[0].bounds.ToString() : "")}, {(body == null ? 0f : Vector3.Distance(body.transform.position, ring[0].transform.position)):0.0} m from its enemy; player {caster.transform.position}, camera {Camera.main?.transform.position}");
+                foreach (var step in Wait(2.5f)) yield return step;
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-raidset-legion{pieces}.png"));
+                yield return new WaitForSecondsRealtime(.4f);
+                Check(most == (pieces == 4 ? 1 : 3) && By("Spectral Soldier").Count >= 2 && By("Spectral Soldier").All(one => Is(one.Amount, swing * RaidSets.SoldierShare)), $"Endless Legion, {pieces}: {most} soldiers, {Say("Spectral Soldier")} from {swing}");
+                Check(shapes.Length > 0 && shapes.All(one => one.bounds.size.magnitude < 8f && one.bounds.SqrDistance(body.transform.position) < 9f), "a soldier is as large as the character");
+                if (pieces != 6) continue;
+                player.CurrentHP = player.CurrentMaxHP;
+                Taken(1000000, ring[0], deadly: true);
+                int kept = player.CurrentHP;
+                yield return null;
+                Check(caster.Alive && Is(kept, player.CurrentMaxHP / 4.0) && RaidSets.Soldiers == 0, $"they take a killing blow: {kept} of {player.CurrentMaxHP} health left, {RaidSets.Soldiers} soldiers");
+                player.CurrentHP = player.CurrentMaxHP;
+            }
+
+            if (part == "legion") { Done(); yield break; }
+
+            // --- Relics -------------------------------------------------------------------------------------------------------------------------------
+            Bearing(Set.Forest, 5);
+            foreach (var step in Wait(.6f)) yield return step;
+            Fresh();
+            player.CurrentHP = player.CurrentMaxHP;
+            player.HealMe(1000);
+            double kept1 = RaidSets.Heart;
+            for (int i = 0; i < 60; i++) player.HealMe(player.CurrentMaxHP);
+            double full = RaidSets.Heart;
+            Hit(ring[0]);
+            foreach (var step in Wait(.3f)) yield return step;
+            bool waits = keystones.Count == 0 || By("Heart of the First Tree").Count == 0;
+            if (strike != null) { RaidSets.KeystoneUsed(strike); Hit(ring[0]); }
+            foreach (var step in Wait(.3f)) yield return step;
+            Check(kept1 > 0 && Is(full, player.CurrentMaxHP * .4) && waits && By("Heart of the First Tree").Count == 1 && Is(By("Heart of the First Tree")[0].Amount, full * RaidSets.HeartPower) && RaidSets.Heart == 0, $"Heart of the First Tree: keeps {kept1:0}, at most {full:0} of {player.CurrentMaxHP}, and deals {Say("Heart of the First Tree")}");
+
+            if (keystones.Count > 1)
+            {
+                Bearing(Set.Moon, 5);
+                foreach (var step in Wait(.6f)) yield return step;
+                foreach (var one in keystones) FusionGameplay.BoonCooldownForTest(one.Key, 40f);
+                RaidSets.KeystoneUsed(keystones[0].Key);
+                foreach (var step in Wait(.3f)) yield return step;
+                float own = FusionGameplay.BoonRecharge(keystones[0].Key), others = keystones.Skip(1).Max(one => FusionGameplay.BoonRecharge(one.Key));
+                foreach (var one in keystones) FusionGameplay.BoonCooldownForTest(one.Key, 40f);
+                RaidSets.KeystoneUsed(keystones[0].Key);
+                foreach (var step in Wait(.3f)) yield return step;
+                float later = keystones.Skip(1).Max(one => FusionGameplay.BoonRecharge(one.Key));
+                Check(own > 30f && others <= 0f && later > 30f, $"Tidebound Hourglass: the others wait {others:0.#} s, the one used {own:0.#} s, and it needs time itself ({later:0.#})");
+                FusionGameplay.BoonReadyForTest();
+            }
+
+            Bearing(Set.Winds, 5);
+            BossBoons.ExactForTest = false;
+            foreach (var step in Wait(.3f)) yield return step;
+            void Resist(string name, int amount) { foreach (var field in resists.Where(field => field.Name.EndsWith(name))) field.SetValue(ring[0].MyStats, Convert.ChangeType(amount, field.FieldType)); }
+            double Mean(GameData.DamageType type) { Fresh(); foreach (string one in new[] { "MR", "PR", "VR" }) Resist(one, 60); double sum = 0; for (int i = 0; i < 60; i++) { int was = ring[0].MyStats.CurrentHP; ring[0].MagicDamageMe(100000, true, type, caster, 0f, 100000); sum += was - ring[0].MyStats.CurrentHP; } return sum / 60; }
+            double with = Mean(GameData.DamageType.Magic);
+            RaidSets.RelicForTest = null; RaidSets.ResetForTest();
+            yield return null;
+            double without = Mean(GameData.DamageType.Magic);
+            BossBoons.ExactForTest = true;
+            Check(with > without * 1.4, $"Prism of Four Winds: a spell on an enemy strong against it deals {with:0}, without it {without:0}");
+            Bearing(Set.Winds, 5);
+            foreach (var step in Wait(.3f)) yield return step;
+            Fresh();
+            int more5 = Hit(ring[0]);
+            Check(Is(more5, 110000, .01), $"and 10% more damage ({more5})");
+
+            Bearing(Set.Legion, 5);
+            foreach (var step in Wait(.3f)) yield return step;
+            Fresh();
+            player.CurrentHP = player.CurrentMaxHP; int calm = Hit(ring[0]);
+            player.CurrentHP = Mathf.RoundToInt(player.CurrentMaxHP * .65f); int hurt = Hit(ring[0]);
+            player.CurrentHP = Mathf.RoundToInt(player.CurrentMaxHP * .1f); int desperate = Hit(ring[0]);
+            player.CurrentHP = player.CurrentMaxHP;
+            Check(Is(calm, 100000, .01) && Is(hurt, 115000, .01) && Is(desperate, 130000, .01), $"Banner of the Last Stand: {calm} at full health, {hurt} at 65%, {desperate} near death");
+            // A class without keystones: its spells do it instead.
+            RaidSets.BareForTest = true;
+            Wearing(Set.Moon, 4);
+            foreach (var step in Wait(.6f)) yield return step;
+            Fresh();
+            for (int i = 0; i < 5; i++) { Hit(ring[0]); foreach (var step in Wait(1.1f)) yield return step; }
+            Check(By("Turning Moon").Count == 1 && Is(By("Turning Moon")[0].Amount, 100000) && RaidSets.Phase == 0, $"without keystones, the fifth spell strikes twice: {Say("Turning Moon")}");
+            Bearing(Set.Moon, 5);
+            foreach (var step in Wait(.6f)) yield return step;
+            Fresh();
+            int most2 = player.GetCurrentMaxMana(), dry = player.CurrentMana = most2 / 10;
+            Hit(ring[0]); int filled = player.CurrentMana;
+            player.CurrentMana = dry; Hit(ring[0]);
+            Check(Is(filled - dry, most2 * .3, .2) && player.CurrentMana < filled, $"and the Hourglass restores mana once: {dry} to {filled} of {most2}");
+            RaidSets.BareForTest = false;
+            Check(boons.Count == 0, "nothing a set deals sets off a boon");
+
+            foreach (var one in ring) { one.MyNPC.CurrentAggroTarget = null; }
+            Done();
+            yield return null;
+        }
+    }
+}

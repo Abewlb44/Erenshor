@@ -61,6 +61,19 @@ namespace AscendantRealms
             return Color.HSVToRGB(hue, rank % 3 == 0 ? .85f : rank % 3 == 1 ? .6f : .72f, rank % 2 == 0 ? .95f : .72f);
         }
 
+        // Five shades of the set's own colours, so that two pieces of one kind still differ.
+        private static (Color Dark, Color Light) SetShade(RaidSets.Info set, int rank)
+        {
+            int kind = (rank % 5 + 5) % 5;
+            Color Turn(Color color, float hue, float strong, float bright)
+            {
+                Color.RGBToHSV(color, out float h, out float s, out float v);
+                return Color.HSVToRGB(Mathf.Repeat(h + hue, 1f), Mathf.Clamp01(s * strong), Mathf.Clamp01(v * bright));
+            }
+            float turn = new[] { 0f, .045f, -.045f, .02f, 0f }[kind], strength = new[] { 1f, .75f, 1.1f, 1.2f, .35f }[kind], light = new[] { 1f, 1.2f, .8f, .55f, 1f }[kind];
+            return (Turn(set.Dark, turn, strength, light), Turn(set.Light, turn, kind == 4 ? .6f : 1f + kind * .25f, kind == 3 ? .85f : 1f));
+        }
+
         private static Sprite PieceIcon(DungeonTable table, int visualTier, int gear, Item template, KrakengardRelicProfile appearance, int powerTier)
         {
             int rank = IconRank(appearance.Family, appearance.Entry), place = TierSlot(table, visualTier);
@@ -76,6 +89,9 @@ namespace AscendantRealms
                 // A raid's attuned pieces would otherwise carry the charm of an ordinary one.
                 + (table.Raid && rank >= 1500 ? 3 : 0)) % charmPool.Length];
             string key = $"{table.Prefix}{visualTier}_{gear}_{appearance.Family}_{appearance.Entry}_{(appearance.Boss ? 1 : 0)}_{powerTier}";
+            // A raid's armor is a set, and looks like one.
+            if (table.Raid && Array.IndexOf(SetSlots, template.RequiredSlot) >= 0 && RaidSets.Of(table.Scene) is RaidSets.Info set)
+                return KrakengardArt.Fused(key, source, charm, DungeonColor(table, visualTier), PieceColor(table, visualTier, rank), rank % 4 >= 2, appearance, powerTier, SetShade(set, rank + visualTier));
             return KrakengardArt.Fused(key, source, charm, DungeonColor(table, visualTier), PieceColor(table, visualTier, rank), rank % 4 >= 2, appearance, powerTier);
         }
 

@@ -189,7 +189,8 @@ public partial class AscendantRealmsPlugin
                 + $" · {TierLadder.TierName(DungeonContracts.ContractTier)} seals: {DungeonContracts.Seals}", detail, AtlasBoardSkin.Gold);
 
             if (GUI.Button(new Rect(15, 68, 130, 27), "Contracts", sealShop ? theme.Tab : theme.ActiveTab)) { sealShop = false; contractScroll = Vector2.zero; }
-            if (GUI.Button(new Rect(151, 68, 130, 27), "Seal shop", sealShop ? theme.ActiveTab : theme.Tab)) { sealShop = true; contractScroll = Vector2.zero; }
+            if (GUI.Button(new Rect(151, 68, 130, 27), "Seal shop", sealShop && !raidMarks ? theme.ActiveTab : theme.Tab)) { sealShop = true; raidMarks = false; contractScroll = Vector2.zero; }
+            if (GUI.Button(new Rect(287, 68, 130, 27), "Raid marks", sealShop && raidMarks ? theme.ActiveTab : theme.Tab)) { sealShop = raidMarks = true; contractScroll = Vector2.zero; }
 
             // The shop shows every stat at once; only the Grand Contract's scroll needs one picked.
             if (!sealShop)
@@ -203,10 +204,12 @@ public partial class AscendantRealmsPlugin
 
             var view = new Rect(13, 104, width - 26, height - 150);
             viewHovered = view.Contains(Event.current.mousePosition);
-            if (sealShop) DrawSealShop(view);
+            if (sealShop && raidMarks) DrawRaidMarks(view);
+            else if (sealShop) DrawSealShop(view);
             else DrawContracts(view);
-            Text(new Rect(15, height - 42, width - 30, 36), contractMessage ?? (sealShop
-                ? $"This shop takes only {TierLadder.TierName(DungeonContracts.ContractTier)} seals, earned on that difficulty. Every Heroic Tier has its own."
+            Text(new Rect(15, height - 42, width - 30, 36), contractMessage ?? (sealShop && raidMarks
+                ? "Raid bosses leave marks on Heroic Tiers, the last boss more, and one more for each vow sworn. Every raid and every tier has its own."
+                : sealShop ? $"This shop takes only {TierLadder.TierName(DungeonContracts.ContractTier)} seals, earned on that difficulty. Every Heroic Tier has its own."
                     + (DungeonContracts.AllSeals() is string held && held.Length > 0 ? $" You have: {held}." : "")
                 : "Each contract pays the random piece of equipment shown, better on harder contracts and higher Heroic Tiers. Hover an icon for its details."),
                 detail, AtlasBoardSkin.Muted);

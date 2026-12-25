@@ -65,6 +65,8 @@ namespace AscendantRealms
             }
         }
 
+        internal static float Bottom => Listing ? List.yMax : Mathf.Max(RaidVows.PanelBottom, DungeonRuns.PanelBottom);
+
         internal static bool Covers(Vector2 mouse)
         {
             var at = new Vector2(mouse.x, Screen.height - mouse.y);

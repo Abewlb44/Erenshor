@@ -113,6 +113,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      RaidVows.Tick();
      DungeonMaps.Tick();
      BossBoons.Tick();
+     RaidVault.Tick();
+     RaidSets.Tick();
      EnemyCurses.Tick();
      ZoneEvents.Tick();
      WorldBoss.Tick();
@@ -216,6 +218,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              DungeonClear.Draw(skin, theme);
              RaidVows.Draw(skin, theme);
              BoonPanel.Draw(skin, theme);
+             RaidSets.Draw(skin, theme);
              ZoneEvents.Draw(skin, theme);
              WorldBoss.Draw(skin, theme);
              DungeonRuns.Draw(skin, theme);

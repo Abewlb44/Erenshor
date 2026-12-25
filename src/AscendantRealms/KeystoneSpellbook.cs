@@ -587,6 +587,7 @@ namespace AscendantRealms
                 DungeonLoot.ReplaceRolledGear(loot, HeroicRewards.ActiveTier);
                 Champions.AddReward(loot, defeated);
                 RaidVows.AddReward(loot, defeated);
+                RaidVault.AddReward(loot, defeated);
                 DungeonMaps.AddReward(loot, defeated);
                 if (Champions.IsChampion(defeated)) HeroicRewards.FuseEliteDrops(loot, (Champions.TraitsOf(defeated) & (Champions.Trait.Warlord | Champions.Trait.Secret | Champions.Trait.World)) != 0,
                     HeroicRewards.ActiveTier, () => UnityEngine.Random.value);

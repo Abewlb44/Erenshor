@@ -138,12 +138,23 @@ namespace AscendantRealms
             if (TryReaverMasteryKey(key, out var art)) active.reaverCooldowns[(int)art] = ready; else active.abilityCooldown[key] = ready;
         }
 
-        internal static void BoonShiftAll(float seconds)
+        internal static void BoonShiftAll(float seconds, string except = null) { foreach (string key in BoonRecharging()) if (key != except) BoonShift(key, seconds); }
+        // Rebirth's rescue is no keystone to use at will.
+        private static string[] BoonRecharging() => active == null ? Array.Empty<string>() : ReaverActive ? Enumerable.Range(0, ReaverArts.Length).Select(i => ReaverMasteryKey((ReaverArt)i)).ToArray()
+            : active.abilityCooldown.Keys.Where(key => key != RebirthRescueKey).ToArray();
+        // Seconds that all other keystones have still to recharge, together.
+        internal static float BoonWaiting(string except) => BoonRecharging().Where(key => key != except).Sum(BoonRecharge);
+
+        internal static void BoonRallyPets(float heal, float seconds)
         {
-            if (active == null) return;
-            if (ReaverActive) for (int i = 0; i < ReaverArts.Length; i++) BoonShift(ReaverMasteryKey((ReaverArt)i), seconds);
-            // Rebirth's rescue is no keystone to use at will.
-            else foreach (string key in active.abilityCooldown.Keys.Where(key => key != RebirthRescueKey).ToArray()) BoonShift(key, seconds);
+            var me = GameData.PlayerStats?.Myself;
+            if (me == null) return;
+            foreach (var pet in ActiveCompanions(me).Where(pet => pet != null && pet.Alive && pet.MyStats != null).ToArray())
+            {
+                pet.MyStats.CurrentHP = Math.Min(pet.MyStats.CurrentMaxHP, pet.MyStats.CurrentHP + Mathf.RoundToInt(pet.MyStats.CurrentMaxHP * heal));
+                petFrenzy[pet] = Time.time + seconds;
+                KeystoneVisuals.Ring(pet.transform.position + Vector3.up * .8f, 1.2f, KeystoneVisuals.ColorFor("Hunt"));
+            }
         }
 
         internal static int BoonSouls

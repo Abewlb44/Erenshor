@@ -230,6 +230,7 @@ namespace AscendantRealms
             }
             UpdateSocialLog.LogAdd($"Raid vows kept: {vows}. You receive {DungeonContracts.SealName(SealsPerVow * vows, tier)}{also}.", "yellow");
             ZoneJournal.VowsKept(zone, tier, vows);
+            RaidVault.VowsKept(zone, vows);
             SecretBosses.VowsKept();
         }
 

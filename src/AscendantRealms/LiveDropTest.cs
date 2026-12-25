@@ -1516,6 +1516,13 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // raidsets=1, on a Heroic Tier: raid sets, relics and marks, then stop.
+            if (settings.ContainsKey("raidsets"))
+            {
+                foreach (var step in RaidSetTest.Steps(scene, tier, player, home, harmony, settings["raidsets"], log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // raidgear=1, in a raid: what it asks of one player and what its bosses leave, then stop.
             if (settings.ContainsKey("raidgear"))
             {

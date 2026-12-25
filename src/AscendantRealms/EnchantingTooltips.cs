@@ -158,7 +158,7 @@ namespace AscendantRealms
                 if (values.Length == 0) values = proc.SpellDesc ?? "";
                 lore += $"\n{header}\n{values} · {EquipmentMasteryProgress(proc, player)}";
             }
-            return lore.Trim();
+            return (lore + RaidSets.Describe(item)).Trim();
         }
 
         private static string AffixStatLines(Item item, int quality, EquipmentEnchantments.Kind kind, int tier, EquipmentEnchantments.Primary primary,

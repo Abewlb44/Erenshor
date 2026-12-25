@@ -202,6 +202,7 @@ namespace AscendantRealms
             if (IsLevelId(id)) return AffixCache[id] = LevelAffixes(id);
             if (IsSecretId(id)) return AffixCache[id] = SecretAffixes(id);
             if (IsAreaId(id)) return AffixCache[id] = AreaAffixes(id);
+            if (IsRaidRelicId(id)) return AffixCache[id] = RelicAffixes(id);
             if (!Decode(id, out var table, out int family, out int tier, out int entry, out _))
                 return AffixCache[id] = Array.Empty<(Affix, float)>();
             var parts = id.Substring(table.Prefix.Length).Split('_');
@@ -316,6 +317,7 @@ namespace AscendantRealms
             foreach (var (kind, start, headroom) in AffixLimits)
                 AffixEnchantTotals[(int)kind] = AtlasPassives.Taper(AffixEnchantTotals[(int)kind], start, headroom);
             AddPetSetBonus();
+            RaidSets.AddTotals(AffixAtlasTotals, AffixEnchantTotals);
         }
 
         internal static float AffixAtlasBonus(AtlasStat stat)

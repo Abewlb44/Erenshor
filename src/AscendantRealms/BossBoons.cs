@@ -400,13 +400,18 @@ namespace AscendantRealms
                 prefix: Hook(nameof(BeforeSpellHeal)), postfix: Hook(nameof(AfterSpellHeal)));
         }
 
+        // What a raid set deals sets off no boons and is not raised by them.
+        internal static void Quietly(Action job) { bool was = working; working = true; try { job(); } finally { working = was; } }
+        // Uses a keystone again, for the moon set.
+        internal static void Again(string key) { bool was = repeating; repeating = true; try { FusionGameplay.BoonRepeat(key); } finally { repeating = was; } }
+
         internal static bool Exact, ExactForTest;
-        private static void Unresisted(Character __instance, ref float __result) { if (__result > 0f && (Exact || ExactForTest) && __instance != Me) __result = 0f; }
+        private static void Unresisted(Character __instance, float __0, ref float __result) { RaidSets.Weakest(__instance, __0, ref __result); if (__result > 0f && (Exact || ExactForTest) && __instance != Me) __result = 0f; }
 
         private static Character Me => GameData.PlayerStats != null ? GameData.PlayerStats.Myself : null;
 
-        private static void BeforePhysical(Character __instance, ref int __0, Character __3, ref int __6, out int __state) => Before(__instance, __3, ref __0, ref __6, out __state);
-        private static void BeforeMagic(Character __instance, ref int __0, Character __3, ref int __5, out int __state) => Before(__instance, __3, ref __0, ref __5, out __state);
+        private static void BeforePhysical(Character __instance, ref int __0, Character __3, ref int __6, out int __state) { RaidSets.Before(__instance, __3, false, working, ref __0, ref __6); Before(__instance, __3, ref __0, ref __6, out __state); }
+        private static void BeforeMagic(Character __instance, ref int __0, Character __3, ref int __5, out int __state) { RaidSets.Before(__instance, __3, true, working, ref __0, ref __5); Before(__instance, __3, ref __0, ref __5, out __state); }
 
         private static void Before(Character target, Character attacker, ref int damage, ref int baseDamage, out int health)
         {
@@ -465,6 +470,13 @@ namespace AscendantRealms
         }
 
         private static void AfterHit(Character target, Character attacker, GameData.DamageType type, bool critical, int health)
+        {
+            BoonsAfterHit(target, attacker, type, critical, health);
+            try { RaidSets.AfterHit(target, attacker, type, critical, health, working); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Raid set: " + exception); }
+        }
+
+        private static void BoonsAfterHit(Character target, Character attacker, GameData.DamageType type, bool critical, int health)
         {
             if (scene == 0 || held.Count == 0 || target == null || target.MyStats == null) return;
             var me = Me;
@@ -641,8 +653,8 @@ namespace AscendantRealms
 
         private static readonly AccessTools.FieldRef<Stats, float> MainDelay = AccessTools.FieldRefAccess<Stats, float>("ActualMHAtkDelay"), OffDelay = AccessTools.FieldRefAccess<Stats, float>("ActualOHAtkDelay");
         private static float SlowOf(Stats stats) => scene != 0 && held.Count > 0 && !(stats.Myself is null) && Foes.TryGetValue(stats.Myself, out var state) && Time.time < state.SlowUntil ? state.Slow : 1f;
-        private static void SlowMain(Stats __instance) { float slow = SlowOf(__instance); if (slow != 1f) MainDelay(__instance) *= slow; }
-        private static void SlowOff(Stats __instance) { float slow = SlowOf(__instance); if (slow != 1f) OffDelay(__instance) *= slow; }
+        private static void SlowMain(Stats __instance) { float slow = Mathf.Max(SlowOf(__instance), RaidSets.SlowOf(__instance)); if (slow != 1f) MainDelay(__instance) *= slow; }
+        private static void SlowOff(Stats __instance) { float slow = Mathf.Max(SlowOf(__instance), RaidSets.SlowOf(__instance)); if (slow != 1f) OffDelay(__instance) *= slow; }
 
         // --- Kills -------------------------------------------------------------------------------------------------------------
 
@@ -697,7 +709,9 @@ namespace AscendantRealms
         {
             if (scene == 0 || string.IsNullOrEmpty(name)) return;
             if (Has(Boon.BorrowedTime)) borrowed = true;
-            if (paid.Add(name)) Grant($"{name} has fallen.");
+            if (!paid.Add(name)) return;
+            RaidVault.BossFell(SceneManager.GetActiveScene().name, name, HeroicRewards.ActiveTier);
+            Grant($"{name} has fallen.");
         }
 
         // BOON|scene|boss
@@ -727,9 +741,11 @@ namespace AscendantRealms
         private static void AfterSpellHeal(Stats __instance, int __1, int __state) => Spill(__instance, __1, __state);
         private static void Spill(Stats stats, int amount, int before)
         {
-            if (stats != GameData.PlayerStats || !Has(Boon.OverflowingCup) || !stats.Myself.Alive) return;
+            if (stats != GameData.PlayerStats || !stats.Myself.Alive) return;
             // Only what found no room.
             int wasted = stats.CurrentHP < stats.CurrentMaxHP ? 0 : amount - (stats.CurrentHP - before);
+            RaidSets.Overheal(wasted);
+            if (!Has(Boon.OverflowingCup)) return;
             if (wasted > 0) FusionGameplay.BoonWard(wasted, Mathf.RoundToInt(stats.CurrentMaxHP * CupShare * (Has(Boon.DeathlessFeast) ? 2f : 1f)), "Overflowing Cup");
         }
 
@@ -739,6 +755,7 @@ namespace AscendantRealms
         internal static void KeystoneUsed(string key, int mana, bool payoff = false)
         {
             var player = GameData.PlayerStats;
+            if (!repeating) RaidSets.KeystoneUsed(key);
             if (scene == 0 || repeating || player == null) return;
             if (DungeonMaps.Recharge != 1f) FusionGameplay.BoonShift(key, FusionGameplay.BoonRecharge(key) * (DungeonMaps.Recharge - 1f));
             if (held.Count == 0) return;

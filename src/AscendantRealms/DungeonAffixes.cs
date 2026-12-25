@@ -199,6 +199,7 @@ namespace AscendantRealms
         private static (Affix Affix, float Amount)[] AffixesOf(string id)
         {
             if (AffixCache.TryGetValue(id, out var cached)) return cached;
+            if (SplitMark(id, out string plain, out _)) return AffixCache[id] = AffixesOf(plain);
             if (IsLevelId(id)) return AffixCache[id] = LevelAffixes(id);
             if (IsSecretId(id)) return AffixCache[id] = SecretAffixes(id);
             if (IsAreaId(id)) return AffixCache[id] = AreaAffixes(id);

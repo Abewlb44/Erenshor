@@ -108,6 +108,8 @@ namespace AscendantRealms
             "Sentry Rune", "Raider's Notch", "Cult Sigil", "Shadow Stitch", "Hunter's Mark", "Novice Rune", "Plunder Brand", "Watch Rune"
         };
 
+        internal static string RaidTierName(string scene, int tier) => Array.Find(Tables, table => table.Scene == scene)?.Tiers[Mathf.Clamp(tier, 1, 10) - 1] ?? "";
+
         internal static bool GenericScene(string scene) => Array.Exists(Tables, table => table.Generic && table.Scene == scene);
 
         // The loot group an enemy belongs to, from its name alone, so it is the same in every session and for every player.

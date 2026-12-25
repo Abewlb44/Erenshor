@@ -407,6 +407,7 @@ namespace AscendantRealms
         {
             ReplaceRolledGear(loot, tier, catalog: false);
             SuitSyncedGear(loot, tier);
+            if (tier > 0) MarkDrops(loot);
         }
 
         // With level sync, an outgrown dungeon's tiered pieces come from the dungeon nearest the player's level instead.
@@ -615,6 +616,7 @@ namespace AscendantRealms
             if (IsSecretId(__0)) return (__result = ResolveSecret(__instance, __0)) == null;
             if (IsAreaId(__0)) return (__result = ResolveArea(__instance, __0)) == null;
             if (IsRaidRelicId(__0)) return (__result = ResolveRelic(__instance, __0)) == null;
+            if (SplitMark(__0, out string plain, out int mark)) return (__result = ResolveMarked(__instance, __0, plain, mark)) == null;
             if (!Decode(__0, out var table, out int family, out int tier, out int entry, out int gear)) return true;
             var variant = __0.Substring(table.Prefix.Length).Split('_');
             int visualTier = variant.Length == 5 ? tier - 1 : tier;
@@ -634,6 +636,7 @@ namespace AscendantRealms
         private static bool Decode(string id, out DungeonTable table, out int family, out int tier, out int entry, out int gear)
         {
             family = tier = entry = gear = -1;
+            if (SplitMark(id, out string plain, out _)) id = plain;
             table = id == null ? null : Array.Find(Tables, entryTable => id.StartsWith(entryTable.Prefix, StringComparison.Ordinal));
             if (table == null) return false;
             var parts = id.Substring(table.Prefix.Length).Split('_');

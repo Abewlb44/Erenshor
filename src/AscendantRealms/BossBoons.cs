@@ -745,6 +745,7 @@ namespace AscendantRealms
             // Only what found no room.
             int wasted = stats.CurrentHP < stats.CurrentMaxHP ? 0 : amount - (stats.CurrentHP - before);
             RaidSets.Overheal(wasted);
+            RaidSets.Healed(stats, amount);
             if (!Has(Boon.OverflowingCup)) return;
             if (wasted > 0) FusionGameplay.BoonWard(wasted, Mathf.RoundToInt(stats.CurrentMaxHP * CupShare * (Has(Boon.DeathlessFeast) ? 2f : 1f)), "Overflowing Cup");
         }

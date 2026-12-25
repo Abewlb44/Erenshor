@@ -11,7 +11,7 @@ namespace AscendantRealms
     // Raid sets and raid relics. Any tiered armor piece of a raid belongs to that raid's set; two, four and six of them give more
     // and more. Besides those, one raid relic can be worn, and it does one thing of its own. BossBoons passes on the hits, heals
     // and keystones it already watches. What a set or relic deals is a share of a finished hit: it sets off nothing further.
-    internal static class RaidSets
+    internal static partial class RaidSets
     {
         internal enum Set { Forest, Moon, Winds, Legion }
 
@@ -98,6 +98,7 @@ namespace AscendantRealms
                 else if (relic == null && DungeonLoot.IsRaidRelic(item, out info, out tier)) { relic = info; relicTier = tier; }
             }
             for (int i = 0; i < tiers.Length; i++) tiers[i] = PiecesForTest != null ? PiecesForTest[i] : found[i].OrderByDescending(tier => tier).ToArray();
+            ReadMarks();
             if (RelicForTest.HasValue) relic = Of(RelicForTest.Value.Set);
         }
 
@@ -106,7 +107,7 @@ namespace AscendantRealms
         internal static int TierOf(Set set, int need) { Refresh(); var worn = tiers[(int)set]; return worn.Length < need ? 0 : worn[need - 1]; }
         private static float Power(Set set, int need) => Strength(TierOf(set, need));
         private static bool Wearing(Set set, out int stage) { Refresh(); stage = relicStage; return relic != null && relic.Set == set; }
-        private static bool Watching { get { Refresh(); return relic != null || tiers[0].Length > 3 || tiers[1].Length > 3 || tiers[2].Length > 3 || tiers[3].Length > 3; } }
+        private static bool Watching { get { Refresh(); return relic != null || anyMark || tiers[0].Length > 3 || tiers[1].Length > 3 || tiers[2].Length > 3 || tiers[3].Length > 3; } }
 
         internal static void AddTotals(float[] atlas, float[] enchant)
         {
@@ -118,6 +119,7 @@ namespace AscendantRealms
             if (moon > 0f) { Atlas(AtlasStat.SpellDamage, moon); Atlas(AtlasStat.ManaRegeneration, moon); }
             if (winds > 0f) { enchant[(int)EquipmentEnchantments.Kind.Precise] += winds; enchant[(int)EquipmentEnchantments.Kind.SpellPrecision] += winds; }
             if (legion > 0f) { Atlas(AtlasStat.MeleeDamage, legion); Atlas(AtlasStat.Armor, legion); }
+            AddMarkTotals(atlas, enchant);
         }
 
         // --- Words ---------------------------------------------------------------------------------------------------------------
@@ -187,7 +189,11 @@ namespace AscendantRealms
                 string text = $"{need} pieces: {BonusText(info.Set, need, at > 0 ? at : tier)}";
                 if (need == 6 && TwistText(GameData.PlayerStats) is string twist) text += $" For your class, {Event(info.Set)} also {twist}.";
                 lines.Add(TooltipColors.Tag(text, at > 0 ? TooltipColors.Plain : "7C8092"));
+                if (need != 4) continue;
+                int now = WholeTier(info.Set);
+                lines.Add(TooltipColors.Tag($"5 of {VersionName(info.Set, tier)} (Tier {tier}): {VersionText(info.Set, tier)}", now == tier ? TooltipColors.Plain : "7C8092"));
             }
+            lines.AddRange(DescribeMark(item, tier));
             return "\n" + string.Join("\n", lines);
         }
         private static string Tag(string text, Info info) => $"<b>{TooltipColors.Tag(text, ColorUtility.ToHtmlStringRGB(Color.Lerp(info.Dark, info.Light, .6f)))}</b>";
@@ -217,6 +223,8 @@ namespace AscendantRealms
         {
             Clear();
             lineAt = heartAt = glassAt = twistAt = 0f;
+            ClearMarks(true);
+            Riders = 0;
             wornFrame = -1;
             dirty = true;
         }
@@ -231,6 +239,7 @@ namespace AscendantRealms
             calmAt = turnedAt = bloomHealAt = cycleAt = valorAt = safeUntil = usual = strong = 0f;
             heart = 0;
             heartOpen = false;
+            ClearMarks(false);
         }
 
         private static Character Me => GameData.PlayerStats != null ? GameData.PlayerStats.Myself : null;
@@ -276,6 +285,7 @@ namespace AscendantRealms
                 if (GameData.InCombat)
                     foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
                         if (npc.CurrentAggroTarget != null && npc.gameObject.scene == active && DungeonClear.Combatant(npc)) foes.Add(npc.GetComponent<Character>());
+                ForgetFoes();
                 foreach (var gone in seeded.Keys.Where(foe => foe == null || !foe.Alive).ToArray()) seeded.Remove(gone);
                 foreach (var gone in slowed.Where(pair => pair.Key == null || pair.Value < Time.time).Select(pair => pair.Key).ToArray()) slowed.Remove(gone);
             }
@@ -287,6 +297,7 @@ namespace AscendantRealms
                 try { job.Do(); } catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Raid set: " + exception); }
             }
             March(player.Myself);
+            TickMarks(player.Myself);
         }
 
         // --- Hits ----------------------------------------------------------------------------------------------------------------
@@ -297,11 +308,28 @@ namespace AscendantRealms
             spell = false;
             var me = Me;
             if (me == null || damage <= 0 || target == null || target == attacker) return;
-            if (target == me) { if (Time.time < safeUntil) damage = baseDamage = 0; return; }
-            if (quiet || attacker == null || attacker != me && attacker.Master != me) return;
+            if (scene == 0) return;
             float factor = 1f;
+            if (target == me)
+            {
+                if (Time.time < safeUntil) { damage = baseDamage = 0; return; }
+                factor = Softened(damage);
+                if (factor < 1f) { damage = Math.Max(1, (int)(damage * (double)factor)); baseDamage = Math.Max(1, (int)(baseDamage * (double)factor)); }
+                return;
+            }
+            if (quiet || attacker == null) return;
+            if (attacker != me && attacker.Master != me)
+            {
+                if (!Singing(attacker)) return;
+                factor = 1f + SongMore * Boss(Mark.Song);
+                damage = (int)Math.Min(2000000000d, Math.Round(damage * (double)factor));
+                baseDamage = (int)Math.Min(2000000000d, Math.Round(baseDamage * (double)factor));
+                return;
+            }
+            factor += MarkFactor(target, attacker, attacker == me);
             if (Wearing(Set.Winds, out int stage)) { factor += PrismDamage(stage); spell = magic && attacker == me; }
             else if (attacker == me && Wearing(Set.Legion, out stage)) factor += BannerDamage(stage) * Desperation;
+            RawForTest += damage; MoreForTest += damage * (factor - 1d);
             if (factor == 1f) return;
             damage = (int)Math.Min(2000000000d, Math.Round(damage * (double)factor));
             baseDamage = (int)Math.Min(2000000000d, Math.Round(baseDamage * (double)factor));
@@ -330,11 +358,12 @@ namespace AscendantRealms
             if (target.MyNPC != null && DungeonClear.Combatant(target.MyNPC)) foes.Add(target);
             bool periodic = mine && FusionGameplay.BoonPeriodic;
             if ((periodic || !mine) && Power(Set.Forest, 4) > 0f) Plant(target, lost);
-            if (!mine || periodic) return;
+            if (!mine || periodic) { MarkHit(me, target, type, lost, mine, periodic); return; }
             // The strongest hit of late, fading. Thorns and small extra strikes do not count as a usual hit.
             strong = Mathf.Max(lost, strong * Mathf.Exp((usualAt - Time.time) / 10f));
             if (lost >= strong * .1f) usual = usual <= 0f || Time.time > usualAt + 15f ? lost : Mathf.Lerp(usual, lost, .2f);
             usualAt = Time.time;
+            MarkHit(me, target, type, lost, true, false);
             // The free turn is not spent on some small extra strike.
             if ((critical || Time.time >= calmAt && lost >= strong * .4f && !NoCalmForTest) && Power(Set.Winds, 4) > 0f && Time.time >= cycleAt) Turn(me, target, lost);
             bool keystones = HasKeystones;
@@ -360,6 +389,8 @@ namespace AscendantRealms
             }
         }
 
+        // What the player and companions dealt, and what the sets made it more by.
+        internal static double RawForTest, MoreForTest;
         internal static bool BareForTest;
         private static float keystonesAt = -99f;
         private static bool keystonesKnown;
@@ -382,12 +413,13 @@ namespace AscendantRealms
             if (seeds.Count < SeedsToBloom) return;
             bool six = Power(Set.Forest, 6) > 0f;
             int damage = Part(seeds.Damage, six ? BloomShareSix * Power(Set.Forest, 6) : BloomShare * Power(Set.Forest, 4));
-            seeds.Count = 0; seeds.Damage = 0;
+            seeds.Count = StartOf(Set.Forest); seeds.Damage = 0;
             var at = foe.transform.position;
             After(.1f, () =>
             {
-                KeystoneVisuals.GroundPulse(at, Of(Set.Forest).Dark, BloomReach * .7f, KeystoneParticles.Motion.Spores);
-                foreach (var one in Around(at, BloomReach))
+                float reach = BloomReach * (Riding(Set.Forest, Rider.Wider, out float wider) ? wider : 1f);
+                KeystoneVisuals.GroundPulse(at, Of(Set.Forest).Dark, reach * .7f, KeystoneParticles.Motion.Spores);
+                foreach (var one in Around(at, reach))
                 {
                     Strike(one, damage, GameData.DamageType.Poison, "Bloom");
                     if (!six || one == null || !one.Alive) continue;
@@ -396,6 +428,7 @@ namespace AscendantRealms
                 }
                 if (Time.time >= bloomHealAt) { bloomHealAt = Time.time + BloomHealEvery; Heal(BloomHeal * Power(Set.Forest, 4)); }
                 Twist(Set.Forest);
+                Ride(Set.Forest, at, reach, damage, () => { KeystoneVisuals.GroundPulse(at, Of(Set.Forest).Dark, reach * .7f, KeystoneParticles.Motion.Spores); Burst(at, reach, Part(damage, .5f), GameData.DamageType.Poison, "Bloom"); });
             });
         }
 
@@ -407,7 +440,7 @@ namespace AscendantRealms
             float power = Power(Set.Winds, 4), last = Power(Set.Winds, 6);
             var at = foe.transform.position;
             int now = step;
-            step = (step + 1) % 4;
+            step = now == 3 ? StartOf(Set.Winds) : now + 1;
             switch (now)
             {
                 case 0:
@@ -429,6 +462,7 @@ namespace AscendantRealms
                 default:
                     int most = Mathf.RoundToInt(GameData.PlayerStats.CurrentMaxHP * CycleWardMost);
                     After(0f, () => FusionGameplay.BoonWard(Mathf.RoundToInt(GameData.PlayerStats.CurrentMaxHP * CycleWard * power), most, "Still Wind"));
+                    After(.2f, () => Ride(Set.Winds, at, CataclysmReach, (int)usual));
                     if (last <= 0f) break;
                     After(.15f, () =>
                     {
@@ -439,7 +473,9 @@ namespace AscendantRealms
                     break;
             }
         }
-        internal static float SlowOf(Stats stats) => slowed.Count > 0 && !(stats.Myself is null) && slowed.TryGetValue(stats.Myself, out float until) && Time.time < until ? CycleSlow : 1f;
+        internal static float SlowOf(Stats stats) => Mathf.Max(Chilled(stats), SetSlow(stats));
+        private static float SetSlow(Stats stats) => slowed.Count > 0 && !(stats.Myself is null) && slowed.TryGetValue(stats.Myself, out float until) && Time.time < until ? CycleSlow : 1f;
+        private static float Chilled(Stats stats) => frozen.Count > 0 && !(stats.Myself is null) && frozen.TryGetValue(stats.Myself, out float until) && Time.time < until ? FrostSlow : 1f;
 
         // --- Turning Moon --------------------------------------------------------------------------------------------------------
 
@@ -449,7 +485,7 @@ namespace AscendantRealms
             int needs = MoonNeeds(TierOf(Set.Moon, 4));
             if (phase >= needs)
             {
-                if (--fullLeft <= 0) phase = 0;
+                if (--fullLeft <= 0) phase = StartOf(Set.Moon);
                 return true;
             }
             if (++phase < needs) return false;
@@ -457,6 +493,7 @@ namespace AscendantRealms
             TierBossMechanics.Announce("Full moon", Of(Set.Moon).Light);
             KeystoneVisuals.Ring(Me.transform.position + Vector3.up * 2.4f, .9f, Of(Set.Moon).Light);
             Twist(Set.Moon);
+            Ride(Set.Moon, (GameData.PlayerControl?.CurrentTarget is Character near && Fights(near) ? near : Me).transform.position, 7f, (int)usual);
             return false;
         }
 
@@ -464,6 +501,7 @@ namespace AscendantRealms
         internal static void KeystoneUsed(string key)
         {
             if (scene == 0 || !Watching || Me == null) return;
+            Verse(key);
             if (Wearing(Set.Forest, out int stage) && heart >= 1d) heartOpen = true;
             if (Wearing(Set.Moon, out stage) && Time.time >= glassAt && FusionGameplay.BoonWaiting(key) >= 15f)
             {
@@ -487,7 +525,9 @@ namespace AscendantRealms
 
         private static void Hurt(Character me, Character attacker, int lost)
         {
-            if (attacker.MyNPC == null || attacker.MyNPC.SimPlayer || attacker.Master == me || Power(Set.Legion, 4) <= 0f) return;
+            if (attacker.MyNPC == null || attacker.MyNPC.SimPlayer || attacker.Master == me) return;
+            MarkHurt(me, lost);
+            if (Power(Set.Legion, 4) <= 0f) return;
             bool six = TierOf(Set.Legion, 6) > 0;
             if (me.MyStats.CurrentHP <= 0)
             {
@@ -504,12 +544,12 @@ namespace AscendantRealms
             // Many small hits at once count as one.
             if (lost <= 0 || Time.time < valorAt) return;
             valorAt = Time.time + .25f;
-            int most = six ? SoldiersMost : 1;
+            int most = (six ? SoldiersMost : 1) + (Riding(Set.Legion, Rider.More, out float extra) ? (int)extra : 0);
             if (valor < ValorNeeded) valor++;
             if (valor < ValorNeeded || soldiers.Count >= most) return;
-            valor = 0;
+            valor = StartOf(Set.Legion);
             soldiers.Add(new Soldier { Until = Time.time + (six ? SoldierStaysSix : SoldierStays), StrikeAt = Time.time + .8f, Turn = 60f + 120f * soldiers.Count, At = me.transform.position });
-            After(0f, () => { KeystoneVisuals.Spear(me.transform.position + me.transform.right, Of(Set.Legion).Light); Twist(Set.Legion); });
+            After(0f, () => { KeystoneVisuals.Spear(me.transform.position + me.transform.right, Of(Set.Legion).Light); Twist(Set.Legion); Ride(Set.Legion, me.transform.position, 8f, (int)usual); });
         }
 
         private static void March(Character me)
@@ -614,8 +654,13 @@ namespace AscendantRealms
             if (Wearing(Set.Forest, out _)) parts.Add($"Heart {heart:N0}");
             if (Wearing(Set.Moon, out _)) parts.Add(Time.time >= glassAt ? "Hourglass ready" : $"Hourglass {Mathf.CeilToInt(glassAt - Time.time)}s");
             if (Wearing(Set.Legion, out int stage)) parts.Add($"Banner +{N(BannerDamage(stage) * Desperation * 100f)}%");
+            parts.AddRange(MarkStatus());
             return string.Join(" · ", parts);
         }
+        // For the live test.
+        internal static float HitFactorForTest(Character target) => 1f + MarkFactor(target, Me, true);
+        internal static bool SurgingForTest => Time.time < surgeUntil;
+        internal static bool ShieldedForTest => Time.time < shieldUntil;
 
         internal static void Draw(AtlasBoardSkin skin, AtlasUiTheme theme)
         {

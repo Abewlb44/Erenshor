@@ -113,7 +113,7 @@ namespace AscendantRealms
     // awakened by the vows kept against its owner.
     internal static class RaidVault
     {
-        internal const int PiecePrice = 6, RelicPrice = 18;
+        internal const int PiecePrice = 6, MarkPrice = 3, RelicPrice = 18;
         internal const float RelicChance = .25f;
         private static readonly int[] Needs = { 0, 2, 5, 9, 14 };
         private static readonly Dictionary<(string Scene, int Tier), int> marks = new Dictionary<(string, int), int>();
@@ -171,14 +171,14 @@ namespace AscendantRealms
             loot.ActualDropsQual.Insert(0, 1);
         }
 
-        internal static Item Offer(string scene, Item.SlotType? slot, int tier, Stats player, int design) => tier < 1 ? null
+        internal static Item Offer(string scene, Item.SlotType? slot, int tier, Stats player, int design, int mark = -1) => tier < 1 ? null
             : slot == null ? DungeonLoot.RaidRelic(scene, tier)
-            : DungeonLoot.ContractPiece(scene, slot.Value, Math.Min(10, tier), player?.CharacterClass, design * 7 + (int)slot.Value, DungeonLoot.PieceKind.Boss);
+            : DungeonLoot.Marked(DungeonLoot.ContractPiece(scene, slot.Value, Math.Min(10, tier), player?.CharacterClass, design * 7 + (int)slot.Value, DungeonLoot.PieceKind.Boss), mark);
 
-        internal static bool Buy(string scene, Item.SlotType? slot, int tier, int design, out string message)
+        internal static bool Buy(string scene, Item.SlotType? slot, int tier, int design, out string message, int mark = -1)
         {
-            var item = Offer(scene, slot, tier, GameData.PlayerStats, design);
-            int price = slot == null ? RelicPrice : PiecePrice;
+            var item = Offer(scene, slot, tier, GameData.PlayerStats, design, mark);
+            int price = slot == null ? RelicPrice : PiecePrice + (mark >= 0 ? MarkPrice : 0);
             if (item == null || GameData.PlayerInv == null) { message = "Nothing for that slot."; return false; }
             if (Marks(scene, tier) < price) { message = $"You need {price} Tier {tier} marks of the {RaidSets.Of(scene).Name}."; return false; }
             if (!DungeonContracts.Give(GameData.PlayerInv, new List<(Item, int)> { (item, 1) }, out message)) return false;

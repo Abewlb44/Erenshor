@@ -42,7 +42,9 @@ namespace AscendantRealms
             var panel = (GameObject)AccessTools.Field(typeof(ItemInfoWindow), "ParentWindow").GetValue(window);
             var bags = player.MyInv;
             var kinds = (EquipmentEnchantments.Kind[])Enum.GetValues(typeof(EquipmentEnchantments.Kind));
-            var pieces = new[] { 1, 5, 10 }.SelectMany(DungeonLoot.SamplePieces).Concat(DungeonLoot.AllLevelPieces(scene)).Where(item => item != null).ToArray();
+            var pieces = new[] { 1, 5, 10 }.SelectMany(DungeonLoot.SamplePieces).Concat(DungeonLoot.AllLevelPieces(scene))
+                .Concat(Enumerable.Range(0, RaidSets.Bosses.Length).SelectMany(mark => new[] { 1, 7, 10 }.SelectMany(at => new[] { Item.SlotType.Chest, Item.SlotType.Back, Item.SlotType.Head }.Select(slot => RaidVault.Offer(RaidSets.Bosses[mark].Scene, slot, at, player, mark, mark)))))
+                .Concat(RaidSets.All.Select(set => DungeonLoot.RaidRelic(set.Scene, 10))).Where(item => item != null).ToArray();
             var weapons = pieces.Where(item => item.WeaponDmg > 0).ToArray();
             var natives = GameData.ItemDB.ItemDB.Where(item => item != null && item.WeaponDmg > 0 && !DungeonLoot.IsDungeonGear(item)).ToArray();
             int turn = 0;

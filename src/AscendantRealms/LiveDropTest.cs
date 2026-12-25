@@ -1472,6 +1472,13 @@ namespace AscendantRealms
                 yield break;
             }
 
+            if (settings.TryGetValue("vitals", out var vitalsSetting) && vitalsSetting == "1")
+            {
+                foreach (var step in VitalsTest.Steps(scene, tier, player, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             if (settings.TryGetValue("gear", out var gearSetting) && gearSetting == "1")
             {
                 foreach (var step in GearTest.Steps(scene, tier, player, home, log, Check)) yield return step;

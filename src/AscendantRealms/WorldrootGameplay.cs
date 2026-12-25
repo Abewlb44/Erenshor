@@ -136,7 +136,8 @@ namespace AscendantRealms
             try
             {
                 gameplay = new WorldrootGameplay();
-                gameplay.Patch(nameof(Stats.CalcStats), postfix: nameof(AfterCalcStats), transpiler: nameof(PatchAttributes));
+                gameplay.Patch(nameof(Stats.CalcStats), prefix: nameof(BeforeCalcStats), postfix: nameof(AfterCalcStats), transpiler: nameof(PatchAttributes));
+                gameplay.Patch(nameof(Stats.CalcStats), postfix: nameof(KeepVitals));
                 gameplay.Patch(nameof(Stats.HealMe), prefix: nameof(BeforeSpellHeal),
                     arguments: new[] { typeof(Spell), typeof(int), typeof(bool), typeof(bool), typeof(Character) });
                 gameplay.Patch(nameof(Stats.TickEffects), transpiler: nameof(PatchHealingTicks), arguments: new[] { typeof(bool) });
@@ -275,6 +276,30 @@ namespace AscendantRealms
         private static int ScalePercent(int amount, float percent) => percent == 0 ? amount :
             amount + Mathf.RoundToInt(amount * (percent / 100f));
 
+        private const string HeroicTiers = "com.sedating.erenshordifficulty";
+
+        private static void BeforeCalcStats(Stats __instance, out (int Health, int Mana) __state) => __state = (__instance.CurrentHP, __instance.CurrentMana);
+
+        // Heroic Tiers cuts health and mana down to the maximum without this mod's bonuses.
+        [HarmonyAfter(HeroicTiers), HarmonyPriority(Priority.LowerThanNormal)]
+        private static void KeepVitals(Stats __instance, (int Health, int Mana) __state, int ___CurrentMaxMana)
+        {
+            if (AtlasFor(__instance) == null) return;
+            if (__instance.CurrentHP < __state.Health) __instance.CurrentHP = Math.Max(__instance.CurrentHP, Math.Min(__state.Health, __instance.CurrentMaxHP));
+            if (__instance.CurrentMana < __state.Mana) __instance.CurrentMana = Math.Max(__instance.CurrentMana, Math.Min(__state.Mana, ___CurrentMaxMana));
+        }
+
+        // The former order, for comparison: Heroic Tiers last.
+        internal static void OldOrderForTest(bool old)
+        {
+            var target = AccessTools.DeclaredMethod(typeof(Stats), nameof(Stats.CalcStats), Type.EmptyTypes);
+            active.harmony.Unpatch(target, OwnMethod(nameof(AfterCalcStats)));
+            active.harmony.Patch(target, postfix: old ? new HarmonyMethod(OwnMethod(nameof(AfterCalcStats))) { after = null, priority = Priority.First } : PatchMethod(nameof(AfterCalcStats)));
+        }
+
+        // When an attribute passes its ceiling, Heroic Tiers works out health, mana, armor and resistances anew from base,
+        // equipment and buffs, so these bonuses come after it.
+        [HarmonyAfter(HeroicTiers)]
         private static void AfterCalcStats(Stats __instance, ref int ___CurrentMaxMana, ref int ___CurrentAC, ref int ___CurrentRes,
             ref int ___CurrentMR, ref int ___CurrentER, ref int ___CurrentPR, ref int ___CurrentVR,
             ref float ___actualRunSpeed, ref int ___CurrentMaxStamina, ref int ___AtkRollModifier, ref float ___ArmorPenPercentage, ref int ___CurrentDS)

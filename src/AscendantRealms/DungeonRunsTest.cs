@@ -42,6 +42,8 @@ namespace AscendantRealms
             Check(!finder.TryRun(player, area, DungeonRuns.Kind.Timed, 0, out string refused), "not in a fight: " + refused);
             GameData.InCombat = false;
 
+            // A timed contract would keep the dungeon from being loaded again.
+            ((List<DungeonContracts.Contract>)HarmonyLib.AccessTools.Field(typeof(DungeonContracts), "active").GetValue(null)).Clear();
             int all = DungeonTwists.MaskFor(scene);
             plugin.ShowRunsForTest(area, DungeonRuns.Kind.Timed, all);
             yield return new WaitForSecondsRealtime(1.2f);

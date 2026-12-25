@@ -1,60 +1,58 @@
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using UnityEngine;
 
 namespace AscendantRealms
 {
-    // Gear from themed dungeons, as the player wears it: weapons and shoulder guards grow with the tier,
+    // Gear from themed dungeons, as players wear it: weapons and shoulder guards grow with the tier,
     // and from Tier 5 (or +5) energy runs along the blade. Looks only; nothing here touches damage or reach.
-    internal static class GearSpectacle
+    internal sealed class GearSpectacle
     {
-        private static readonly AccessTools.FieldRef<ItemIcon, Item.SlotType> SlotOf = AccessTools.FieldRefAccess<ItemIcon, Item.SlotType>("ThisSlotType");
-        private static readonly Dictionary<Transform, Vector3> Grown = new Dictionary<Transform, Vector3>();
-        private static readonly Dictionary<SkinnedMeshRenderer, Mesh> Widened = new Dictionary<SkinnedMeshRenderer, Mesh>();
         private static readonly Dictionary<(Mesh, int), Mesh> WideMeshes = new Dictionary<(Mesh, int), Mesh>();
-        private static readonly BladeEnergy[] Energy = new BladeEnergy[2];
-        private static readonly string[] Shown = new string[2];
-        private static ModularParts parts;
+        private static readonly Dictionary<ModularParts, GearSpectacle> Bodies = new Dictionary<ModularParts, GearSpectacle>();
         private static float nextCheck;
+
+        private readonly Dictionary<Transform, Vector3> Grown = new Dictionary<Transform, Vector3>();
+        private readonly Dictionary<SkinnedMeshRenderer, Mesh> Widened = new Dictionary<SkinnedMeshRenderer, Mesh>();
+        private readonly BladeEnergy[] Energy = new BladeEnergy[2];
+        private readonly string[] Shown = new string[2];
+        private ModularParts parts;
 
         internal static void Tick()
         {
             if (Time.unscaledTime < nextCheck) return;
             nextCheck = Time.unscaledTime + .25f;
-            if (GameData.InCharSelect || GameData.Zoning || GameData.PlayerStats?.MyInv == null) { Clear(); return; }
-            if (parts == null)
+            var players = WornGear.All();
+            foreach (var gone in Bodies.Where(pair => pair.Key == null || !players.Any(worn => worn.Body == pair.Key)).ToArray())
             {
-                Clear();
-                parts = Object.FindObjectsOfType<ModularParts>().FirstOrDefault(found => !found.isSimPlayer);
-                if (parts == null) return;
+                gone.Value.Clear();
+                Bodies.Remove(gone.Key);
             }
-            var slots = GameData.PlayerStats.MyInv.EquipmentSlots;
-            if (slots == null) return;
-            ItemIcon At(Item.SlotType type) => slots.FirstOrDefault(slot => slot != null && SlotOf(slot) == type);
-            Hand(0, parts.WeaponR, At(Item.SlotType.Primary));
-            Hand(1, parts.WeaponL, At(Item.SlotType.Secondary));
-            Shoulders(At(Item.SlotType.Chest));
+            foreach (var worn in players)
+            {
+                if (!Bodies.TryGetValue(worn.Body, out var body)) Bodies[worn.Body] = body = new GearSpectacle { parts = worn.Body };
+                body.Hand(0, worn.MainHand, worn.Main, worn.MainQuality, worn.Near);
+                body.Hand(1, worn.OffHand, worn.Off, worn.OffQuality, worn.Near);
+                body.Shoulders(worn.Chest, worn.ChestQuality);
+            }
         }
 
-        private static void Clear()
+        private void Clear()
         {
             foreach (var pair in Grown) if (pair.Key != null) pair.Key.localScale = pair.Value;
             Grown.Clear();
             foreach (var pair in Widened) if (pair.Key != null) pair.Key.sharedMesh = pair.Value;
             Widened.Clear();
             for (int hand = 0; hand < 2; hand++) Light(hand, null, null, 0f, default);
-            parts = null;
         }
 
-        private static void Hand(int hand, Transform holder, ItemIcon slot)
+        private void Hand(int hand, Transform holder, Item item, int quality, bool near)
         {
-            var item = slot == null ? null : slot.MyItem;
-            var look = DungeonLoot.SpectacleOf(item, slot == null ? 0 : slot.Quantity);
+            var look = DungeonLoot.SpectacleOf(item, quality);
             Transform held = null;
             if (holder != null && item != null && !string.IsNullOrEmpty(item.EquipmentToActivate))
                 foreach (Transform child in holder)
-                    if (child.gameObject.activeInHierarchy && child.name == item.EquipmentToActivate) { held = child; break; }
+                    if (child.gameObject.activeInHierarchy && (child.name == item.EquipmentToActivate || child.name == item.EquipmentToActivate + Copied)) held = child;
             // A weapon that was put away or swapped goes back to its own size.
             foreach (var other in Grown.Keys.Where(found => found == null || found.parent == holder && found != held).ToArray())
             {
@@ -63,14 +61,25 @@ namespace AscendantRealms
             }
             if (held != null && look != null)
             {
-                if (!Grown.TryGetValue(held, out var own)) Grown[held] = own = held.localScale;
+                if (!Grown.TryGetValue(held, out var own)) Grown[held] = own = OwnSize(held, item.EquipmentToActivate);
                 held.localScale = own * look.Value.Size;
             }
             else if (held != null && Grown.TryGetValue(held, out var own)) { held.localScale = own; Grown.Remove(held); }
-            Light(hand, look != null && look.Value.Power > 0f ? held : null, item, look?.Power ?? 0f, look?.Energy ?? default);
+            Light(hand, near && look != null && look.Value.Power > 0f ? held : null, item, look?.Power ?? 0f, look?.Energy ?? default);
         }
 
-        private static void Light(int hand, Transform held, Item item, float power, Color color)
+        // Everyone but this player holds a copy made from this player's own set of models, which may be enlarged at that moment.
+        private const string Copied = "(Clone)";
+        private static Vector3 OwnSize(Transform held, string model)
+        {
+            if (!held.name.EndsWith(Copied, System.StringComparison.Ordinal)) return held.localScale;
+            foreach (var body in Bodies.Values)
+                foreach (var pair in body.Grown)
+                    if (pair.Key != null && pair.Key.name == model) return pair.Value;
+            return held.localScale;
+        }
+
+        private void Light(int hand, Transform held, Item item, float power, Color color)
         {
             string key = held == null ? null : $"{item.Id}|{held.GetInstanceID()}|{power:0.00}";
             if (key == Shown[hand] && (key == null || Energy[hand] != null)) return;
@@ -85,9 +94,9 @@ namespace AscendantRealms
         }
 
         // Shoulder guards are skinned to the body, so scaling their object does nothing: a copy of the mesh is widened instead.
-        private static void Shoulders(ItemIcon chest)
+        private void Shoulders(Item chest, int quality)
         {
-            var look = DungeonLoot.SpectacleOf(chest == null ? null : chest.MyItem, chest == null ? 0 : chest.Quantity);
+            var look = DungeonLoot.SpectacleOf(chest, quality);
             int percent = look == null ? 0 : Mathf.RoundToInt((look.Value.Size - 1f) * 250f);
             foreach (var side in new[] { parts.ShoulderL, parts.ShoulderR })
             {

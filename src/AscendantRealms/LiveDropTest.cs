@@ -1387,6 +1387,7 @@ namespace AscendantRealms
             if (settings.ContainsKey("looks"))
             {
                 foreach (var step in DungeonLoot.CheckLooks(player, log, Check)) yield return step;
+                foreach (var step in DungeonLoot.CheckCoopLooks(player, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

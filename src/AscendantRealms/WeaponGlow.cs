@@ -1,43 +1,40 @@
+using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using UnityEngine;
 
 namespace AscendantRealms
 {
     // Empowered attuned weapons glow in their attunement's colour while held: a soft halo and light on the weapon,
     // plus drifting motes from Radiant up. The glow follows the weapon in each hand and goes when it is unequipped.
-    internal static class WeaponGlow
+    internal sealed class WeaponGlow
     {
-        private static readonly AccessTools.FieldRef<ItemIcon, Item.SlotType> SlotOf = AccessTools.FieldRefAccess<ItemIcon, Item.SlotType>("ThisSlotType");
-        private static ModularParts parts;
+        private static readonly Dictionary<ModularParts, WeaponGlow> Bodies = new Dictionary<ModularParts, WeaponGlow>();
         private static float nextCheck;
-        private static readonly Glow[] hands = new Glow[2];
-        private static readonly string[] shown = new string[2];
         private static Texture2D soft;
         private static Material material;
+        private readonly Glow[] hands = new Glow[2];
+        private readonly string[] shown = new string[2];
 
         internal static void Tick()
         {
             if (Time.unscaledTime < nextCheck) return;
             nextCheck = Time.unscaledTime + .5f;
-            if (GameData.InCharSelect || GameData.Zoning || GameData.PlayerStats?.MyInv == null) { Clear(); return; }
-            if (parts == null)
+            var players = WornGear.All();
+            foreach (var gone in Bodies.Where(pair => pair.Key == null || !players.Any(worn => worn.Body == pair.Key)).ToArray())
             {
-                parts = Object.FindObjectsOfType<ModularParts>().FirstOrDefault(found => !found.isSimPlayer);
-                if (parts == null) return;
+                gone.Value.Show(0, null, null);
+                gone.Value.Show(1, null, null);
+                Bodies.Remove(gone.Key);
             }
-            var slots = GameData.PlayerStats.MyInv.EquipmentSlots;
-            Show(0, parts.WeaponR, slots?.FirstOrDefault(slot => slot != null && SlotOf(slot) == Item.SlotType.Primary)?.MyItem);
-            Show(1, parts.WeaponL, slots?.FirstOrDefault(slot => slot != null && SlotOf(slot) == Item.SlotType.Secondary)?.MyItem);
+            foreach (var worn in players)
+            {
+                if (!Bodies.TryGetValue(worn.Body, out var body)) Bodies[worn.Body] = body = new WeaponGlow();
+                body.Show(0, worn.MainHand, worn.Near ? worn.Main : null);
+                body.Show(1, worn.OffHand, worn.Near ? worn.Off : null);
+            }
         }
 
-        private static void Clear()
-        {
-            for (int hand = 0; hand < 2; hand++) Show(hand, null, null);
-            parts = null;
-        }
-
-        private static void Show(int hand, Transform weapon, Item item)
+        private void Show(int hand, Transform weapon, Item item)
         {
             var look = item == null ? null : DungeonLoot.GlowOf(item);
             string key = look == null || weapon == null ? null : item.Id + "|" + weapon.GetInstanceID();

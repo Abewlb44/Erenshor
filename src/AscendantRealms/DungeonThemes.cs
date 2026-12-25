@@ -338,7 +338,9 @@ namespace AscendantRealms
 
         private static Garb GarbOf(ModularParts body)
         {
-            var stats = body.isSimPlayer ? body.GetComponentInParent<Stats>() : GameData.PlayerStats;
+            // Not body.isSimPlayer: a co-op player who has just appeared is only marked as someone else a moment later.
+            var stats = body.GetComponentInParent<Stats>(true);
+            if (stats == null) stats = GameData.PlayerStats;
             return GarbOf(stats?.CharacterClass?.DisplayName);
         }
 

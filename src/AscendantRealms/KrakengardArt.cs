@@ -126,6 +126,38 @@ namespace AscendantRealms
             return fusedIcons[key] = MakeIcon(pixels, key);
         }
 
+        // The icon of a piece with a boss's mark: in the boss's colours, with a bright line of light around it.
+        internal static Sprite Marked(string key, Sprite source, Color dark, Color light)
+        {
+            if (source == null) return null;
+            if (fusedIcons.TryGetValue(key, out var cached) && cached != null) return cached;
+            var pixels = ReadSprite(source);
+            const int size = 96, reach = 4;
+            if (pixels == null || pixels.Length != size * size) return null;
+            var made = new Color32[pixels.Length];
+            var glow = light; glow.a = 1f;
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                Color paint = pixels[y * size + x];
+                float near = 0f;
+                for (int dy = -reach; dy <= reach; dy++)
+                for (int dx = -reach; dx <= reach; dx++)
+                {
+                    int tx = x + dx, ty = y + dy;
+                    if (tx < 0 || ty < 0 || tx >= size || ty >= size) continue;
+                    float far = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (far <= reach) near = Mathf.Max(near, pixels[ty * size + tx].a / 255f * Mathf.Clamp01((reach + 1f - far) / 3f));
+                }
+                var own = paint.a > .01f ? Dye(paint, dark, light, .1f) : glow;
+                float solid = paint.a;
+                var pixel = Color.Lerp(glow, own, solid);
+                pixel.a = Mathf.Max(solid, near);
+                made[y * size + x] = pixel;
+            }
+            return fusedIcons[key] = MakeIcon(made, key);
+        }
+
         // A vanilla item icon recoloured toward its dungeon's colour, with a second vanilla icon (a gem, skull or
         // trinket) set into its lower corner as a charm, so every dungeon tier gets a picture of its own.
         // The piece's own colour goes on its coloured parts and tints the dungeon's colour on its metal.

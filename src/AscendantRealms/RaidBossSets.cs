@@ -34,11 +34,30 @@ namespace AscendantRealms
             if (piece == null || !SetPiece(piece, out _, out _)) return null;
             var item = UnityEngine.Object.Instantiate(piece);
             item.Id = id;
-            item.name = item.ItemName;
+            var look = RaidSets.BossLooks[mark];
+            Decode(plain, out var table, out int family, out _, out _, out _);
+            // The boss takes the place of the piece's own title: "Frost's Four Winds Armguards".
+            item.name = item.ItemName = $"{look.Owner} {piece.ItemName.Replace($" {table.Families[family].Title} ", " ")}";
+            item.ItemIcon = KrakengardArt.Marked(id + "_icon", piece.ItemIcon, look.Dark, look.Light) ?? piece.ItemIcon;
+            item.ItemPrimaryColor = look.Dark;
+            item.ItemSecondaryColor = look.Light;
+            item.ItemMetalPrimary = Color.Lerp(piece.ItemMetalPrimary, look.Dark, .75f);
+            item.ItemMetalSecondary = look.Light;
+            item.ItemMetalDark = Color.Lerp(look.Dark, Color.black, .6f);
+            item.ItemLeatherPrimary = Color.Lerp(look.Dark, Color.black, .35f);
+            item.ItemLeatherSecondary = Color.Lerp(look.Dark, look.Light, .35f);
+            // Worn in the cut of its wearer's class, like the piece itself.
+            if (Themed.TryGetValue(plain, out var theme)) Themed[id] = theme;
             item.hideFlags = HideFlags.HideAndDontSave;
             item.Lore = piece.Lore + $"\nMarked by {RaidSets.Bosses[mark].Boss}";
             return Resolved[id] = item;
         }
+
+        internal static bool WornAlikeForTest(Item one, Item other) => new[] { Garb.Plate, Garb.Leather, Garb.Robe }.All(garb =>
+        {
+            var (a, b) = (CopyFor(one, garb), CopyFor(other, garb));
+            return InTheme(other, out _) && a.EquipmentToActivate == b.EquipmentToActivate && a.ShoulderTrimL == b.ShoulderTrimL && b.ItemPrimaryColor == other.ItemPrimaryColor;
+        });
 
         internal static Item Marked(Item piece, int mark) => mark < 0 || mark >= RaidSets.Bosses.Length || !SetPiece(piece, out var set, out _) || set.Scene != RaidSets.Bosses[mark].Scene || BossMark(piece) >= 0
             ? piece : GameData.ItemDB.GetItemByID(FormattableString.Invariant($"{EquipmentEnchantments.OriginalId(piece)}_b{mark}")) ?? piece;
@@ -116,6 +135,16 @@ namespace AscendantRealms
                 power => $"Every {N(PlanEvery)} seconds, your hit exposes its target: your next {PlanHits} hits on it deal {P(PlanMore * power)} more."),
             Boss(Mark.Song, "PlaneOfVitheo", "The Skald", "The Skald's Song", "+{0}% mana regeneration, +{1}% buff duration", (atlas, enchant, power) => { atlas(AtlasStat.ManaRegeneration, 5f * power); atlas(AtlasStat.BuffDuration, 8f * power); },
                 power => $"Three different spells or keystones in a row become a song: you, your companions and your group deal {P(SongMore * power)} more for 10 seconds.")
+        };
+
+        // What each boss's pieces are called and coloured, in the order of the list above.
+        private static (string Owner, Color Dark, Color Light) Look(string owner, int dark, int light) => (owner, Shade(dark), Shade(light));
+        internal static readonly (string Owner, Color Dark, Color Light)[] BossLooks =
+        {
+            Look("Fernalla's", 0xD0708F, 0xFFF0D8), Look("Arbor's", 0x74481F, 0xD9B26A), Look("Jinx's", 0x7A35B8, 0xB8FF6A), Look("Sprinkles'", 0xFF5FA8, 0x9FF4FF), Look("Xjeris'", 0x2E3A10, 0xC8F000),
+            Look("Soluna's", 0xEFE4CC, 0xFFB93A), Look("Khorso's", 0x147078, 0x9CF5E6), Look("Nadir's", 0x26164A, 0xA070FF), Look("Zenith's", 0xD99A18, 0xFFF8D0), Look("Faith's", 0xA82848, 0xFFDCE6), Look("Grace's", 0x4FB07A, 0xEEFFF2),
+            Look("Brax's", 0x5A30B8, 0xFFB03A), Look("Mizuki's", 0x1C50D0, 0x90E0FF), Look("Frost's", 0x78BCE8, 0xF6FDFF), Look("Inferno's", 0x2A1410, 0xFF6A10), Look("Flame Warder's", 0xE08A00, 0xFFF2A0), Look("Ice Warder's", 0x4C6472, 0xC0FFFF),
+            Look("Vitheo's", 0x24388C, 0xFFD45A), Look("The Skald's", 0x1A7050, 0xFFE4A0)
         };
 
         internal static int MarkOf(string scene, string boss) => Array.FindIndex(Bosses, one => one.Scene == scene && one.Boss == boss);

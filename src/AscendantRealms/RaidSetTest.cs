@@ -30,6 +30,27 @@ namespace AscendantRealms
             GameData.InCombat = false;
         }
 
+        // A picture of the character, seen from the front.
+        private static void Portrait(Transform who, string path)
+        {
+            var rig = new GameObject("Portrait");
+            var camera = rig.AddComponent<Camera>();
+            if (Camera.main != null) camera.CopyFrom(Camera.main);
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(.13f, .14f, .18f);
+            camera.fieldOfView = 34f; camera.nearClipPlane = .05f; camera.farClipPlane = 4.6f;
+            var centre = who.position + Vector3.up * 1.05f;
+            rig.transform.position = centre + (who.forward * .92f + who.right * .38f).normalized * 3.9f + Vector3.up * .25f;
+            rig.transform.LookAt(centre);
+            var lamp = rig.AddComponent<Light>(); lamp.type = LightType.Point; lamp.range = 9f; lamp.intensity = 1.6f; lamp.color = Color.white;
+            var surface = new RenderTexture(420, 640, 24); var pixels = new Texture2D(420, 640, TextureFormat.RGB24, false); var previous = RenderTexture.active;
+            camera.targetTexture = surface; camera.Render(); RenderTexture.active = surface;
+            pixels.ReadPixels(new Rect(0, 0, 420, 640), 0, 0); pixels.Apply(false);
+            File.WriteAllBytes(path, pixels.EncodeToPNG());
+            RenderTexture.active = previous; camera.targetTexture = null; surface.Release();
+            UnityEngine.Object.Destroy(surface); UnityEngine.Object.Destroy(pixels); UnityEngine.Object.DestroyImmediate(rig);
+        }
+
         private static IEnumerable<object> Items(string scene, int tier, Stats player, string home, Action<string> log, Action<bool, string> Check)
         {
             var bags = player.MyInv;
@@ -112,9 +133,37 @@ namespace AscendantRealms
             foreach (var slot in three) slot.MyItem = RaidVault.Offer("PlaneOfBrax", slot.ThisSlotType, 7, player, 0, frost);
             Update(); yield return null; Update(); yield return null;
             Check(RaidSets.MarkCount(RaidSets.Mark.Frost) == 3 && RaidSets.MarkTier(RaidSets.Mark.Frost, 3) == 7 && RaidSets.Pieces(Set.Winds) == 3, "three marked pieces worn count for Frost and for the Four Winds");
-            foreach (int mark in new[] { frost, 1, 7, 18 })
+            int named = 0; string wrong = "";
+            var pictures = new HashSet<int>();
+            for (int mark = 0; mark < RaidSets.Bosses.Length; mark++)
+                foreach (var kind in DungeonLoot.SetSlots)
+                    foreach (int at in new[] { 1, 5, 10 })
+                    {
+                        var piece = RaidVault.Offer(RaidSets.Bosses[mark].Scene, kind, at, player, mark); var made = DungeonLoot.Marked(piece, mark);
+                        if (piece == null) continue;
+                        var look = RaidSets.BossLooks[mark];
+                        if (made.ItemName.StartsWith(look.Owner + " ") && !made.ItemName.Any(char.IsDigit) && !made.ItemName.Contains("  ") && made.ItemName.Contains(RaidSets.VersionName(RaidSets.Of(RaidSets.Bosses[mark].Scene).Set, at)) && made.ItemIcon != piece.ItemIcon && made.ItemIcon != null
+                            && made.ItemPrimaryColor == look.Dark && piece.ItemPrimaryColor != look.Dark && DungeonLoot.WornAlikeForTest(piece, made)) named++;
+                        else wrong += $" {made.ItemName};";
+                    }
+            Check(named > 400 && wrong == "", $"{named} marked pieces carry their boss's name and colours, and are worn in the cut of each class{wrong}");
+            Check(RaidSets.BossLooks.Length == RaidSets.Bosses.Length && RaidSets.BossLooks.Select(one => one.Owner).Distinct().Count() == RaidSets.Bosses.Length && RaidSets.BossLooks.Select(one => one.Dark).Distinct().Count() == RaidSets.Bosses.Length, "every boss has a name and colours of its own");
+            // How they look when worn: the plain set, then each of its bosses.
+            var armor = bags.EquipmentSlots.Where(slot => slot != null && !slot.CosmeticOnly && Array.IndexOf(DungeonLoot.SetSlots, slot.ThisSlotType) >= 0).ToArray();
+            var armorWas = armor.Select(slot => slot.MyItem).ToArray();
+            foreach (var set in RaidSets.All)
+                foreach (int mark in new[] { -1 }.Concat(Enumerable.Range(0, RaidSets.Bosses.Length).Where(i => RaidSets.Bosses[i].Scene == set.Scene)))
+                {
+                    foreach (var slot in armor) { slot.MyItem = RaidVault.Offer(set.Scene, slot.ThisSlotType, 10, player, 0, mark) ?? empty; slot.Quantity = 1; }
+                    Update();
+                    yield return new WaitForSecondsRealtime(.5f);
+                    Portrait(player.transform, Path.Combine(home, $"ascendant-raidset-worn-{set.Set}-{mark + 1:00}.png"));
+                }
+            for (int i = 0; i < armor.Length; i++) armor[i].MyItem = armorWas[i];
+            Update(); yield return null;
+            foreach (int mark in Enumerable.Range(0, RaidSets.Bosses.Length))
             {
-                var card = RaidVault.Offer(RaidSets.Bosses[mark].Scene, Item.SlotType.Chest, 7, player, 0, mark);
+                var card = RaidVault.Offer(RaidSets.Bosses[mark].Scene, DungeonLoot.SetSlots[mark % DungeonLoot.SetSlots.Length], 10, player, mark, mark) ?? RaidVault.Offer(RaidSets.Bosses[mark].Scene, Item.SlotType.Chest, 10, player, mark, mark);
                 panel.DisplayItem(card, new Vector2(Screen.width * .45f, Screen.height * .85f), 1, bags);
                 yield return new WaitForSecondsRealtime(.4f);
                 yield return new WaitForEndOfFrame();

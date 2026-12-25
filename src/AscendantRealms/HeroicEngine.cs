@@ -85,6 +85,8 @@ namespace AscendantRealms
             var provider = HeroicProgression.Connect(out _)?.Provider;
             HealingCriticals.Connect(provider, Guard);
             HeroicRewards.Connect(provider, Guard);
+            try { RaidScaling.Install(Guard, provider); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not fit raids to one player. " + exception); }
             HeroicCombatCaps.Connect(provider, Guard);
             HeroicSlots.Connect(provider, Guard);
             CoopTrial.Connect(provider, Guard);

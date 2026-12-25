@@ -207,7 +207,7 @@ namespace AscendantRealms
             var parts = id.Substring(table.Prefix.Length).Split('_');
             bool boss = table.Families[family].Boss;
             return AffixCache[id] = AffixIndices(table, tier, family, entry, parts.Length == 5 ? parts[4] : "")
-                .Select(index => (AffixPool[index], AffixAmount(AffixPool[index], tier, boss))).ToArray();
+                .Select(index => (AffixPool[index], RaidStrength(table, AffixAmount(AffixPool[index], tier, boss)))).ToArray();
         }
 
         internal static IReadOnlyList<(Affix Affix, float Amount)> ItemAffixes(Item item) =>

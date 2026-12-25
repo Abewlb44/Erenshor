@@ -370,10 +370,10 @@ namespace AscendantRealms
         private static void Change(Character target, Character attacker, ref int damage, ref int baseDamage)
         {
             if (!owner || damage <= 0 || TierBossMechanics.Resolving) return;
-            float vow = attacker != target ? RaidVows.DamageFactor(attacker) : 1f;
+            float vow = attacker != target ? RaidVows.DamageFactor(attacker) * RaidScaling.DamageFactor(attacker) : 1f;
             if (vow != 1f)
             {
-                damage = Mathf.RoundToInt(damage * vow);
+                damage = Math.Max(1, Mathf.RoundToInt(damage * vow));
                 baseDamage = Mathf.RoundToInt(baseDamage * vow);
             }
             if (Living.Count == 0) return;

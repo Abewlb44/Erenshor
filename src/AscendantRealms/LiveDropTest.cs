@@ -1516,6 +1516,13 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // raidgear=1, in a raid: what it asks of one player and what its bosses leave, then stop.
+            if (settings.ContainsKey("raidgear"))
+            {
+                foreach (var step in DungeonLoot.CheckRaidGear(scene, tier, player, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // raids=1, in a raid: its champions and vows, then stop.
             if (settings.TryGetValue("raids", out var raidSetting) && raidSetting == "1")
             {

@@ -51,6 +51,8 @@ namespace AscendantRealms
             internal int[] PaintedStyles;
             // No hand-made enemy list: enemies join loot groups by name.
             internal bool Generic;
+            // The step after the dungeons: stronger pieces with stronger affixes.
+            internal bool Raid;
         }
 
         // Array positions are part of saved item IDs. Append future families and bases.
@@ -80,7 +82,7 @@ namespace AscendantRealms
             PaintedStyles = new[] { 0, -1, -1, 1, -1, 2, -1, 3, -1, -1 }
         };
         private static readonly DungeonTable[] Tables = new[] { Krakengard, CreateIslandTomb(), CreateBonepits() }
-            .Concat(CreateGenericTables()).ToArray();
+            .Concat(CreateGenericTables()).Concat(CreateRaidTables()).ToArray();
 
         private sealed class GearBase
         {
@@ -518,6 +520,7 @@ namespace AscendantRealms
                     loot.ActualDropsQual.Add(1);
                 }
             }
+            if (table.Raid && boss && !catalog) FillRaidDrops(loot, table, family, tier, bossPool);
             // Bosses also have a chance at one of their three attuned pieces for this tier.
             if (boss && !catalog && UnityEngine.Random.value < AttunedDropChance)
             {
@@ -679,7 +682,7 @@ namespace AscendantRealms
         {
             if (tier < 1 || tier > TierNames.Length) yield break;
             // The hand-made dungeons always stock; two other dungeons a tier, so the listing stays short.
-            var generic = Tables.Where(table => table.Generic).OrderBy(_ => random.Next()).Take(2);
+            var generic = Tables.Where(table => table.Generic && !table.Raid).OrderBy(_ => random.Next()).Take(2);
             foreach (var table in Tables.Where(table => !table.Generic).Concat(generic))
             {
                 bool boss = random.Next(4) == 0;

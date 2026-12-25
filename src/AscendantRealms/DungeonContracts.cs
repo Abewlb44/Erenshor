@@ -683,7 +683,7 @@ namespace AscendantRealms
 
         internal static string BestDungeon(int level)
         {
-            return TravelZones.All.Where(area => area.MinLevel > 0 && DungeonLoot.HasTable(area.Scene))
+            return TravelZones.All.Where(area => area.MinLevel > 0 && !DungeonClear.IsRaid(area.Scene) && DungeonLoot.HasTable(area.Scene))
                 .OrderBy(area => level >= area.MinLevel && level <= area.MaxLevel + 3 ? 0 : 1)
                 .ThenBy(area => Math.Abs((area.MinLevel + area.MaxLevel) / 2 - level))
                 .Select(area => area.Scene).FirstOrDefault();

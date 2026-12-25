@@ -109,6 +109,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      HalloweenEvent.Tick();
      DungeonTwists.Tick();
      Champions.Tick();
+     RaidScaling.Tick();
      RaidVows.Tick();
      DungeonMaps.Tick();
      BossBoons.Tick();

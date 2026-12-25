@@ -72,7 +72,9 @@ namespace AscendantRealms
             if (source == null && pool.Length > 0) source = pool[(place + rank) % pool.Length];
             if (source == null) return null;
             var charmPool = Charms();
-            var charm = charmPool.Length == 0 ? null : charmPool[(place * 5 + gear * 3 + rank * 7 + rank / charmPool.Length) % charmPool.Length];
+            var charm = charmPool.Length == 0 ? null : charmPool[(place * 5 + gear * 3 + rank * 7 + rank / charmPool.Length
+                // A raid's attuned pieces would otherwise carry the charm of an ordinary one.
+                + (table.Raid && rank >= 1500 ? 3 : 0)) % charmPool.Length];
             string key = $"{table.Prefix}{visualTier}_{gear}_{appearance.Family}_{appearance.Entry}_{(appearance.Boss ? 1 : 0)}_{powerTier}";
             return KrakengardArt.Fused(key, source, charm, DungeonColor(table, visualTier), PieceColor(table, visualTier, rank), rank % 4 >= 2, appearance, powerTier);
         }

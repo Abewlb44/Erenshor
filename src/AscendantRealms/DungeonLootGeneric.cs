@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 
 namespace AscendantRealms
 {
@@ -42,25 +43,64 @@ namespace AscendantRealms
             foreach (var dungeon in dungeons)
             {
                 float middle = (dungeon.Min + dungeon.Max) / 2f;
-                yield return new DungeonTable
-                {
-                    Scene = dungeon.Scene,
-                    Prefix = "ar_g_" + dungeon.Code + "_",
-                    Name = dungeon.Name,
-                    Generic = true,
-                    Tiers = dungeon.Tiers,
-                    // Island Tomb (level 5) .68, Bonepits (6.5) .78 and Krakengard (12) 1.0 lie on this line.
-                    BudgetScale = .45f + .046f * middle,
-                    // Wide-range dungeons follow the middle of their range, like their stats.
-                    BaseItemLevel = Math.Max(dungeon.Min + 2, (int)Math.Round(middle) - 4),
-                    PaintedStyles = Enumerable.Repeat(-1, 10).ToArray(),
-                    PreferredGear = PreferredBaseIndex,
-                    Families = Enumerable.Range(0, GroupCount).Select(group => new Family(
-                        group < GroupBosses ? $"the bosses of {dungeon.Name}" : $"the enemies of {dungeon.Name}",
-                        titles[group], group < GroupBosses)).ToArray()
-                };
+                // Island Tomb (level 5) .68, Bonepits (6.5) .78 and Krakengard (12) 1.0 lie on this line.
+                // Wide-range dungeons follow the middle of their range, like their stats.
+                yield return Grouped("ar_g_" + dungeon.Code + "_", dungeon.Scene, dungeon.Name, dungeon.Tiers, titles, .45f + .046f * middle,
+                    Math.Max(dungeon.Min + 2, (int)Math.Round(middle) - 4));
             }
         }
+
+        private static DungeonTable Grouped(string prefix, string scene, string name, string[] tiers, string[] titles, float scale, int itemLevel) => new DungeonTable
+        {
+            Scene = scene, Prefix = prefix, Name = name, Generic = true, Tiers = tiers, BudgetScale = scale, BaseItemLevel = itemLevel,
+            PaintedStyles = Enumerable.Repeat(-1, 10).ToArray(),
+            PreferredGear = PreferredBaseIndex,
+            Families = Enumerable.Range(0, GroupCount).Select(group => new Family(
+                group < GroupBosses ? $"the bosses of {name}" : $"the enemies of {name}", titles[group], group < GroupBosses)).ToArray()
+        };
+
+        // The best dungeon stands at 2.52. A raid is a quarter above it, and its affixes are stronger too.
+        internal const float RaidBudgetScale = 3.15f, RaidAffixes = 1.15f;
+        internal const int RaidPieces = 1, LastBossPieces = 2;
+
+        private static IEnumerable<DungeonTable> CreateRaidTables()
+        {
+            var titles = new[]
+            {
+                "Highlord's", "Conqueror's", "Exarch's", "Paragon's", "Archon's", "Hierarch's", "Vanquisher's",
+                "Zealot", "Templar", "Devotee", "Votary", "Seraph", "Herald", "Chosen", "Keeper"
+            };
+            foreach (var (scene, code, name, tiers) in new[]
+            {
+                ("PlaneOfFernalla", "pfn", "Plane of the Willow", new[] { "Seedling", "Greenwood", "Willowbark", "Heartroot", "Wildmother", "Briarcrown", "Deepgrove", "Worldroot", "Verdant Goddess", "First Forest" }),
+                ("PlaneOfSoluna", "psl", "Soluna's Celestial Plane", new[] { "Moonlit", "Starlit", "Crescent", "Tidewoven", "Halfmoon", "Zodiac", "Syzygy", "Fullmoon", "Eclipsed", "Celestial Throne" }),
+                ("PlaneOfBrax", "pbx", "Brax's Plane of Elements", new[] { "Kindled", "Rimebound", "Stormcut", "Magmaforged", "Prismatic", "Cataclysm", "Primordial", "Elemental Lord's", "Worldforge", "Four Winds" }),
+                ("PlaneOfVitheo", "pvt", "Vitheo's Plane of Valor", new[] { "Recruit", "Legionary", "Gladiator", "Centurion", "Myrmidon", "Immortal", "Praetorian", "Tactician's", "Triumphant", "Endless Legion" })
+            })
+                yield return Raid(Grouped("ar_g_" + code + "_", scene, name, tiers, titles, RaidBudgetScale, 50));
+            DungeonTable Raid(DungeonTable table) { table.Raid = true; return table; }
+        }
+
+        // A raid boss always leaves a tiered piece, the last one two: some of them carry no gear of their own in the game.
+        private static void FillRaidDrops(LootTable loot, DungeonTable table, int family, int tier, List<int> pool)
+        {
+            var npc = loot.GetComponent<NPC>();
+            int wanted = RaidScaling.RankOf(npc) == RaidScaling.Rank.Last ? LastBossPieces : RaidPieces;
+            for (int have = loot.ActualDrops.Count(item => ItemTier(item) > 0); have < wanted && pool.Count > 0; have++)
+            {
+                var kinds = pool.GroupBy(entry => Category(BaseIndex(table, family, tier, entry))).ToArray();
+                var choices = kinds[UnityEngine.Random.Range(0, kinds.Length)].ToArray();
+                int entry = choices[UnityEngine.Random.Range(0, choices.Length)];
+                pool.Remove(entry);
+                var item = Drop(table, family, tier, entry);
+                if (item == null) continue;
+                loot.ActualDrops.Add(item);
+                loot.ActualDropsQual.Add(1);
+            }
+        }
+
+        private static float RaidStrength(DungeonTable table, float amount) => !table.Raid ? amount
+            : amount == Mathf.Round(amount) && amount < 10f ? amount + 1f : amount == Mathf.Round(amount) ? Mathf.Round(amount * RaidAffixes) : Tenths(amount * RaidAffixes);
 
         private static readonly string[] GenericMakers =
         {

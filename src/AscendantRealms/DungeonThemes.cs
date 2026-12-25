@@ -232,8 +232,31 @@ namespace AscendantRealms
                 (0, "LeatherHelm MetalHelm MetalMask3 OrnateMask RadiantHelm", "14 16 12 10 6", "ClothCloak NarrowCape Cape2 PointedCape Tricape"),
                 (0, "RoundHood BanditMask SmallTricornerFeather BanditMask TricornerFeather", "- 15 13 16 7", "ClothCloak NarrowCape PointedCape AngledCape Cape2"),
                 (1, "Headwrap RoundHood RoundHood SwampHat Crown", "- - 13 12 10", "ClothCloak ClothCloak FullCape Cape2 Tricape"),
-                "WornLongsword Longsword2 Graceblade KilkaySword AzynthiSword", "Greatsword Halberd FateSword FateSword Moonmaker", "Buckler Griefwarden PurpleKite TwilightShield Provoker", "Dagger SmallKnife Derision OrnateDagger Derision")
-
+                "WornLongsword Longsword2 Graceblade KilkaySword AzynthiSword", "Greatsword Halberd FateSword FateSword Moonmaker", "Buckler Griefwarden PurpleKite TwilightShield Provoker", "Dagger SmallKnife Derision OrnateDagger Derision"),
+            // Raid: the goddess of the willow. Living emerald and pale gold, blossoming.
+            ["PlaneOfFernalla"] = Dress(0x5CFFA0, (0x1F6A4A, 0x0C4A34), (0xC8B25A, 0xFFE58A), (0x6E8A6A, 0x3C6E58), (0x5C4428, 0x3A2A18),
+                (2, "MetalHelm OrnateMask MetalHelm RadiantHelm WingedHelm", "14 8 12 17 8", "NarrowCape LayerCape Cape2 FullCape Tricape"),
+                (1, "RoundHood WolfHood TricornerFeather BearHood WingedHelm", "15 13 8 12 8", "NarrowCape LayerCape PointedCape LayerCape Tricape"),
+                (0, "RoundHood LeatherHelm RoundHood Crown RadiantHelm", "- 13 12 8 8", "LayerCape FullCape LayerCape FullCape Tricape"),
+                "WornLongsword Bramble FungalLong ReaperRegrowth ReaperRegrowth", "GiantCutlass Willow FungalGreat DiamondClaymore DiamondClaymore", "BarkShield NaturesWill NaturesWill InfinityShard InfinityShard", "ThornedBranch ThornedBranch Messenger Corruptor Corruptor"),
+            // Raid: the moon herself. Midnight silk, silver plate and starlight.
+            ["PlaneOfSoluna"] = Dress(0xBFD4FF, (0x2A3270, 0x10143E), (0xB8C4E6, 0xF0F6FF), (0x8E9AC0, 0xC6D2F0), (0x3A3A58, 0x20203A),
+                (1, "MetalHelm MetalMask OrnateMask EventideHelm WingedHelm", "20 10 1 16 18", "NarrowCape AngledCape Cape2 FullCape Tricape"),
+                (1, "RoundHood SkysearedHood BanditMask SkysearedHood WingedHelm", "15 20 16 10 18", "NarrowCape AngledCape PointedCape AngledCape Tricape"),
+                (1, "RoundHood RoundHood SkysearedHood Crown Crown", "- 13 10 16 18", "ClothCloak FullCape AngledCape FullCape Tricape"),
+                "Longsword2 AstralCurvesword SpectralSword Graceblade KilkaySword", "Halberd FateSword Moonmaker FateSword Moonmaker", "Griefwarden MagusShield GlassShield DiamondShield DiamondShield", "MithrilShort OrnateDagger2 SpectralDagger Muse SpectralDagger"),
+            // Raid: the lord of elements. Obsidian split by fire, frost at the edge.
+            ["PlaneOfBrax"] = Dress(0xFF4A1A, (0x5A1E3A, 0x2A0A24), (0x4AA8D8, 0x58E0FF), (0x54454C, 0x1E181E), (0x40282A, 0x1C1014),
+                (2, "MetalHelm StripedMask OrnateMask MetalMask2 RadiantHelm", "4 11 17 9 19", "TornCape AngledCape Cape2 CallToArms CallToArms"),
+                (0, "BanditMask MetalHelm SkysearedHood AzynthianMask SkysearedHood", "15 4 17 9 19", "TornCape AngledCape AngledCape Cape2 Tricape"),
+                (1, "RoundHood ThaumicHood SkysearedHood ThaumicHood Crown", "- 13 9 17 19", "TornCape FullCape AngledCape FullCape Tricape"),
+                "Shortsword SivakayanSword Frostmaker RipperSword1 AzynthiSword", "Halberd2 BraxBlade ReaverSword BraxBlade2 BraxBlade2", "BraxShield KiteShield3 MeteorSlab SivakayanShield MeteorSlab", "SmallKnife BigDagger OrnateDagger PlanarSpear PlanarSpear"),
+            // Raid: the endless legion. Parade crimson, polished steel and victor's gold.
+            ["PlaneOfVitheo"] = Dress(0xFFD24A, (0xA02A2A, 0x7E1218), (0xD8A83C, 0xFFD45A), (0xB0B4BC, 0xE4E6EA), (0x6A3A24, 0x4A2418),
+                (0, "MetalHelm MetalHelm RadiantHelm WingedHelm WingedHelm", "20 19 18 1 6", "NarrowCape Cape2 WideCape CallToArms AssassinsBane"),
+                (0, "MetalHelm RoundHood WingedHelm TricornerFeather RadiantHelm", "20 15 1 19 6", "NarrowCape PointedCape Cape2 PointedCape AssassinsBane"),
+                (0, "LeatherHelm RoundHood Crown RadiantHelm Crown", "- 20 13 18 6", "NarrowCape FullCape Cape2 FullCape AssassinsBane"),
+                "Longsword2 AnointedSword RipperSword2 AnointedSword DecidingBlade", "Greatsword Halberd2 Parallax Halberd2 Parallax", "KiteShield KiteShield2 Hopewarden KiteShield2 Hopewarden", "MithrilShort OrnateDagger Ovation Coup Ovation")
         };
 
         private static Theme ThemeOf(DungeonTable table) => Themes.TryGetValue(table.Scene, out var theme) ? theme : null;

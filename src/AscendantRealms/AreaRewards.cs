@@ -48,7 +48,7 @@ namespace AscendantRealms
             var found = new List<string>();
             for (int step = 0; ring.Count > 0 && (step < 2 || step == 2 && found.Count < 3 || found.Count < 2); step++)
             {
-                found.AddRange(ring.Where(DungeonLoot.HasTable).OrderBy(name => TravelZones.Find(name)?.MinLevel ?? 0));
+                found.AddRange(ring.Where(name => DungeonLoot.HasTable(name) && (name == scene || !DungeonClear.IsRaid(name))).OrderBy(name => TravelZones.Find(name)?.MinLevel ?? 0));
                 ring = ring.SelectMany(Neighbours).Where(seen.Add).ToList();
             }
             return around[scene] = found.ToArray();

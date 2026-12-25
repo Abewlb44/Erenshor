@@ -736,6 +736,9 @@ namespace AscendantRealms
             shoulderSlot = null;
             IconPools.Clear();
             LookDonors.Clear();
+            ModelOwners.Clear();
+            Themed.Clear();
+            GarbCopies.Clear();
             TrimDonorCache.Clear();
             charms = null;
             return true;

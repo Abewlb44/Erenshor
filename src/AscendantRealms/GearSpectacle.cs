@@ -1,0 +1,248 @@
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using UnityEngine;
+
+namespace AscendantRealms
+{
+    // Gear from themed dungeons, as the player wears it: weapons and shoulder guards grow with the tier,
+    // and from Tier 5 (or +5) energy runs along the blade. Looks only; nothing here touches damage or reach.
+    internal static class GearSpectacle
+    {
+        private static readonly AccessTools.FieldRef<ItemIcon, Item.SlotType> SlotOf = AccessTools.FieldRefAccess<ItemIcon, Item.SlotType>("ThisSlotType");
+        private static readonly Dictionary<Transform, Vector3> Grown = new Dictionary<Transform, Vector3>();
+        private static readonly Dictionary<SkinnedMeshRenderer, Mesh> Widened = new Dictionary<SkinnedMeshRenderer, Mesh>();
+        private static readonly Dictionary<(Mesh, int), Mesh> WideMeshes = new Dictionary<(Mesh, int), Mesh>();
+        private static readonly BladeEnergy[] Energy = new BladeEnergy[2];
+        private static readonly string[] Shown = new string[2];
+        private static ModularParts parts;
+        private static float nextCheck;
+
+        internal static void Tick()
+        {
+            if (Time.unscaledTime < nextCheck) return;
+            nextCheck = Time.unscaledTime + .25f;
+            if (GameData.InCharSelect || GameData.Zoning || GameData.PlayerStats?.MyInv == null) { Clear(); return; }
+            if (parts == null)
+            {
+                Clear();
+                parts = Object.FindObjectsOfType<ModularParts>().FirstOrDefault(found => !found.isSimPlayer);
+                if (parts == null) return;
+            }
+            var slots = GameData.PlayerStats.MyInv.EquipmentSlots;
+            if (slots == null) return;
+            ItemIcon At(Item.SlotType type) => slots.FirstOrDefault(slot => slot != null && SlotOf(slot) == type);
+            Hand(0, parts.WeaponR, At(Item.SlotType.Primary));
+            Hand(1, parts.WeaponL, At(Item.SlotType.Secondary));
+            Shoulders(At(Item.SlotType.Chest));
+        }
+
+        private static void Clear()
+        {
+            foreach (var pair in Grown) if (pair.Key != null) pair.Key.localScale = pair.Value;
+            Grown.Clear();
+            foreach (var pair in Widened) if (pair.Key != null) pair.Key.sharedMesh = pair.Value;
+            Widened.Clear();
+            for (int hand = 0; hand < 2; hand++) Light(hand, null, null, 0f, default);
+            parts = null;
+        }
+
+        private static void Hand(int hand, Transform holder, ItemIcon slot)
+        {
+            var item = slot == null ? null : slot.MyItem;
+            var look = DungeonLoot.SpectacleOf(item, slot == null ? 0 : slot.Quantity);
+            Transform held = null;
+            if (holder != null && item != null && !string.IsNullOrEmpty(item.EquipmentToActivate))
+                foreach (Transform child in holder)
+                    if (child.gameObject.activeInHierarchy && child.name == item.EquipmentToActivate) { held = child; break; }
+            // A weapon that was put away or swapped goes back to its own size.
+            foreach (var other in Grown.Keys.Where(found => found == null || found.parent == holder && found != held).ToArray())
+            {
+                if (other != null) other.localScale = Grown[other];
+                Grown.Remove(other);
+            }
+            if (held != null && look != null)
+            {
+                if (!Grown.TryGetValue(held, out var own)) Grown[held] = own = held.localScale;
+                held.localScale = own * look.Value.Size;
+            }
+            else if (held != null && Grown.TryGetValue(held, out var own)) { held.localScale = own; Grown.Remove(held); }
+            Light(hand, look != null && look.Value.Power > 0f ? held : null, item, look?.Power ?? 0f, look?.Energy ?? default);
+        }
+
+        private static void Light(int hand, Transform held, Item item, float power, Color color)
+        {
+            string key = held == null ? null : $"{item.Id}|{held.GetInstanceID()}|{power:0.00}";
+            if (key == Shown[hand] && (key == null || Energy[hand] != null)) return;
+            Shown[hand] = key;
+            if (Energy[hand] != null) Object.Destroy(Energy[hand].gameObject);
+            Energy[hand] = null;
+            if (key == null) return;
+            var host = new GameObject("AscendantRealms Blade Energy");
+            host.transform.SetParent(held.parent, false);
+            Energy[hand] = host.AddComponent<BladeEnergy>();
+            Energy[hand].Begin(held, power, color, item.WeaponDmg > 0);
+        }
+
+        // Shoulder guards are skinned to the body, so scaling their object does nothing: a copy of the mesh is widened instead.
+        private static void Shoulders(ItemIcon chest)
+        {
+            var look = DungeonLoot.SpectacleOf(chest == null ? null : chest.MyItem, chest == null ? 0 : chest.Quantity);
+            int percent = look == null ? 0 : Mathf.RoundToInt((look.Value.Size - 1f) * 250f);
+            foreach (var side in new[] { parts.ShoulderL, parts.ShoulderR })
+            {
+                if (side == null) continue;
+                foreach (var guard in side.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    bool worn = percent > 0 && guard.gameObject.activeInHierarchy;
+                    if (!Widened.TryGetValue(guard, out var own))
+                    {
+                        if (!worn || guard.sharedMesh == null) continue;
+                        Widened[guard] = own = guard.sharedMesh;
+                    }
+                    if (!worn) { guard.sharedMesh = own; Widened.Remove(guard); continue; }
+                    var wide = Wide(own, percent);
+                    if (guard.sharedMesh != wide) guard.sharedMesh = wide;
+                }
+            }
+        }
+
+        private static Mesh Wide(Mesh own, int percent)
+        {
+            if (WideMeshes.TryGetValue((own, percent), out var wide) && wide != null) return wide;
+            wide = Object.Instantiate(own);
+            wide.hideFlags = HideFlags.HideAndDontSave;
+            // Grow from the inner lower edge, so the guard rises and spreads away from the neck.
+            var centre = own.bounds.center;
+            var pivot = new Vector3(centre.x - Mathf.Sign(centre.x) * own.bounds.extents.x * .6f, centre.y, centre.z);
+            var grow = Matrix4x4.Translate(pivot) * Matrix4x4.Scale(Vector3.one * (1f + percent / 100f)) * Matrix4x4.Translate(-pivot);
+            wide.bindposes = own.bindposes.Select(pose => pose * grow).ToArray();
+            return WideMeshes[(own, percent)] = wide;
+        }
+
+        private sealed class BladeEnergy : MonoBehaviour
+        {
+            // The game's sprite shader multiplies colour by opacity: a nearly clear, over-bright colour adds light instead of covering.
+            private const float Veil = .03f, Bright = 5f;
+            private static Material sparkle;
+            private static Material Sparkle() => sparkle != null ? sparkle : sparkle = new Material(WeaponGlow.SoftMaterial()) { hideFlags = HideFlags.HideAndDontSave, color = new Color(Bright, Bright, Bright, 1f) };
+
+            private Transform held;
+            private Color color;
+            private float power, seed;
+            private bool weapon;
+            private UnityEngine.Light lamp;
+            private ParticleSystem wisps, sparks;
+            private readonly List<Material> sheaths = new List<Material>();
+
+            internal void Begin(Transform blade, float strength, Color tint, bool isWeapon)
+            {
+                held = blade; power = strength; color = tint; weapon = isWeapon; seed = Random.value * 10f;
+                var solid = blade.GetComponentsInChildren<MeshRenderer>(false).Where(part => part.enabled && part.GetComponent<MeshFilter>()?.sharedMesh != null)
+                    .OrderByDescending(part => part.bounds.size.sqrMagnitude).ToArray();
+                // A thin shell of light around the weapon itself.
+                foreach (var part in solid.Take(3))
+                {
+                    var shell = new GameObject("Shell");
+                    shell.transform.SetParent(transform, false);
+                    var mesh = part.GetComponent<MeshFilter>().sharedMesh;
+                    shell.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    var draw = shell.AddComponent<MeshRenderer>();
+                    var glow = new Material(Shader.Find("Sprites/Default")) { hideFlags = HideFlags.HideAndDontSave, renderQueue = 3004 };
+                    draw.sharedMaterials = Enumerable.Repeat(glow, Mathf.Max(1, mesh.subMeshCount)).ToArray();
+                    draw.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    draw.receiveShadows = false;
+                    sheaths.Add(glow);
+                    var follow = shell.AddComponent<Follow>();
+                    follow.Of = part.transform; follow.Centre = mesh.bounds.center; follow.Swell = 1.05f;
+                }
+                if (solid.Length > 0)
+                {
+                    wisps = Stream("Wisps", solid[0], 26f * power, .35f, .9f, .10f, .24f, .35f, .28f);
+                    sparks = Stream("Sparks", solid[0], 34f * power, .4f, 1.1f, .015f, .04f, .5f, .95f);
+                }
+                lamp = gameObject.AddComponent<UnityEngine.Light>();
+                lamp.type = LightType.Point;
+                lamp.color = color;
+                lamp.range = 1.2f + 1.3f * power;
+                lamp.shadows = LightShadows.None;
+            }
+
+            private ParticleSystem Stream(string name, MeshRenderer from, float rate, float shortest, float longest, float small, float large, float rise, float alpha)
+            {
+                var host = new GameObject(name);
+                host.transform.SetParent(transform, false);
+                var system = host.AddComponent<ParticleSystem>();
+                system.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = system.main;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(shortest, longest);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0f, .12f);
+                main.startSize = new ParticleSystem.MinMaxCurve(small, large);
+                main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                alpha /= Bright;
+                var pale = Color.Lerp(color, Color.white, .45f);
+                main.startColor = new ParticleSystem.MinMaxGradient(new Color(color.r, color.g, color.b, alpha), new Color(pale.r, pale.g, pale.b, alpha));
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 90;
+                var emission = system.emission;
+                emission.rateOverTime = weapon ? rate : rate * .4f;
+                var shape = system.shape;
+                shape.shapeType = ParticleSystemShapeType.MeshRenderer;
+                shape.meshShapeType = ParticleSystemMeshShapeType.Triangle;
+                shape.meshRenderer = from;
+                var drift = system.velocityOverLifetime;
+                drift.enabled = true;
+                drift.space = ParticleSystemSimulationSpace.World;
+                drift.x = new ParticleSystem.MinMaxCurve(-.08f, .08f);
+                drift.y = new ParticleSystem.MinMaxCurve(rise * .4f, rise);
+                drift.z = new ParticleSystem.MinMaxCurve(-.08f, .08f);
+                var shrink = system.sizeOverLifetime;
+                shrink.enabled = true;
+                shrink.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 1f, 1f, .15f));
+                var fade = system.colorOverLifetime;
+                fade.enabled = true;
+                var gradient = new Gradient();
+                gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, .2f), new GradientAlphaKey(0f, 1f) });
+                fade.color = gradient;
+                var render = host.GetComponent<ParticleSystemRenderer>();
+                render.sharedMaterial = Sparkle();
+                render.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                system.Play();
+                return system;
+            }
+
+            private void LateUpdate()
+            {
+                if (held == null || !held.gameObject.activeInHierarchy) { Destroy(gameObject); return; }
+                transform.position = held.position;
+                float pulse = .5f + .5f * Mathf.Sin(Time.time * 2.2f + seed);
+                lamp.intensity = power * (.8f + .5f * pulse);
+                foreach (var sheath in sheaths) { float lit = (.03f + .32f * power * power) * (.75f + .25f * pulse) / Veil; sheath.color = new Color(color.r * lit, color.g * lit, color.b * lit, Veil); }
+            }
+
+            private void OnDestroy()
+            {
+                foreach (var sheath in sheaths) if (sheath != null) Destroy(sheath);
+            }
+        }
+
+        // Keeps a shell exactly around the part it covers, a touch larger, about the middle of the mesh.
+        private sealed class Follow : MonoBehaviour
+        {
+            internal Transform Of;
+            internal Vector3 Centre;
+            internal float Swell;
+
+            private void LateUpdate()
+            {
+                if (Of == null) return;
+                transform.rotation = Of.rotation;
+                var up = transform.parent.lossyScale;
+                var size = Of.lossyScale * Swell;
+                transform.localScale = new Vector3(size.x / up.x, size.y / up.y, size.z / up.z);
+                transform.position = Of.TransformPoint(Centre) - transform.TransformVector(Centre);
+            }
+        }
+    }
+}

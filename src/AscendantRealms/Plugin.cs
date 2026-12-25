@@ -126,6 +126,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      DungeonLoot.TickPreview();
      DungeonLoot.TickDropTest();
      WeaponGlow.Tick();
+            GearSpectacle.Tick();
      DungeonAuction.Tick();
      HeroicSlots.Tick();
      CoopDifficulty.Tick();

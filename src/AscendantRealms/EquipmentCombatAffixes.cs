@@ -23,6 +23,7 @@ namespace AscendantRealms
         private void InstallGearCombatHooks()
         {
             InstallAutoAttackFeedback();
+            DungeonLoot.PatchLooks(harmony);
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Inventory), "UpdateInvStats"),
                 prefix: new HarmonyMethod(AccessTools.DeclaredMethod(typeof(EquipmentEnchantments), nameof(EquipmentEnchantments.Invalidate))));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(PlayerCombat), "HandleDamageResult"),

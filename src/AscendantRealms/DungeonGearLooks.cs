@@ -62,6 +62,7 @@ namespace AscendantRealms
 
         private static void ApplyLook(Item item, DungeonTable table, int visualTier, int gear, Item template, int entry)
         {
+            if (ApplyTheme(item, table, visualTier, gear, template, entry)) return;
             int slot = LookSlot(table, visualTier, entry);
             var donors = Donors(gear, template);
             if (donors.Length > 0)

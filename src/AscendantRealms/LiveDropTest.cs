@@ -1383,6 +1383,13 @@ namespace AscendantRealms
             log($"Heroic Tier {HeroicRewards.ActiveTier} active");
             yield return new WaitForSecondsRealtime(2f);
 
+            // looks=1: themed gear on the body, its size and glow. See GearLooksTest.cs.
+            if (settings.ContainsKey("looks"))
+            {
+                foreach (var step in DungeonLoot.CheckLooks(player, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // contracts=1: a reward for every slot, a full claim, the seal shop and screenshots of the board, then stop.
             if (settings.TryGetValue("contracts", out var contractSetting) && contractSetting == "1")
             {
@@ -1798,8 +1805,10 @@ namespace AscendantRealms
             parts?.UpdatePlayerVisuals(inventory.EquipmentSlots);
             yield return new WaitForSecondsRealtime(1.5f);
             int after = DungeonLoot.AttunedBonus(stat);
-            log($"Equipped {weapon.ItemName}: {stat} bonus {before} -> {after} (expected +{bonus})");
-            check(after - before == bonus, "equipped weapon adds its attunement bonus");
+            // The same weapon can also carry an affix for this stat: that part is not the attunement.
+            int affix = DungeonLoot.SampleAffix(weapon, stat);
+            log($"Equipped {weapon.ItemName}: {stat} bonus {before} -> {after} (expected +{bonus}, and +{affix} from its affixes)");
+            check(after - before == bonus + affix, "equipped weapon adds its attunement bonus");
             var glow = parts == null ? null : parts.WeaponR.GetComponentsInChildren<Transform>(true).FirstOrDefault(found => found.name == "AscendantRealms Weapon Glow");
             check(glow != null, "glow attached to the main-hand weapon");
             var light = glow == null ? null : glow.GetComponent<Light>();
@@ -1863,6 +1872,9 @@ namespace AscendantRealms
         }
 
         // An Empowered weapon from this dungeon's first boss at a tier, with its main attunement stat and bonus.
+        internal static int SampleAffix(Item item, AtlasStat stat) => Mathf.RoundToInt(ItemAffixes(item)
+            .Where(found => found.Affix.Hook == AffixHook.Atlas && found.Affix.Atlas == stat).Sum(found => found.Amount));
+
         internal static Item EmpoweredSample(string scene, int tier, out AtlasStat stat, out int bonus)
         {
             stat = AtlasStat.Health;

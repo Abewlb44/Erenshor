@@ -410,7 +410,7 @@ namespace AscendantRealms
         internal static bool AddBonusDrop(LootTable loot, int tier, float roll)
         {
             if (DungeonLoot.Handles(loot, tier)) return false;
-            if (tier <= 0 || roll >= .03f * Mathf.Min(10, tier) || loot.ActualDrops == null || loot.ActualDropsQual == null
+            if (tier <= 0 || roll >= .03f * Mathf.Min(10, tier) * Rebirth.LootFactor || loot.ActualDrops == null || loot.ActualDropsQual == null
                 || loot.ActualDrops.Count != loot.ActualDropsQual.Count || loot.ActualDrops.Count >= loot.MaxNumberDrops) return false;
             var pool = new[] { loot.RareDrop, loot.UncommonDrop }.Where(items => items != null)
                 .SelectMany(items => items).Where(item => item != null && !loot.ActualDrops.Contains(item)).Distinct().ToArray();

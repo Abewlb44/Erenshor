@@ -110,7 +110,7 @@ namespace AscendantRealms
         // --- Strength by level ----------------------------------------------------------------------------------------------
 
         // The middle of the game's own formula for an enemy's melee hit.
-        private static float DamageAt(int level) => .8f * Mathf.Pow(level, 1.9f) + 4f;
+        internal static float DamageAt(int level) => .8f * Mathf.Pow(level, 1.9f) + 4f;
 
         // The usual health of an ordinary enemy, measured over seven zones.
         private static readonly (int Level, float Health)[] HealthByLevel =

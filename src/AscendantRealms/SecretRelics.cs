@@ -88,7 +88,9 @@ namespace AscendantRealms
             Color main = Color.HSVToRGB(hue, .75f, .95f), second = Color.HSVToRGB(Mathf.Repeat(hue + .45f, 1f), .6f, .9f);
             var charmPool = Charms();
             var charm = charmPool.Length == 0 ? null : charmPool[(place * 11 + 5) % charmPool.Length];
-            item.ItemIcon = KrakengardArt.Fused($"{id}_icon", template.ItemIcon, charm, main, second, place % 2 == 0,
+            var model = HeldModel(template, gear, place, 3);
+            item.EquipmentToActivate = model.EquipmentToActivate;
+            item.ItemIcon = KrakengardArt.Fused($"{id}_icon", model.ItemIcon, charm, main, second, place % 2 == 0,
                 new KrakengardRelicProfile(0, Math.Max(1, tier), 0, gear, true), Math.Max(1, tier)) ?? template.ItemIcon;
             item.Lore = $"{zone} · {(tier > 0 ? $"Dungeon Tier {tier} · " : "")}" + (keepsake ? "Zone keepsake\nGiven once, to those who finished its journal" : $"Secret relic\nCarried only by {secret.Full}");
             item.Unique = item.Relic = item.NoTradeNoDestroy = item.PlayerCannotSell = item.SimPlayersCantGet = false;

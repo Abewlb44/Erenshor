@@ -86,7 +86,8 @@ namespace AscendantRealms
 
         // Whether this game runs the zone's enemies.
         internal static bool Owner => owner;
-        internal static bool IsSplit(NPC npc) => Splits.Count > 0 && npc != null && Splits.Contains(npc);
+        // The enemies of a tier's trial are worth as little.
+        internal static bool IsSplit(NPC npc) => npc != null && (Splits.Count > 0 && Splits.Contains(npc) || TierTrial.Owns(npc));
         internal static bool IsChampion(Character character) => character != null && Living.ContainsKey(character);
         internal static bool IsSecret(Character character) => character != null && Living.TryGetValue(character, out var state) && (state.Traits & Trait.Secret) != 0;
         internal static bool IsWorld(Character character) => character != null && Living.TryGetValue(character, out var state) && (state.Traits & Trait.World) != 0;

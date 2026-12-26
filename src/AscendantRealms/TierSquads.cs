@@ -126,6 +126,17 @@ namespace AscendantRealms
 
         // --- The fight ----------------------------------------------------------------------------------------------------------
 
+        // The squads of a trial that is over: they belong to no place of the area.
+        internal static void Dissolve()
+        {
+            foreach (var gone in Bands.Keys.Where(squad => !TierLayout.Squads.Contains(squad)).ToArray())
+            {
+                foreach (var unit in Bands[gone].Units) if (!(unit.One is null)) Units.Remove(unit.One);
+                foreach (var mark in Bands[gone].Marks) if (mark != null) UnityEngine.Object.Destroy(mark.gameObject);
+                Bands.Remove(gone);
+            }
+        }
+
         internal static void Tick(Character me, int tier)
         {
             if (Time.time < tickAt) return;
@@ -225,6 +236,12 @@ namespace AscendantRealms
 
         private static void Call(Band band, Character one, Character me, Color color)
         {
+            if (TierTrial.Owns(one.MyNPC))
+            {
+                KeystoneVisuals.Wave(one.transform.position + Vector3.up, 9f, color, .3f, .7f);
+                if (TierTrial.Hurry()) TierBossMechanics.Announce("The caller has called the next squad!", color);
+                return;
+            }
             var help = Bands.Values.Where(other => other != band && !other.Broken && !other.Fighting && other.Units.Any(unit => Able(unit.One)))
                 .Select(other => (Band: other, Way: other.Units.Where(unit => Able(unit.One)).Min(unit => Apart(unit.One, one)))).Where(entry => entry.Way < CallReach)
                 .OrderBy(entry => entry.Way).Select(entry => entry.Band).FirstOrDefault(other => other.Units.Any(unit => Able(unit.One) && ZoneEvents.Reachable(unit.One.transform.position, one.transform.position, CallReach * 1.6f)));
@@ -262,8 +279,8 @@ namespace AscendantRealms
                 foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
                 {
                     var foe = npc.GetComponent<Character>();
-                    if (!Able(foe) || foe.Invulnerable || !DungeonClear.Combatant(npc) || Vector3.Distance(foe.transform.position, bomb.At) > BombReach) continue;
-                    bool great = DungeonClear.Boss(npc, npc.gameObject.scene.name) || Champions.IsSecret(foe) || Champions.IsWorld(foe) || Champions.IsChampion(foe) || TierGates.Keeps(foe);
+                    if (!Able(foe) || foe.Invulnerable || !DungeonClear.Combatant(npc) && !TierTrial.Owns(npc) || Vector3.Distance(foe.transform.position, bomb.At) > BombReach) continue;
+                    bool great = DungeonClear.Boss(npc, npc.gameObject.scene.name) || Champions.IsSecret(foe) || Champions.IsWorld(foe) || Champions.IsChampion(foe) || TierGates.Keeps(foe) || TierTrial.IsLord(npc);
                     // Never a way to wake what does not fight yet.
                     if (!Fights(foe)) continue;
                     Strike(foe, Mathf.Max(1, Mathf.RoundToInt(foe.MyStats.CurrentMaxHP * (great ? BombBoss : BombShare))), "Bomber's blast");
@@ -285,7 +302,7 @@ namespace AscendantRealms
 
         internal static void Before(Character target, Character attacker, bool added, ref int damage, ref int baseDamage)
         {
-            if (Units.Count == 0 || !TierWorlds.Here || damage <= 0 || target == null || attacker == null || target == attacker || working || TierBossMechanics.Resolving) return;
+            if (Units.Count == 0 || !TierWorlds.Here && !TierTrial.Going || damage <= 0 || target == null || attacker == null || target == attacker || working || TierBossMechanics.Resolving) return;
             float factor = 1f;
             if (Units.TryGetValue(target, out var hurt)) factor *= Taken(hurt);
             if (Units.TryGetValue(attacker, out var hits)) factor *= Dealt(hits);

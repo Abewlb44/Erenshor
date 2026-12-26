@@ -191,7 +191,7 @@ namespace AscendantRealms
         // --- The bonus ------------------------------------------------------------------------------------------------------
 
         internal static float ChampionChance(float usual) => (Has(Twist.Brutal) ? usual * 2f : usual) * DungeonMaps.ChampionFactor;
-        internal static float GearChance(float usual) => Has(Twist.Bloodthirsty) ? Mathf.Min(1f, usual * GearFactor) : usual;
+        internal static float GearChance(float usual) => Mathf.Min(1f, usual * Rebirth.LootFactor * (Has(Twist.Bloodthirsty) ? GearFactor : 1f));
         internal static float SignatureChance(float usual) => Has(Twist.Tyrannical) ? Mathf.Min(1f, usual * SignatureFactor) : usual;
 
         internal static void EnrichGold(Character defeated, LootTable loot)

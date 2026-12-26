@@ -140,11 +140,13 @@ namespace AscendantRealms
             int rank = 170 + piece;
             var charmPool = Charms();
             var charm = charmPool.Length == 0 ? null : charmPool[(Array.IndexOf(Tables, table) * 7 + piece * 3) % charmPool.Length];
-            item.ItemIcon = KrakengardArt.Fused($"{id}_icon", template.ItemIcon, charm, DungeonColor(table, 1), PieceColor(table, 1, rank), rank % 4 >= 2,
+            var model = HeldModel(template, gear, Array.IndexOf(Tables, table), piece);
+            item.EquipmentToActivate = model.EquipmentToActivate;
+            item.ItemIcon = KrakengardArt.Fused($"{id}_icon", model.ItemIcon, charm, DungeonColor(table, 1), PieceColor(table, 1, rank), rank % 4 >= 2,
                 new KrakengardRelicProfile(0, 1, 0, gear, signature), 1) ?? template.ItemIcon;
             item.Lore = $"{table.Name} · Levelling gear"
                 + (signature ? $"\nBoss drop · any boss of {table.Name}" : $"\nDrops from the bosses, champions and, rarely, the enemies of {table.Name}")
-                + (string.IsNullOrWhiteSpace(template.Lore) ? "" : "\n" + template.Lore.Trim());
+                + (string.IsNullOrWhiteSpace(template.Lore) || model != template ? "" : "\n" + template.Lore.Trim());
             item.Unique = item.Relic = item.NoTradeNoDestroy = item.PlayerCannotSell = item.SimPlayersCantGet = false;
             item.RareItem = signature;
             float budget = signature ? LevelSignatureBudget : LevelBudget;

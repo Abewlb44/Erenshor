@@ -290,6 +290,40 @@ namespace AscendantRealms
             return Ready[(prefab, local, weak)] = made;
         }
 
+        // One of the host's creatures for its trial: of the level it is asked for, on nobody's side but its own, and worth nothing.
+        internal static GameObject Challenger(GameObject prefab, int level, float health, float size, string name)
+        {
+            if (shelf == null) { Ready.Clear(); var holder = new GameObject("Ascendant enemies"); holder.SetActive(false); shelf = holder.transform; }
+            foreach (Transform old in shelf) if (old.name.StartsWith("Trial of ", StringComparison.Ordinal)) UnityEngine.Object.Destroy(old.gameObject);
+            var made = UnityEngine.Object.Instantiate(prefab, shelf);
+            made.name = "Trial of " + prefab.name;
+            var npc = made.GetComponent<NPC>();
+            var stats = made.GetComponent<Stats>();
+            var self = made.GetComponent<Character>();
+            int from = Math.Max(1, stats.Level);
+            float harder = LevelSync.DamageAt(level) / LevelSync.DamageAt(from);
+            // Some creatures of the game have a hundred times the health of others, or hit far harder: here they are all ordinary.
+            stats.BaseHP = Math.Max(1, Mathf.RoundToInt(LevelSync.HealthAt(level) * health));
+            npc.DamageMult = Mathf.Min(1f, npc.DamageMult); npc.ArmorPenMult = Mathf.Min(1f, npc.ArmorPenMult); npc.NoDmgCap = false;
+            stats.Level = level;
+            npc.BaseAtkDmg = Mathf.RoundToInt(npc.BaseAtkDmg * harder); npc.OHAtkDmg = Mathf.RoundToInt(npc.OHAtkDmg * harder); npc.MinAtkDmg = Mathf.RoundToInt(npc.MinAtkDmg * harder);
+            npc.PowerAttackBaseDmg = Mathf.RoundToInt(npc.PowerAttackBaseDmg * harder);
+            npc.HardSetAC = Mathf.RoundToInt(npc.HardSetAC * (float)level / from);
+            // Nobody may bring others along: what the game's casters summon is of any level, and would outlive the trial.
+            npc.MyPetSpell = null;
+            foreach (var script in made.GetComponents<MonoBehaviour>())
+                if (script is NPCFightEvent || script is NPCSpawnEnvDmg) UnityEngine.Object.DestroyImmediate(script);
+            npc.GroupEncounter = false; npc.NeverAggro = false; npc.AggroRegardlessOfLevel = true; npc.SetAchievementOnSpawn = ""; npc.SetAchievementOnDefeat = "";
+            if (name != null) npc.NPCName = name;
+            self.MyFaction = self.BaseFaction = self.TempFaction = Character.Faction.OtherEvil;
+            self.MyWorldFaction = null; self.factionMods = null; self.TriggerGMBroadcast = false; self.ShoutOnDeath = null; self.BossXp = 0f;
+            self.AggressiveTowards = new List<Character.Faction> { Character.Faction.Player, Character.Faction.PC };
+            self.Allies = new List<Character.Faction> { Character.Faction.OtherEvil };
+            Experience(self) = -5 * level;
+            made.transform.localScale *= size;
+            return made;
+        }
+
         // Whatever may appear in the one place gets along with whatever may appear in the other.
         private static bool Friends(SpawnPoint one, SpawnPoint other) => Sides(one).All(a => Sides(other).All(b => Friends(a, b)));
         private static IEnumerable<Character> Sides(SpawnPoint spawn) => spawn.CommonSpawns.Concat(spawn.RareSpawns ?? Enumerable.Empty<GameObject>())

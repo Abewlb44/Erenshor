@@ -245,7 +245,7 @@ namespace AscendantRealms
             DungeonContracts.AddSeals(reward.Seals, tier);
             if (GameData.PlayerInv != null) GameData.PlayerInv.Gold += reward.Gold;
             player.EarnedXP(Math.Max(1, (int)(player.ExperienceToLevelUp * reward.Experience)));
-            TierLadder.ContractClaimed(scene, tier, true);
+            Rebirth.ContractDone();
             return Describe(reward, tier);
         }
 

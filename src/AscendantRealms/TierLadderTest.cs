@@ -79,26 +79,15 @@ namespace AscendantRealms
             yield return new WaitForSecondsRealtime(4f);
             Check(HeroicRewards.SelectedTier == 2, $"a locked tier goes back to the highest open one (Tier {HeroicRewards.SelectedTier})");
 
-            // Goals on the highest open tier open the next; nothing else does.
-            int near = player.Level;
-            foreach (var step in Play(1)) yield return step;
-            TierLadder.TestOpen = false;
-            for (int i = 0; i < 40; i++) TierLadder.Kill("x", "Boss", near, true, ZoneJournal.ChampionKill);
-            Check(TierLadder.Done(TierLadder.Goal.Bosses) == 0 && TierLadder.Done(TierLadder.Goal.Champions) == 0, "Tier 1 kills do not count towards Tier 3");
-            foreach (var step in Play(2)) yield return step;
-            TierLadder.TestOpen = false;
-            if (near > 12)
-            {
-                TierLadder.Kill("x", "Boss", near - TierLadder.LevelsBelow - 1, true, ZoneJournal.ChampionKill);
-                Check(TierLadder.Done(TierLadder.Goal.Bosses) == 0, "enemies far below the character do not count");
-            }
-            int bosses = TierLadder.Needed(TierLadder.Goal.Bosses, 2), champions = TierLadder.Needed(TierLadder.Goal.Champions, 2);
-            for (int i = 0; i < bosses; i++) TierLadder.Kill("x", "Boss", near, true, 0);
-            for (int i = 0; i < champions - 1; i++) TierLadder.Kill("x", "Foe", near, false, ZoneJournal.ChampionKill);
-            TierLadder.Kill("x", "Foe", near, false, 0);
-            Check(TierLadder.Done(TierLadder.Goal.Champions) == champions - 1, "ordinary kills do not count");
-            TierLadder.ContractClaimed(null, 1, false);
-            Check(TierLadder.Done(TierLadder.Goal.Contracts) == 0, "a Tier 1 contract does not count");
+            // Full clears on the highest open tier count, each dungeon once; nothing else does.
+            var dungeons = TierLadder.Dungeons;
+            Check(dungeons.Length == 16 && dungeons.All(area => !area.Scene.EndsWith("Portal") && area.Scene != "Detention"), $"{dungeons.Length} dungeons: {string.Join(", ", dungeons.Select(area => $"{area.Name} {area.MinLevel}-{area.MaxLevel}"))}");
+            TierLadder.CountForTest(dungeons[0].Scene, 1);
+            Check(TierLadder.Done == 0, "a clear on Tier 1 does not count towards Tier 3");
+            TierLadder.CountForTest(dungeons[0].Scene, 2);
+            TierLadder.CountForTest(dungeons[0].Scene, 2);
+            TierLadder.CountForTest("Stowaway", 2);
+            Check(TierLadder.Done == 1 && TierLadder.Cleared(dungeons[0].Scene), "a dungeon counts once, an outdoor area not at all");
             log("  " + TierLadder.Summary());
 
             AccessTools.Field(typeof(AscendantRealmsPlugin), "heroicDifficultyFeedback").SetValue(plugin, "");
@@ -127,19 +116,22 @@ namespace AscendantRealms
             Check(DungeonContracts.ContractTier == 2, "the contracts follow");
             plugin.ShowTrialsForTest(false);
 
-            for (int i = 0; i < TierLadder.Needed(TierLadder.Goal.Contracts, 2); i++) TierLadder.ContractClaimed(null, 2, false);
-            var count = AccessTools.Method(typeof(TierLadder), "Count");
-            for (int i = 0; i < TierLadder.Needed(TierLadder.Goal.Clears, 2); i++) count.Invoke(null, new object[] { TierLadder.Goal.Clears, 2 });
-            Check(TierLadder.Unlocked == 2, "still locked with one goal left");
-            TierLadder.Kill("x", "Foe", near, false, ZoneJournal.ChampionKill);
-            Check(TierLadder.Unlocked == 3 && TierLadder.Allowed(3) && !TierLadder.Allowed(4), "the last goal opens Tier 3");
-            Check(TierLadder.Done(TierLadder.Goal.Bosses) == 0, "Tier 4 has its own goals");
-            TierLadder.TestOpen = true;
+            foreach (var area in dungeons.Skip(1).Take(dungeons.Length - 2)) TierLadder.CountForTest(area.Scene, 2);
+            TierLadder.TrialWon();
+            Check(!TierLadder.TrialOpen && TierLadder.Unlocked == 2, "one dungeon is missing: no trial");
+            TierLadder.CountForTest(dungeons.Last().Scene, 3);
+            Check(TierLadder.TrialOpen && TierLadder.Unlocked == 2, $"all cleared, one of them on a higher tier: {TierLadder.Summary()}");
             TierLadder.Set(1);
             load.Invoke(null, new object[] { profile + ".tier-ladder-v1", player, heroic });
-            Check(TierLadder.Unlocked == 3, "progress is saved and loaded");
-            for (int at = 1; at < TierLadder.Highest; at++)
-                log($"  Tier {at + 1} asks: " + string.Join(", ", Enum.GetValues(typeof(TierLadder.Goal)).Cast<TierLadder.Goal>().Select(goal => $"{TierLadder.Needed(goal, at)} {goal}")));
+            Check(TierLadder.Unlocked == 2 && TierLadder.Done == 16, "progress is saved and loaded");
+            TierLadder.TrialWon();
+            Check(TierLadder.Unlocked == 3 && TierLadder.Allowed(3) && !TierLadder.Allowed(4) && TierLadder.Done == 0, "the trial opens Tier 3, with its own dungeons to clear");
+            TierLadder.TestOpen = true;
+            string older = profile + ".tier-ladder-old";
+            File.WriteAllText(older, "2|5|1|2|3");
+            load.Invoke(null, new object[] { older, player, heroic });
+            File.Delete(older);
+            Check(TierLadder.Unlocked == 2 && TierLadder.Done == dungeons.Count(area => ZoneJournal.ClearsAt(area.Scene, 2) > 0), $"progress from before keeps its tier and the clears of the journal ({TierLadder.Done})");
 
             AccessTools.Field(typeof(AscendantRealmsPlugin), "sealShop").SetValue(plugin, true);
             AccessTools.Field(typeof(AscendantRealmsPlugin), "contractsOpen").SetValue(plugin, true);

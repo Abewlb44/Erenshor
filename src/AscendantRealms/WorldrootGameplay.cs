@@ -87,6 +87,12 @@ namespace AscendantRealms
             }
         }
 
+        internal bool ForgetAtlasExperience()
+        {
+            try { var kept = StoreFor(GameData.PlayerStats); kept?.ForgetExperience(); if (kept != null) Refresh(); return kept != null; }
+            catch (Exception exception) when (exception is IOException || exception is InvalidDataException || exception is UnauthorizedAccessException) { ReportStorageFailure(exception); return false; }
+        }
+
         internal bool ChangeAtlas(Func<GrandAtlas, bool> change)
         {
             var player = GameData.PlayerStats;

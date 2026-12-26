@@ -85,6 +85,74 @@ namespace AscendantRealms
                     check(Mathf.Abs(held.localScale.x * look.Value.Size - grown.x) < .001f, $"the model is back to its own size ({grown.x:0.000} to {held.localScale.x:0.000})");
                 }
             }
+            // Weapons of the normal world: a model of their own, the picture that goes with it, and the dungeon's light.
+            int own = 0, vanilla = 0, missing = 0, same = 0;
+            var models = new HashSet<string>();
+            foreach (string place in LootScenes)
+            {
+                var pieces = AllLevelPieces(place).Where(piece => piece != null && (piece.WeaponDmg > 0 || piece.Shield)).ToArray();
+                foreach (var piece in pieces)
+                {
+                    models.Add(piece.EquipmentToActivate);
+                    if (piece.EquipmentToActivate == LevelTemplateOf(piece).EquipmentToActivate) { vanilla++; log($"  still the vanilla model: {piece.ItemName} as {piece.EquipmentToActivate}"); } else own++;
+                    if (bodies.Count(part => part.name == piece.EquipmentToActivate) == 0) { missing++; log($"  no such model: {piece.EquipmentToActivate}"); }
+                }
+                same += pieces.Length - pieces.Select(piece => piece.EquipmentToActivate).Distinct().Count();
+            }
+            check(missing == 0 && vanilla <= own / 10, $"levelling weapons have models of their own: {own}, vanilla {vanilla}, missing {missing}; {models.Count} different models, {same} repeated within a dungeon");
+            var shown = new HashSet<string>();
+            var folder = System.IO.Directory.GetParent(Application.dataPath).FullName;
+            var camera = Camera.main ?? Camera.allCameras.Where(one => one.enabled && !one.orthographic && one.targetTexture == null).OrderBy(one => (one.transform.position - player.transform.position).sqrMagnitude).FirstOrDefault();
+            check(camera != null, "there is a camera to take pictures with");
+            int shot = 0;
+            foreach (string place in new[] { BonepitsScene, "Krakengard", "Rockshade", "Glowmere" })
+            {
+                var piece = AllLevelPieces(place).Where(item => item != null && item.WeaponDmg > 0 && !item.IsBow).OrderByDescending(item => item.RequiredSlot == Item.SlotType.Primary && SameKind(item, TemplateFor(TwoHandedBase))).First();
+                hand.MyItem = piece; hand.Quantity = 1;
+                for (var wait = Wait(); wait.MoveNext();) yield return null;
+                var held = Held();
+                var part = held == null ? null : held.GetComponentsInChildren<Renderer>().FirstOrDefault(one => one is MeshRenderer);
+                var block = new MaterialPropertyBlock();
+                if (part != null) part.GetPropertyBlock(block, 0);
+                check(held != null && part != null && !block.isEmpty, $"{piece.ItemName} is held as {piece.EquipmentToActivate}, tinted: {part != null && !block.isEmpty} ({part?.sharedMaterial?.shader?.name})");
+                shown.Add(piece.EquipmentToActivate);
+                if (camera == null || held == null) continue;
+                // The new weapon, then the vanilla one it used to look like.
+                foreach (bool before in new[] { false, true })
+                {
+                    if (before) { hand.MyItem = LevelTemplateOf(piece); for (var wait = Wait(); wait.MoveNext();) yield return null; held = Held(); if (held == null) continue; }
+                    var shapes = held.GetComponentsInChildren<Renderer>().Where(one => one is MeshRenderer).ToArray();
+                    if (shapes.Length == 0) continue;
+                    var box = shapes[0].bounds;
+                    foreach (var one in shapes) box.Encapsulate(one.bounds);
+                    var eye = new GameObject("Weapon camera").AddComponent<Camera>();
+                    eye.CopyFrom(camera);
+                    eye.fieldOfView = 40f; eye.nearClipPlane = .05f; eye.rect = new Rect(0f, 0f, 1f, 1f);
+                    var side = player.transform.right * 1.4f + player.transform.forward * .5f + Vector3.up * .25f;
+                    eye.transform.position = box.center + side.normalized * Mathf.Max(1.3f, box.size.magnitude * 1.35f);
+                    eye.transform.LookAt(box.center);
+                    var lamp = eye.gameObject.AddComponent<UnityEngine.Light>();
+                    lamp.type = LightType.Point; lamp.range = 8f; lamp.intensity = 1.6f; lamp.color = Color.white;
+                    var film = new RenderTexture(900, 700, 24);
+                    eye.targetTexture = film;
+                    eye.Render();
+                    var last0 = RenderTexture.active;
+                    RenderTexture.active = film;
+                    var print = new Texture2D(900, 700, TextureFormat.RGB24, false);
+                    print.ReadPixels(new Rect(0, 0, 900, 700), 0, 0); print.Apply();
+                    RenderTexture.active = last0;
+                    string file = System.IO.Path.Combine(folder, $"ascendant-weapon-{++shot}-{(before ? "vanilla" : "new")}.png");
+                    System.IO.File.WriteAllBytes(file, print.EncodeToPNG());
+                    log($"  picture {shot}: {hand.MyItem.ItemName} as {hand.MyItem.EquipmentToActivate}");
+                    eye.targetTexture = null; film.Release();
+                    UnityEngine.Object.Destroy(eye.gameObject); UnityEngine.Object.Destroy(print);
+                }
+            }
+            check(shown.Count == 4, $"four dungeons, four weapons: {string.Join(", ", shown)}");
+            var last = Held();
+            hand.MyItem = inv.Empty;
+            for (var wait = Wait(); wait.MoveNext();) yield return null;
+            check(last != null && last.GetComponentsInChildren<MeshRenderer>(true).All(one => { var block = new MaterialPropertyBlock(); one.GetPropertyBlock(block, 0); return block.isEmpty; }), "the tint goes with the weapon");
             (hand.MyItem, hand.Quantity, chest.MyItem, chest.Quantity) = was;
             for (var wait = Wait(); wait.MoveNext();) yield return null;
             bool Child(Transform at, string name) => at != null && at.Cast<Transform>().Any(child => child.name == name);

@@ -315,7 +315,6 @@ namespace AscendantRealms
             LevelSync.Killed(level);
             int marks = Champions.IsSecret(defeated) ? ZoneJournal.SecretKill : Champions.IsChampion(defeated) ? ZoneJournal.ChampionKill : 0;
             ZoneJournal.Kill(scene, name, boss, marks);
-            TierLadder.Kill(scene, name, level, boss, marks);
             Kill(scene, name, level, boss);
             if (CoopInvites.Running && CoopDifficulty.CheckZoneOwner())
                 foreach (string friend in DungeonClear.PlayersHere(scene))
@@ -331,7 +330,6 @@ namespace AscendantRealms
             if (Repeated(parts[2], parts[3], told: true)) return;
             LevelSync.Killed(level);
             ZoneJournal.Kill(parts[2], parts[3], parts[5] == "1", marks);
-            TierLadder.Kill(parts[2], parts[3], level, parts[5] == "1", marks);
             Kill(parts[2], parts[3], level, parts[5] == "1");
         }
 
@@ -575,14 +573,22 @@ namespace AscendantRealms
             inventory.UpdatePlayerInventory();
             player.EarnedXP(reward.Experience);
             sealsBy[Math.Max(0, Math.Min(TierLadder.Highest, reward.Tier))] += reward.Seals;
-            bool synced = Synced(contract);
             active.Remove(contract);
             Save();
             message = $"Reward: {string.Join(", ", items.Where(entry => entry.Item != null).Select(Label))},"
                 + $" {reward.Gold:N0} gold, {reward.Experience:N0} experience and {SealName(reward.Seals, reward.Tier)}.";
             UpdateSocialLog.LogAdd("Contract complete. " + message, "yellow");
-            TierLadder.ContractClaimed(contract.Scene, reward.Tier, synced);
+            Rebirth.ContractDone();
             return true;
+        }
+
+        // A new life: no contracts under way and no seals. What this rotation has paid already stays paid.
+        internal static void Reborn()
+        {
+            active.Clear();
+            Array.Clear(sealsBy, 0, sealsBy.Length);
+            oldSeals = 0;
+            Save();
         }
 
         internal static void AddSeals(int amount, int tier)
@@ -646,6 +652,7 @@ namespace AscendantRealms
             if (!Give(inventory, items, out message)) return false;
             Seals -= price;
             Purchases++;
+            Rebirth.Bought();
             Save();
             message = $"Bought {string.Join(" and ", items.Select(Label))}"
                 + $" for {SealName(price, ContractTier)}.";

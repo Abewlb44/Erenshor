@@ -10,7 +10,6 @@ namespace AscendantRealms
     {
         private Button spellbookReset;
         private TMP_Text spellbookResetLabel;
-        private Stats confirmingResetFor;
 
         private static void UpdateSpellbookRebirth(SpellBook __instance) => active?.UpdateRebirthAction(__instance);
 
@@ -19,12 +18,11 @@ namespace AscendantRealms
             if (book != GameData.PlayerSpellBook) return;
             var player = GameData.PlayerStats;
             bool available = book.Spellbook != null && book.Spellbook.activeInHierarchy && CanResetAllSpells(player);
-            if (!available || confirmingResetFor != player) confirmingResetFor = null;
             if (available && spellbookReset == null) AddResetButton(book);
             if (spellbookReset == null) return;
             if (spellbookReset.gameObject.activeSelf != available) spellbookReset.gameObject.SetActive(available);
             if (!available) return;
-            string label = confirmingResetFor != null ? "Confirm Level & Gear Reset" : "Character Rebirth";
+            string label = "Character Rebirth";
             if (spellbookResetLabel.text != label) spellbookResetLabel.text = label;
         }
 
@@ -75,16 +73,7 @@ namespace AscendantRealms
             {
                 var player = GameData.PlayerStats;
                 if (!CanResetAllSpells(player)) return;
-                if (confirmingResetFor == player)
-                {
-                    confirmingResetFor = null;
-                    ResetAllSpells(player);
-                }
-                else
-                {
-                    confirmingResetFor = player;
-                    LogSpellProgress("Confirm to reset your character to level 1 and spells to level 0, and delete gear and ordinary backpack items.");
-                }
+                AscendantRealmsPlugin.OpenRebirth();
                 UpdateRebirthAction(book);
             });
             spellbookReset = button;

@@ -9,7 +9,6 @@ public partial class AscendantRealmsPlugin
     private const string SpellSearchControl = "AscendantRealms.SpellFinder";
     private string spellSearch = "";
     private string selectedSpellId;
-    private Stats confirmingSpellResetFor;
     private bool learnedOnly, focusSpellSearch;
     private int spellRankPreview;
     private Vector2 spellScroll, spellDetailScroll;
@@ -25,7 +24,6 @@ public partial class AscendantRealmsPlugin
             spellScroll = Vector2.zero;
         }
         selectedSpellId = null;
-        confirmingSpellResetFor = null;
         spellNodeFilter = scope;
         showSpellCatalog = true;
         showPaladinSkills = false;
@@ -228,25 +226,7 @@ public partial class AscendantRealmsPlugin
 
     private void DrawSpellReset(Stats player, float panelWidth)
     {
-        bool available = fusion?.CanResetAllSpells(player) == true;
-        if (!available || confirmingSpellResetFor != player) confirmingSpellResetFor = null;
-        if (!available) return;
-        if (confirmingSpellResetFor == null)
-        {
-            if (GUI.Button(new Rect(panelWidth - 186, 50, 169, 27), "Character Rebirth", theme.Action))
-                confirmingSpellResetFor = player;
-            return;
-        }
-
-        Text(new Rect(panelWidth - 479, 82, 462, 29), "Character to level 1, spells to level 0. Deletes gear and ordinary backpack items.",
-            detail, AtlasBoardSkin.Light);
-        if (GUI.Button(new Rect(panelWidth - 259, 50, 156, 27), "Confirm Reset All", theme.Action))
-        {
-            if (fusion.ResetAllSpells(player)) spellDetailScroll = Vector2.zero;
-            confirmingSpellResetFor = null;
-        }
-        if (GUI.Button(new Rect(panelWidth - 95, 50, 78, 27), "Cancel", theme.Tab))
-            confirmingSpellResetFor = null;
+        if (fusion?.CanResetAllSpells(player) == true && GUI.Button(new Rect(panelWidth - 186, 50, 169, 27), "Character Rebirth", theme.Action)) OpenRebirth();
     }
 
     private void DrawSpellDestination(float left, float y, float width, SpellDestination link, string purpose,

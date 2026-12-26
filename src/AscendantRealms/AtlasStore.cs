@@ -55,6 +55,9 @@ namespace AscendantRealms
             return true;
         }
 
+        // A new life earns its points anew. The chosen nodes come back as it does.
+        internal void ForgetExperience() { if (Experience > 0) Commit(allocations, 0, null); }
+
         internal void GainExperience(int amount)
         {
             if (amount <= 0 || Experience >= GrandAtlas.MaxAtlasXp) return;

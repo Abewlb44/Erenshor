@@ -104,7 +104,7 @@ namespace AscendantRealms
                 || (active?.GetLedger(player) != null && active.currentMastery?.ReachedResetLevel == true));
 
         internal static int AtlasProgressionLevel(Stats player) =>
-            HasReachedSpellResetLevel(player) ? Math.Max(player.Level, SpellResetCharacterLevel) : player.Level;
+            !Rebirth.Reborn && HasReachedSpellResetLevel(player) ? Math.Max(player.Level, SpellResetCharacterLevel) : player.Level;
 
         internal bool CanResetAllSpells(Stats player) =>
             player != null && player.Level >= SpellResetCharacterLevel && !GameData.Zoning
@@ -162,13 +162,14 @@ namespace AscendantRealms
                 {
                     var removed = inventory.EquipmentSlots.Concat(inventory.CosmeticSlots).Concat(inventory.StoredSlots)
                         .Where(slot => slot != null && !slot.TrashSlot && slot.MyItem != null && slot.MyItem != inventory.Empty
-                            && !InventoryBags.KeptOnCharacterReset(slot.MyItem, inventory.Empty)).Distinct().ToArray();
+                            && !InventoryBags.KeptOnCharacterReset(slot.MyItem, inventory.Empty) && !Rebirth.Keeps(slot, inventory)).Distinct().ToArray();
                     foreach (var slot in removed)
                     {
                         slot.MyItem = inventory.Empty;
                         slot.Quantity = 1;
                         slot.UpdateSlotImage();
                     }
+                    Rebirth.Apply(player, inventory);
                     player.Level = 1;
                     player.CurrentExperience = 0;
                     player.SetXpForLevelUp();

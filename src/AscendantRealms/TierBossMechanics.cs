@@ -287,6 +287,8 @@ namespace AscendantRealms
             __5 = Mathf.RoundToInt(__5 * (1f + boost));
         }
 
+        internal static bool WarningForTest => Telegraphs.Count > 0 || Pools.Count > 0 || channel != null;
+
         internal static void Reset()
         {
             Fights.Clear();
@@ -303,7 +305,7 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             var scene = SceneManager.GetActiveScene();
-            if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name) && !Champions.GreatHere)
+            if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name) && !Champions.GreatHere && !TierTrial.Going)
             {
                 if (Fights.Count > 0 || Telegraphs.Count > 0 || Pools.Count > 0 || channel != null) Reset();
                 return;
@@ -325,8 +327,8 @@ namespace AscendantRealms
             {
                 scanAt = Time.unscaledTime + 2f;
                 bosses = UnityEngine.Object.FindObjectsOfType<NPC>()
-                    .Where(npc => npc != null && npc.gameObject.scene == scene && DungeonClear.Combatant(npc)
-                        && (DungeonClear.Boss(npc, scene.name) || Champions.OwnName(npc.GetComponent<Character>()) != null))
+                    .Where(npc => npc != null && npc.gameObject.scene == scene && (TierTrial.IsLord(npc) || DungeonClear.Combatant(npc)
+                        && (DungeonClear.Boss(npc, scene.name) || Champions.OwnName(npc.GetComponent<Character>()) != null)))
                     .Select(npc => npc.GetComponent<Character>()).Where(character => character != null).ToList();
             }
             foreach (var boss in bosses)

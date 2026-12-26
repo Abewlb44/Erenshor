@@ -7,7 +7,7 @@ using UnityEngine;
 public partial class AscendantRealmsPlugin
 {
     private HeroicProgression heroic;
-    private static readonly string[] HeroicSections = { "Your AAs", "Companion AAs", "Trials", "Slot Attunement" };
+    private static readonly string[] HeroicSections = { "Your AAs", "Companion AAs", "Trials", "Slot Attunement", "Rebirth" };
     private static readonly string[] HeroicCategories = { "General", "Support", "Class", "Activated" };
     private string heroicConnection = "", heroicSearch = "", heroicFeedback = "", heroicDifficultyFeedback = "";
     private string heroicCompanion;
@@ -71,15 +71,15 @@ public partial class AscendantRealmsPlugin
             Text(new Rect(22, 137, 730, 25), "Heroic XP stays unlocked after character resets.", detail, AtlasBoardSkin.Muted);
 
         int requested = tier;
-        if (HeroicButton(new Rect(753, 52, 175, 29), "Lower difficulty", heroic.CanChangeTier(player, tier - 1)))
+        if (HeroicButton(new Rect(753, 52, 175, 29), "Lower difficulty", heroic.CanChangeTier(player, tier - 1) && TierLadder.Allowed(tier - 1) && !TierTrial.Going))
             requested--;
-        if (HeroicButton(new Rect(943, 52, 190, 29), "Raise difficulty", heroic.CanChangeTier(player, tier + 1) && TierLadder.Allowed(tier + 1)))
+        if (HeroicButton(new Rect(943, 52, 190, 29), "Raise difficulty", heroic.CanChangeTier(player, tier + 1) && TierLadder.Allowed(tier + 1) && !TierTrial.Going))
             requested++;
         if (requested != tier) heroicDifficultyFeedback = heroic.ChangeTier(player, requested)
             ? $"Difficulty set to {(requested == 0 ? "Normal" : $"Tier {requested}")}." : "Difficulty could not be changed.";
         string feedback = heroic.InTrial ? "This trial uses its own difficulty."
             : heroicDifficultyFeedback.Length == 0 && tier < heroic.MaximumDifficulty && !TierLadder.Allowed(tier + 1)
-                ? $"Tier {tier + 1} is locked. Finish the goals on Tier {tier} to open it." : heroicDifficultyFeedback;
+                ? $"Tier {tier + 1} is locked. Clear Tier {TierLadder.Unlocked} and win its trial to open it." : heroicDifficultyFeedback;
         Text(new Rect(753, 88, 380, 46), feedback, detail, AtlasBoardSkin.Muted);
         bool synced = LevelSync.On;
         if (HeroicButton(new Rect(943, 137, 190, 28), synced ? "Level sync: on" : "Level sync: off", ready))
@@ -89,7 +89,7 @@ public partial class AscendantRealmsPlugin
 
     private void DrawHeroicWorkspace(Stats player)
     {
-        int section = heroic.Slots ? theme.Tabs(new Rect(22, 184, 570, 29), heroicSection, HeroicSections) : 0;
+        int section = heroic.Slots ? theme.Tabs(new Rect(22, 184, 640, 29), heroicSection, HeroicSections) : 0;
         if (section != heroicSection)
         {
             heroicSection = section;
@@ -98,7 +98,13 @@ public partial class AscendantRealmsPlugin
         }
         if (section == 2)
         {
+            DrawTierTrial(player);
             DrawAtlasTrial(player);
+            return;
+        }
+        if (section == 4)
+        {
+            DrawRebirth(player);
             return;
         }
         if (section == 3)
@@ -133,16 +139,16 @@ public partial class AscendantRealmsPlugin
 
     private void DrawAtlasTrial(Stats player)
     {
-        Text(new Rect(22, 239, 860, 35), "Heroic trial", heading, AtlasBoardSkin.Gold);
-        Text(new Rect(22, 287, 750, 65), "Trials advance AA tier requirements. Area and dungeon difficulty opens tier by tier through the goals above.",
-            detail, AtlasBoardSkin.Light);
+        Text(new Rect(760, 226, 370, 32), "AA trial", heading, AtlasBoardSkin.Gold);
+        Text(new Rect(760, 262, 370, 48), "A separate trial that only raises the tier your Heroic AAs may ask for.",
+            rebirthText ?? detail, AtlasBoardSkin.Light);
         bool ready = heroic.CanPrepareTrial(player, out string message);
-        if (HeroicButton(new Rect(22, 352, 185, 32), "Prepare next trial", ready))
+        if (HeroicButton(new Rect(760, 320, 185, 32), "Prepare next trial", ready))
         {
             bool prepared = heroic.PrepareTrial(player, out heroicFeedback);
             if (string.IsNullOrEmpty(heroicFeedback)) heroicFeedback = prepared ? "Enter the trial portal to begin." : "The trial is unavailable.";
         }
-        Text(new Rect(22, 397, 730, 60), string.IsNullOrEmpty(heroicFeedback) ? message : heroicFeedback, detail, AtlasBoardSkin.Muted);
+        Text(new Rect(760, 360, 370, 80), string.IsNullOrEmpty(heroicFeedback) ? message : heroicFeedback, rebirthText ?? detail, AtlasBoardSkin.Muted);
     }
 
     private void DrawHeroicAbilities(Stats player, string companion)

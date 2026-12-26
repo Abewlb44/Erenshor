@@ -50,7 +50,7 @@ namespace AscendantRealms
             return Mathf.Min(threshold, ceiling);
         }
         internal static float HealingPercent(Stats player) => 3f * Progress(player);
-        internal static float XpMultiplier(Stats player) => 1f + .05f * Progress(player)
+        internal static float XpMultiplier(Stats player) => 1f + .05f * Progress(player) + Rebirth.ExperienceBonus
             + EquipmentEnchantments.Bonus(player, EquipmentEnchantments.Kind.Learned) / 100f;
         internal static float VitalPercent(Stats player) => 10f * Progress(player);
         internal static float RegenPercent(Stats player) => 5f * Progress(player);

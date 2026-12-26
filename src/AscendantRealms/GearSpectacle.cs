@@ -16,6 +16,7 @@ namespace AscendantRealms
         private readonly Dictionary<SkinnedMeshRenderer, Mesh> Widened = new Dictionary<SkinnedMeshRenderer, Mesh>();
         private readonly BladeEnergy[] Energy = new BladeEnergy[2];
         private readonly string[] Shown = new string[2];
+        private readonly (Transform Held, string Key)[] Tinted = new (Transform, string)[2];
         private ModularParts parts;
 
         internal static void Tick()
@@ -43,7 +44,7 @@ namespace AscendantRealms
             Grown.Clear();
             foreach (var pair in Widened) if (pair.Key != null) pair.Key.sharedMesh = pair.Value;
             Widened.Clear();
-            for (int hand = 0; hand < 2; hand++) Light(hand, null, null, 0f, default);
+            for (int hand = 0; hand < 2; hand++) { Light(hand, null, null, 0f, default); Tint(hand, null, null); }
         }
 
         private void Hand(int hand, Transform holder, Item item, int quality, bool near)
@@ -65,7 +66,43 @@ namespace AscendantRealms
                 held.localScale = own * look.Value.Size;
             }
             else if (held != null && Grown.TryGetValue(held, out var own)) { held.localScale = own; Grown.Remove(held); }
+            Tint(hand, held, item);
             Light(hand, near && look != null && look.Value.Power > 0f ? held : null, item, look?.Power ?? 0f, look?.Energy ?? default);
+        }
+
+        // The metal and wood of the weapon take on the dungeon's light. The game's own materials are never touched.
+        private void Tint(int hand, Transform held, Item item)
+        {
+            var tint = held == null ? null : DungeonLoot.TintOf(item);
+            string key = tint == null ? null : item.Id;
+            if (Tinted[hand].Held == held && Tinted[hand].Key == key) return;
+            Paint(Tinted[hand].Held, null);
+            Tinted[hand] = (held, key);
+            Paint(held, tint);
+        }
+
+        internal static readonly string[] ColorNames = { "_BaseColor", "_Color" };
+        private static void Paint(Transform held, (Color Color, float Share)? tint)
+        {
+            if (held == null) return;
+            foreach (var part in held.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!(part is MeshRenderer || part is SkinnedMeshRenderer)) continue;
+                var materials = part.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    string name = materials[i] == null ? null : ColorNames.FirstOrDefault(materials[i].HasProperty);
+                    if (name == null) continue;
+                    if (tint == null) { part.SetPropertyBlock(null, i); continue; }
+                    // A tint only darkens, so it is brightened to keep the weapon as light as it was.
+                    var own = materials[i].GetColor(name);
+                    var light = Color.Lerp(Color.white, tint.Value.Color, tint.Value.Share) * (1f + .6f * tint.Value.Share);
+                    var block = new MaterialPropertyBlock();
+                    part.GetPropertyBlock(block, i);
+                    block.SetColor(name, new Color(own.r * light.r, own.g * light.g, own.b * light.b, own.a));
+                    part.SetPropertyBlock(block, i);
+                }
+            }
         }
 
         // Everyone but this player holds a copy made from this player's own set of models, which may be enlarged at that moment.

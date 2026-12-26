@@ -1509,6 +1509,22 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // power=1: the character of the save against enemies of its own level. See PowerTest.cs.
+            if (settings.ContainsKey("power"))
+            {
+                foreach (var step in PowerTest.Steps(scene, player, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            // tiertrial=1, on Tiers 1 to 9: the trial of the tier. rebirth=1: a whole rebirth, which leaves the character at level 1.
+            if (settings.ContainsKey("tiertrial") || settings.ContainsKey("rebirth") || settings.ContainsKey("dungeonclear"))
+            {
+                foreach (var step in settings.ContainsKey("dungeonclear") ? RebirthTest.Clear(scene, tier, player, log, Check) : settings.ContainsKey("rebirth") ? RebirthTest.Life(scene, player, home, log, Check) : RebirthTest.Trial(tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             // worlds=1, in a dungeon on a Heroic Tier: the host of the tier: its layout, passages and squads (worlds=2: layout and passages only), then stop.
             if (settings.ContainsKey("worlds"))
             {

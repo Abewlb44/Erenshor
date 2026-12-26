@@ -91,6 +91,13 @@ namespace AscendantRealms
                 .OrderBy(area => area.MinLevel).ThenBy(area => area.MaxLevel).ThenBy(area => area.Name).ToArray();
         }
 
+        internal static int ClearsAt(string scene, int tier) => pages.TryGetValue((scene, tier), out var page) ? page.Clears : 0;
+        // What this life has done, for its score.
+        internal static int LifeBosses => pages.Values.SelectMany(page => page.Named).Distinct(StringComparer.Ordinal).Count();
+        internal static int LifeClears => pages.Values.Sum(page => page.Clears);
+        // A new life starts an empty journal.
+        internal static void Reborn() { pages.Clear(); previews.Clear(); surveyed = 0; saveAt = -1f; Save(); }
+
         internal static Page Of(string scene) => Of(scene, HeroicRewards.ActiveTier);
         internal static Page Of(string scene, int tier)
         {

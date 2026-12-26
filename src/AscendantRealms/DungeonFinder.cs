@@ -242,7 +242,9 @@ public partial class AscendantRealmsPlugin
         if (tier < 0 || tier > heroic.MaximumDifficulty) return "";
         if (DungeonRuns.Stage == DungeonRuns.Phase.Countdown || DungeonRuns.Stage == DungeonRuns.Phase.Running) return "Finish or give up the run to change this.";
         if (heroic.InTrial) return "This trial uses its own difficulty.";
-        if (tier > heroic.Difficulty && !TierLadder.Allowed(tier)) return $"{TierLadder.TierName(tier)} is locked: finish the goals on {TierLadder.TierName(tier - 1)}.";
+        if (tier > heroic.Difficulty && !TierLadder.Allowed(tier)) return $"{TierLadder.TierName(tier)} is locked: clear every dungeon on {TierLadder.TierName(tier - 1)}, then win its trial.";
+        if (tier < TierLadder.Lowest) return $"This life began on World Tier {TierLadder.Lowest}: it cannot go lower.";
+        if (TierTrial.Going) return "Finish the trial to change this.";
         return heroic.CanChangeTier(player, tier) ? null : "";
     }
 

@@ -8,50 +8,42 @@ using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
-    // Heroic Tiers open one at a time. Normal and Tier 1 are always open; every later tier asks for a set of goals finished
-    // on the highest open tier: bosses, full clears, contracts and champions. Only areas near the character's level count.
+    // Heroic Tiers open one at a time. Normal and Tier 1 are always open. Every later tier asks for a full clear of every
+    // dungeon, bosses included, on the highest open tier, and then for victory in the trial of that tier's host (TierTrial).
+    // A dungeon far below the character's level only counts with level sync.
     internal static class TierLadder
     {
-        internal enum Goal { Bosses, Clears, Contracts, Champions }
-
-        internal const int Highest = 10, LevelsBelow = 10;
-        private static readonly int[] progress = new int[4];
+        internal const int Highest = 10, LevelsBelow = 10, HardestDungeon = 40;
+        private const string Version = "v2";
+        private static readonly HashSet<string> cleared = new HashSet<string>(StringComparer.Ordinal);
         private static string path;
-        private static bool clearCounted;
-        private static int clearScene;
+        private static bool clearCounted, warned;
+        private static int clearScene, visitTier;
         private static float clearSeen, checkAt;
 
         // Live tests choose any tier.
         internal static bool TestOpen;
         internal static bool Ready => path != null;
         internal static int Unlocked { get; private set; } = 1;
-        internal static bool Allowed(int tier) => TestOpen || tier <= (Ready ? Unlocked : 1);
+        // The world tier of this life is the lowest there is.
+        internal static int Lowest => TestOpen ? 0 : Math.Min(Rebirth.WorldTier, Ready ? Unlocked : 1);
+        internal static bool Allowed(int tier) => TestOpen || tier >= Lowest && tier <= (Ready ? Unlocked : 1);
 
         internal static string TierName(int tier) => tier <= 0 ? "Normal" : "Tier " + tier;
 
-        // What the highest open tier asks before the next one opens.
-        internal static int Needed(Goal goal, int tier) => goal switch
-        {
-            Goal.Bosses => 8 + 2 * tier,
-            Goal.Clears => 2 + tier / 3,
-            Goal.Contracts => 3 + tier / 2,
-            _ => 4 + tier
-        };
+        // The dungeons a tier asks for, the easiest first. Portals are left out: they have no enemies of their own, only events that
+        // have to be started, so a clear of them cannot be relied on.
+        internal static TravelZones.Area[] Dungeons => TravelZones.All.Where(area => DungeonClear.IsDungeon(area.Scene) && !area.Scene.EndsWith("Portal", StringComparison.Ordinal) && area.MinLevel > 0 && area.MinLevel <= HardestDungeon)
+            .OrderBy(area => area.MinLevel).ThenBy(area => area.MaxLevel).ThenBy(area => area.Name, StringComparer.Ordinal).ToArray();
 
-        internal static int Done(Goal goal) => Math.Min(progress[(int)goal], Needed(goal, Unlocked));
-        private static bool Finished => Enum.GetValues(typeof(Goal)).Cast<Goal>().All(goal => Done(goal) >= Needed(goal, Unlocked));
-
-        private static string GoalName(Goal goal) => goal switch
-        {
-            Goal.Bosses => "bosses",
-            Goal.Clears => "full clears",
-            Goal.Contracts => "contracts",
-            _ => "champions"
-        };
+        internal static bool Cleared(string scene) => cleared.Contains(scene);
+        internal static int Done => Dungeons.Count(area => cleared.Contains(area.Scene));
+        internal static bool AllCleared => Dungeons.All(area => cleared.Contains(area.Scene));
+        internal static bool TrialOpen => Ready && Unlocked < Highest && AllCleared;
 
         internal static string Summary() => !Ready ? "" : Unlocked >= Highest ? "Every Heroic Tier is open."
-            : $"To open Tier {Unlocked + 1}, on Tier {Unlocked}: " + string.Join(" · ", Enum.GetValues(typeof(Goal)).Cast<Goal>()
-                .Select(goal => $"{Done(goal)}/{Needed(goal, Unlocked)} {GoalName(goal)}"));
+            : AllCleared ? $"Every dungeon on Tier {Unlocked} is cleared. Win its trial to open Tier {Unlocked + 1}."
+            : $"To open Tier {Unlocked + 1}: clear every dungeon on Tier {Unlocked} ({Done}/{Dungeons.Length}), then win its trial.";
 
         internal static void Tick()
         {
@@ -74,24 +66,34 @@ namespace AscendantRealms
                 Save();
             }
             var scene = SceneManager.GetActiveScene();
-            if (clearScene != scene.handle) { clearScene = scene.handle; clearCounted = false; }
+            int tier = HeroicRewards.ActiveTier;
+            if (clearScene != scene.handle) { clearScene = scene.handle; clearCounted = warned = false; visitTier = tier; }
+            // A clear counts for the lowest tier any of it was done on.
+            visitTier = Math.Min(visitTier, tier);
             if (DungeonClear.CompletedHere(scene.name))
             {
                 clearSeen = Time.unscaledTime;
                 if (!clearCounted)
                 {
                     clearCounted = true;
-                    if (NearLevel(scene.name, player) || LevelSync.WholeVisit) Count(Goal.Clears, HeroicRewards.ActiveTier);
+                    if (NearLevel(scene.name, player) || LevelSync.WholeVisit) Count(scene.name, visitTier);
+                    else if (!warned && visitTier >= Unlocked && Unlocked < Highest)
+                    {
+                        warned = true;
+                        UpdateSocialLog.LogAdd($"{TravelZones.Find(scene.name)?.Name} is far below your level: turn on Level sync before the clear for it to count towards Tier {Unlocked + 1}.", "yellow");
+                    }
                 }
             }
             // Not at once: a co-op guest can miss the host's updates for a few seconds during a finished clear.
-            else if (Time.unscaledTime - clearSeen > 15f) clearCounted = false;
+            else if (clearCounted && Time.unscaledTime - clearSeen > 15f) { clearCounted = false; visitTier = tier; }
             if (Time.unscaledTime < checkAt) return;
             checkAt = Time.unscaledTime + 2f;
-            if (TestOpen || HeroicRewards.SelectedTier <= Unlocked) return;
+            if (TestOpen || HeroicRewards.SelectedTier <= Unlocked && HeroicRewards.SelectedTier >= Lowest) return;
+            bool high = HeroicRewards.SelectedTier > Unlocked;
             var progression = HeroicProgression.Connect(out _);
-            if (progression?.ChangeTier(player, Unlocked) == true)
-                UpdateSocialLog.LogAdd($"Heroic Tier {Unlocked} is the highest open to this character. {Summary()}", "yellow");
+            if (progression?.ChangeTier(player, high ? Unlocked : Lowest) == true)
+                UpdateSocialLog.LogAdd(high ? $"Heroic Tier {Unlocked} is the highest open to this character. {Summary()}"
+                    : $"This life began on World Tier {Lowest}: the difficulty cannot go below it.", "yellow");
         }
 
         // Areas the character has long outgrown do not open tiers.
@@ -101,53 +103,44 @@ namespace AscendantRealms
             return area == null || area.MaxLevel <= 0 || area.MaxLevel >= (player?.Level ?? 1) - LevelsBelow;
         }
 
-        // A kill near the player, seen by this game or told by the co-op zone owner.
-        internal static void Kill(string scene, string name, int level, bool boss, int marks)
+        private static void Count(string scene, int tier)
         {
-            level = LevelSync.KillLevel(level);
-            bool champion = (marks & (ZoneJournal.ChampionKill | ZoneJournal.SecretKill)) != 0;
-            if (!boss && !champion || level < (GameData.PlayerStats?.Level ?? 1) - LevelsBelow) return;
-            if (boss || (marks & ZoneJournal.SecretKill) != 0) Count(Goal.Bosses, HeroicRewards.ActiveTier);
-            if (champion) Count(Goal.Champions, HeroicRewards.ActiveTier);
-        }
-
-        internal static void ContractClaimed(string scene, int tier, bool synced)
-        {
-            if (synced || scene == null || NearLevel(scene, GameData.PlayerStats)) Count(Goal.Contracts, tier);
-        }
-
-        private static void Count(Goal goal, int tier)
-        {
-            if (!Ready || Unlocked >= Highest || tier < Unlocked) return;
-            int needed = Needed(goal, Unlocked);
-            if (progress[(int)goal] >= needed) return;
-            progress[(int)goal]++;
-            if (Finished)
-            {
-                Unlocked++;
-                Array.Clear(progress, 0, progress.Length);
-                UpdateSocialLog.LogAdd($"Heroic Tier {Unlocked} is open! Raise the difficulty in the Atlas under Heroic. {Summary()}", "yellow");
-            }
-            else if (progress[(int)goal] >= needed)
-                UpdateSocialLog.LogAdd($"Heroic Tier {Unlocked}: {needed} {GoalName(goal)} done. {Summary()}", "yellow");
+            if (!Ready || Unlocked >= Highest || tier < Unlocked || Dungeons.All(area => area.Scene != scene) || !cleared.Add(scene)) return;
+            UpdateSocialLog.LogAdd($"{TravelZones.Find(scene).Name} is cleared on Tier {Unlocked}. {Summary()}"
+                + (AllCleared ? " Begin it in the Atlas, under Heroic and Trials." : ""), "yellow");
             Save();
+        }
+
+        // The host of the highest open tier was beaten.
+        internal static void TrialWon()
+        {
+            if (!TrialOpen) return;
+            Unlocked++;
+            cleared.Clear();
+            Save();
+            UpdateSocialLog.LogAdd($"Heroic Tier {Unlocked} is open! Raise the difficulty in the Atlas under Heroic. {Summary()}", "yellow");
+            if (GameData.PlayerStats != null && GameData.PlayerStats.Level >= FusionGameplay.SpellResetCharacterLevel)
+                UpdateSocialLog.LogAdd("You may also be reborn into it: see Rebirth in the Atlas under Heroic. It is your choice.", "yellow");
         }
 
         private static void Load(string file, Stats player, HeroicProgression heroic)
         {
-            Array.Clear(progress, 0, progress.Length);
+            cleared.Clear();
             Unlocked = 1;
             try
             {
                 if (File.Exists(file))
                 {
                     var fields = File.ReadAllText(file).Trim().Split('|');
-                    Unlocked = Math.Max(1, Math.Min(Highest, int.Parse(fields[0], CultureInfo.InvariantCulture)));
-                    for (int i = 0; i < progress.Length && i + 1 < fields.Length; i++) progress[i] = Math.Max(0, int.Parse(fields[i + 1], CultureInfo.InvariantCulture));
+                    bool current = fields[0] == Version;
+                    Unlocked = Math.Max(1, Math.Min(Highest, int.Parse(fields[current ? 1 : 0], CultureInfo.InvariantCulture)));
+                    if (current) cleared.UnionWith(fields[2].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+                    // Before, tiers asked for other goals: the zone journal knows which dungeons were cleared.
+                    else cleared.UnionWith(Dungeons.Where(area => ZoneJournal.ClearsAt(area.Scene, Unlocked) > 0).Select(area => area.Scene));
                     return;
                 }
             }
-            catch (Exception ex) when (ex is IOException || ex is FormatException || ex is OverflowException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is FormatException || ex is OverflowException || ex is IndexOutOfRangeException || ex is UnauthorizedAccessException)
             {
                 Debug.LogWarning("[AscendantRealms] Heroic Tier progress. " + ex);
             }
@@ -158,14 +151,15 @@ namespace AscendantRealms
         }
 
         // For the live test.
-        internal static void Set(int unlocked) { Unlocked = unlocked; Array.Clear(progress, 0, progress.Length); }
+        internal static void Set(int unlocked, bool all = false) { Unlocked = unlocked; cleared.Clear(); if (all) cleared.UnionWith(Dungeons.Select(area => area.Scene)); }
+        internal static void CountForTest(string scene, int tier) => Count(scene, tier);
 
         private static void Save()
         {
             if (path == null) return;
             try
             {
-                SaveFile.Write(path, string.Join("|", new[] { Unlocked }.Concat(progress).Select(value => value.ToString(CultureInfo.InvariantCulture))));
+                SaveFile.Write(path, string.Join("|", Version, Unlocked.ToString(CultureInfo.InvariantCulture), string.Join(",", cleared.OrderBy(scene => scene, StringComparer.Ordinal))));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {

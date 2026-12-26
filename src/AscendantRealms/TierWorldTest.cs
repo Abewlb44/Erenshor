@@ -302,6 +302,7 @@ namespace AscendantRealms
                 foreach (var step in Picture("marksman")) yield return step;
                 foreach (var step in Wait(TierSquads.AimTime)) yield return step;
                 if (!aimed) log($"  marksman: alive {Alive(squad1[0])}, role {TierSquads.RoleOf(squad1[0])}, stunned {squad1[0].MyStats.Stunned}, feared {squad1[0].MyStats.Feared}, target {squad1[0].MyNPC.CurrentAggroTarget?.name}, {Vector3.Distance(me.transform.position, squad1[0].transform.position):0.0} m, sees {TierSquads.Sees(squad1[0], me)}, squad {squad1.Count} {TierSquads.SquadOf(squad1[0]).Count()}");
+                if (player.CurrentHP >= health) log($"  marksman after its shot: alive {Alive(squad1[0])}, aimed {aimed}, busy {TierSquads.Busy(squad1[0])}, role {TierSquads.RoleOf(squad1[0])}, stunned {squad1[0].MyStats.Stunned}, target {squad1[0].MyNPC.CurrentAggroTarget?.name}, {Vector3.Distance(me.transform.position, squad1[0].transform.position):0.0} m, sees {TierSquads.Sees(squad1[0], me)}, invulnerable {me.Invulnerable}, in its place {TierLayout.Squads.Any(some => some.Slots.Any(slot => slot.Spawn != null && slot.Spawn.SpawnedNPC == squad1[0].MyNPC))}");
                 Check(aimed && player.CurrentHP < health, $"a marksman takes aim and hits for {(health - player.CurrentHP) / (float)player.CurrentMaxHP:P0}");
                 TierSquads.HurryForTest(squad1[0]);
                 foreach (var step in Wait(.8f)) yield return step;

@@ -51,7 +51,7 @@ public partial class AscendantRealmsPlugin
                 if (GUI.Button(new Rect(i * tab, y, tab - 6, 27), $"{RaidSets.All[i].Name} · {RaidVault.Marks(RaidSets.All[i].Scene, tier)}", i == markRaid ? theme.ActiveTab : theme.Tab)) { markRaid = i; markDesign = 0; markBoss = -1; }
             y += 36;
             string zone = TravelZones.Find(set.Scene)?.Name ?? set.Scene;
-            Text(new Rect(3, y + 2, inner, 22), tier < 1 ? $"{zone} · Heroic Tiers pay marks and sell set pieces. Raise the difficulty to see them." : $"{zone} · Tier {tier} marks: {RaidVault.Marks(set.Scene, tier)} · you wear {RaidSets.Pieces(set.Set)} of 6", detail, AtlasBoardSkin.Gold);
+            Text(new Rect(3, y + 2, inner, 22), tier < 1 ? $"{zone} · These are the Tier 1 pieces. Raise the difficulty to earn marks and buy them." : $"{zone} · Tier {tier} marks: {RaidVault.Marks(set.Scene, tier)} · you wear {RaidSets.Pieces(set.Set)} of 6", detail, AtlasBoardSkin.Gold);
             y += 30;
             for (int i = 0; i < lines.Length; i++) { Text(new Rect(3, y, inner - 8, heights[i] + 2), lines[i], wrapped, shown[i].On ? AtlasBoardSkin.Light : AtlasBoardSkin.Muted); y += heights[i] + 5; }
             y += 14;
@@ -63,7 +63,7 @@ public partial class AscendantRealmsPlugin
                 if (GUI.Button(new Rect((i + 1) * place, y, place - 5, 26), ShortBoss(RaidSets.Bosses[bosses[i]].Boss), markBoss == bosses[i] ? theme.ActiveTab : theme.Tab)) markBoss = bosses[i];
             y += 34;
             Text(new Rect(3, y + 4, inner - 130, 22), "Set pieces your class can wear", detail, AtlasBoardSkin.Light);
-            if (tier >= 1 && GUI.Button(new Rect(inner - 124, y, 118, 26), "Other designs", theme.Tab)) markDesign++;
+            if (GUI.Button(new Rect(inner - 124, y, 118, 26), "Other designs", theme.Tab)) markDesign++;
             y += 32;
             for (int i = 0; i < slots.Length; i++) MarkEntry(i % 2 * column, y + i / 2 * entry, column, set, slots[i], tier, player);
             y += (slots.Length + 1) / 2 * entry;
@@ -88,9 +88,9 @@ public partial class AscendantRealmsPlugin
         float left = x + Cell + 11, room = width - Cell - 11 - 92;
         Text(new Rect(left, y, room, 21), slot == null ? "Relic" : DungeonContracts.SlotName(slot.Value), detail, AtlasBoardSkin.Light);
         shopName ??= theme.Label(12, Color.white, TextAnchor.UpperLeft, FontStyle.Normal, wrap: false);
-        Text(new Rect(left, y + 22, room, 20), item?.ItemName ?? (tier < 1 ? "On Heroic Tiers" : "Nothing for this slot"), shopName, AtlasBoardSkin.Gold);
+        Text(new Rect(left, y + 22, room, 20), item?.ItemName ?? "Nothing for this slot", shopName, AtlasBoardSkin.Gold);
         bool was = GUI.enabled;
-        GUI.enabled = was && item != null && RaidVault.Marks(set.Scene, tier) >= price;
+        GUI.enabled = was && tier >= 1 && item != null && RaidVault.Marks(set.Scene, tier) >= price;
         if (GUI.Button(new Rect(x + width - 88, y + 8, 80, 28), $"{price} marks", theme.Action)) RaidVault.Buy(set.Scene, slot, tier, markDesign, out contractMessage, slot == null ? -1 : markBoss);
         GUI.enabled = was;
     }
@@ -98,6 +98,8 @@ public partial class AscendantRealmsPlugin
     // One picture a frame, like the seal shop.
     private Item MarkStock(RaidSets.Info set, Item.SlotType? slot, int tier, Stats player)
     {
+        // Normal has no pieces of its own, so it shows what Tier 1 sells.
+        tier = Math.Max(1, tier);
         string stock = $"{set.Scene}|{tier}|{player?.CharacterClass?.name}|{markDesign}|{markBoss}";
         if (stock != markStockKey) { markStockKey = stock; markStock.Clear(); }
         string key = slot?.ToString() ?? "relic";
@@ -107,5 +109,11 @@ public partial class AscendantRealmsPlugin
         return markStock[key] = RaidVault.Offer(set.Scene, slot, tier, player, markDesign, markBoss);
     }
 
+    internal int NormalMarksForTest(int raid)
+    {
+        markBoss = -1;
+        return DungeonLoot.SetSlots.Where(slot => DungeonContracts.RewardSlots.Contains(slot)).Select(slot => (Item.SlotType?)slot).Append(null)
+            .Count(slot => { markBuilt = false; return MarkStock(RaidSets.All[raid], slot, 0, GameData.PlayerStats)?.ItemIcon == null; });
+    }
     internal void ShowMarksForTest(int raid, int boss = -1) { markBoss = boss; contractsOpen = sealShop = raidMarks = true; markRaid = raid; contractScroll = Vector2.zero; }
 }

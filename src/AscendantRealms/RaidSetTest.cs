@@ -267,6 +267,7 @@ namespace AscendantRealms
             // The page on the board.
             var plugin = UnityEngine.Object.FindObjectOfType<AscendantRealmsPlugin>();
             foreach (var set in RaidSets.All) RaidVault.SetForTest(set.Scene, tier, 13, 6);
+            Check(Enumerable.Range(0, RaidSets.All.Length).All(raid => plugin.NormalMarksForTest(raid) == 0), "on Normal every raid shows a picture for each piece and its relic");
             plugin.ShowMarksForTest(0);
             yield return new WaitForSecondsRealtime(1.2f);
             yield return new WaitForEndOfFrame();

@@ -102,8 +102,9 @@ namespace AscendantRealms
             BossBoons.HoldForTest();
 
             // --- The enemies ------------------------------------------------------------------------------------------------------
+            // Champions and enemies with a buff take hits differently.
             var foes = UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => npc.gameObject.scene == active && DungeonClear.Combatant(npc) && !DungeonClear.Boss(npc, scene)).Select(npc => npc.GetComponent<Character>())
-                .Where(one => one != null && one.Alive && one.MyStats != null && !one.Invulnerable && one.Master == null && one.MyStats.CurrentHP > 0).OrderBy(one => Vector3.Distance(one.transform.position, caster.transform.position)).ToList();
+                .Where(one => one != null && one.Alive && one.MyStats != null && !one.Invulnerable && one.Master == null && one.MyStats.CurrentHP > 0 && !Champions.IsChampion(one) && EnemyCurses.On(one) == DungeonTrials.Curse.None).OrderBy(one => Vector3.Distance(one.transform.position, caster.transform.position)).ToList();
             log($"  {foes.Count} enemies");
             // An open spot: the character and seven around the first of them.
             var center = foes[0].transform.position;
@@ -357,7 +358,7 @@ namespace AscendantRealms
             Fresh(Boon.FallingSky);
             dealt = Hit(ring[0]);
             foreach (var step in Wait(1.2f)) yield return step;
-            Check(By("Falling Sky").Count >= ring.Count && Is(By("Falling Sky")[0].Amount, dealt * 1.5), $"Falling Sky: {Say("Falling Sky")} on {ring.Count}, hardest hit {dealt}");
+            Check(By("Falling Sky").Count >= ring.Count && Is(By("Falling Sky")[0].Amount, dealt * .6), $"Falling Sky: {Say("Falling Sky")} on {ring.Count}, hardest hit {dealt}");
             yield return null;
 
             // --- Keystones ----------------------------------------------------------------------------------------------------------

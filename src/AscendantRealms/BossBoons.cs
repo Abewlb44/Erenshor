@@ -51,7 +51,7 @@ namespace AscendantRealms
         internal const float LeapReach = 12f, LeapShare = .4f, FeastHeal = .15f, FeastHealth = .8f, EchoShare = .7f, BloomShare = .2f, BloomReach = 7f, HourSeconds = 6f, HourShare = .35f,
             HourRest = 8f, SpreeStep = .06f, SpreeSeconds = 10f, StoneAfter = 1.5f, StoneDamage = 1.15f, StoneGuard = .75f, ThunderSteps = 30f, ThunderShare = 1.5f, LedgerEvery = 8f,
             ThiefSeconds = .5f, ThiefSlow = 1.3f, ThiefLasts = 4f, MirrorEvery = 8f, MirrorLets = .1f, WispShare = .08f, LinkShare = .25f, LinkReach = 10f, GrudgeStep = .02f, GrudgeMost = .4f,
-            CupShare = .2f, PriceHealth = .05f, PriceDamage = 1.25f, PriceSeconds = 3f, BargainDamage = 1.2f, SkyEvery = 10f, SkyShare = 1.5f, SkyReach = 6f, ReapBelow = .15f, ReapElite = .08f,
+            CupShare = .2f, PriceHealth = .05f, PriceDamage = 1.25f, PriceSeconds = 3f, BargainDamage = 1.2f, SkyEvery = 10f, SkyShare = .6f, SkyReach = 6f, ReapBelow = .15f, ReapElite = .08f,
             ReapBoss = .3f, ReapBossDamage = 1.15f, TwinRecharge = .5f, SoulDamage = .03f, SoulCost = .03f, EchoChance = .3f, SunShare = .4f, MoonHeal = .02f, MartyrHurt = 1.15f, MartyrEvery = 1.5f,
             FaithStep = .02f, FaithShare = .15f, FaithHeal = .05f, SpringHeal = .1f, SummerShare = 1.2f, AutumnDamage = 1.4f, AutumnSeconds = 4f, WinterWard = .12f, WinterSlow = 1.4f,
             PackShare = 3f, BloomTicks = 2f, StormShare = 1.2f;

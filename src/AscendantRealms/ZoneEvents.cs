@@ -221,7 +221,7 @@ namespace AscendantRealms
             return center;
         }
 
-        private static Transform Marker(Vector3 at)
+        internal static Transform Marker(Vector3 at)
         {
             var marker = new GameObject("Ascendant zone event waypoint");
             marker.transform.position = at;
@@ -262,7 +262,7 @@ namespace AscendantRealms
             }
         }
 
-        private static void Walk(NPC npc, List<Transform> path, bool loop)
+        internal static void Walk(NPC npc, List<Transform> path, bool loop)
         {
             PatrolPoint(npc) = 0;
             PatrolDirection(npc) = 1;
@@ -278,7 +278,7 @@ namespace AscendantRealms
         }
 
         // Some enemies give up a fight, heal and walk home when they are far from it: a moved one needs a new home.
-        private static void Settle(NPC npc, Vector3 home)
+        internal static void Settle(NPC npc, Vector3 home)
         {
             HomePos(npc) = home;
             Leashing(npc) = false;

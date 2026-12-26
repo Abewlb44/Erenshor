@@ -214,7 +214,8 @@ namespace AscendantRealms
                 // Wait until the game has set the enemy up.
                 if (character?.MyStats == null || character.MyNPC == null || character.MyStats.CurrentMaxHP <= 0 || !character.Alive || npc.NamePlate == null) continue;
                 Seen.Add(npc.GetInstanceID());
-                if (!owner || UnityEngine.Random.value >= DungeonTwists.ChampionChance(Chance) || !Eligible(npc, character, active.name)) continue;
+                if (!owner || UnityEngine.Random.value >= DungeonTwists.ChampionChance(Chance) * TierLayout.ChampionFactor || TierSquads.RoleOf(character) != TierSquads.Role.None || TierGates.Keeps(character)
+                    || !Eligible(npc, character, active.name)) continue;
                 Promote(character, Roll(character), curse: RollCurse(character));
             }
         }

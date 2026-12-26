@@ -187,7 +187,7 @@ namespace AscendantRealms
             if (SpawnPointManager.SpawnPointsInScene != null)
                 foreach (var spawn in SpawnPointManager.SpawnPointsInScene)
                 {
-                    if (!AvailableSpawn(spawn, scene) || spawn.NightSpawn) continue;
+                    if (!AvailableSpawn(spawn, scene) || spawn.NightSpawn || TierLayout.Extra(spawn)) continue;
                     var choices = CombatSpawnChoices(spawn, scene.name);
                     if (choices.Count > 0) Count(choices[0]);
                 }
@@ -210,7 +210,7 @@ namespace AscendantRealms
         internal static List<string> Locals(Scene scene)
         {
             if (SpawnPointManager.SpawnPointsInScene == null) return new List<string>();
-            return SpawnPointManager.SpawnPointsInScene.Where(spawn => AvailableSpawn(spawn, scene) && !spawn.NightSpawn).Select(spawn => CombatSpawnChoices(spawn, scene.name))
+            return SpawnPointManager.SpawnPointsInScene.Where(spawn => AvailableSpawn(spawn, scene) && !spawn.NightSpawn && !TierLayout.Extra(spawn) && !TierLayout.Invaded(spawn)).Select(spawn => CombatSpawnChoices(spawn, scene.name))
                 .Where(choices => choices.Count > 0 && !Boss(choices[0], scene.name)).GroupBy(choices => BossName(choices[0]), StringComparer.Ordinal)
                 .Where(group => group.Count() >= 4 && !string.IsNullOrWhiteSpace(group.Key)).Select(group => group.Key).OrderBy(name => name, StringComparer.Ordinal).ToList();
         }
@@ -378,6 +378,8 @@ namespace AscendantRealms
         }
 
         private static void Snapshot(Scene scene) => run = BuildRoster(scene);
+        // The enemies of the area stand elsewhere now: count them again, unless some are defeated already.
+        internal static void EnemiesMoved() => resetRosterAt = Time.unscaledTime + 1f;
 
         internal static void ObserveKill(LootTable loot, Character defeated)
         {

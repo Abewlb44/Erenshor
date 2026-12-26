@@ -266,7 +266,9 @@ namespace AscendantRealms
         {
             if (character == null || traits == Trait.None || Living.ContainsKey(character)) return;
             var stats = character.MyStats;
-            ScaleHealth(stats, health > 0f ? health : (traits & Trait.Warlord) != 0 ? WarlordHealth : Health);
+            // A great boss is made of an ordinary enemy, but not of what the open world adds to those.
+            float usual = (traits & (Trait.Secret | Trait.World)) != 0 && OpenWorldHealth.Applies(character.GetComponent<NPC>()) ? OpenWorldHealth.More : 1f;
+            ScaleHealth(stats, (health > 0f ? health : (traits & Trait.Warlord) != 0 ? WarlordHealth : Health) / usual);
             var state = Mark(character, traits, curse);
             if ((traits & Trait.Warded) != 0) state.Ward = stats.CurrentMaxHP * WardShare;
             if ((traits & Trait.Splitting) != 0) state.Prefab = PrefabOf(character.MyNPC, out _);

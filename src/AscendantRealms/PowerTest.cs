@@ -48,6 +48,12 @@ namespace AscendantRealms
                 && Math.Abs(one.MyStats.Level - player.Level) <= 3).OrderBy(npc => Math.Abs(npc.GetComponent<Stats>().Level - player.Level));
             Check(Foes().Any(), $"there are enemies of about level {player.Level} here: {string.Join(", ", Foes().Take(8).Select(npc => $"{npc.NPCName} {npc.GetComponent<Stats>().Level} ({npc.GetComponent<Stats>().CurrentMaxHP:N0} health)"))}");
             var results = new Dictionary<string, (float Kill, float Loss)>();
+            // The same few enemies every time, each alone with the character and never dying: what counts is the damage both deal.
+            var chosen = Foes().GroupBy(npc => npc.NPCName).Select(group => group.First()).Concat(Foes()).Distinct().Take(3).ToArray();
+            log($"  against {string.Join(", ", chosen.Select(npc => $"{npc.NPCName} (level {npc.GetComponent<Stats>().Level}, {npc.GetComponent<Stats>().CurrentMaxHP:N0} health)"))}");
+            var away = UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => DungeonClear.Combatant(npc)).Where(one => one.enabled).ToArray();
+            // Only their minds are switched off: an enemy that was inactive never fights again.
+            foreach (var one in away) one.enabled = false;
             foreach (var (name, gear) in new[] { ("your gear", own), ("the same items as vanilla made them", plain) })
             {
                 foreach (var one in gear) { one.Slot.MyItem = one.MyItem; one.Slot.Quantity = one.Quantity; }
@@ -58,10 +64,14 @@ namespace AscendantRealms
                 foreach (bool all in new[] { false, true })
                 {
                     var kills = new List<float>(); var losses = new List<float>(); var notes = new List<string>();
-                    foreach (var npc in Foes().Take(3).ToArray())
+                    foreach (var npc in chosen)
                     {
                         if (npc == null) continue;
                         var foe = npc.GetComponent<Character>();
+                        npc.enabled = true;
+                        yield return null;
+                        long dealt = 0;
+                        int full = foe.MyStats.CurrentMaxHP;
                         npc.GetComponent<NavMeshAgent>()?.Warp(me.transform.position + me.transform.forward * 2f);
                         yield return null;
                         npc.ForceAggroOn(me);
@@ -71,8 +81,10 @@ namespace AscendantRealms
                         GameData.PlayerCombat.ForceAttackOn();
                         float began = Time.time, press = 0f;
                         int key = 0;
-                        while (foe != null && foe.Alive && Time.time - began < 20f)
+                        while (foe != null && foe.Alive && Time.time - began < 14f)
                         {
+                            dealt += Math.Max(0, full - foe.MyStats.CurrentHP);
+                            foe.MyStats.CurrentHP = full;
                             var toward = Vector3.ProjectOnPlane(foe.transform.position - me.transform.position, Vector3.up);
                             if (toward.sqrMagnitude > .01f) me.transform.rotation = Quaternion.LookRotation(toward);
                             GameData.PlayerControl.CurrentTarget = foe;
@@ -88,14 +100,14 @@ namespace AscendantRealms
                             }
                             yield return null;
                         }
-                        float took = Time.time - began, left = foe != null && foe.Alive ? (float)foe.MyStats.CurrentHP / foe.MyStats.CurrentMaxHP : 0f;
+                        float took = Time.time - began;
+                        if (foe == null || !foe.Alive) dealt += full;
                         measuring = false;
                         GameData.PlayerCombat.ForceAttackOff();
-                        // Of one that outlives the test, as long as it would have taken at this pace.
-                        float kill = left <= 0f ? took : took / Mathf.Max(.01f, 1f - left);
+                        float kill = took * full / Math.Max(1L, dealt);
                         kills.Add(kill); losses.Add(hurt / took * kill / player.CurrentMaxHP);
                         notes.Add($"{kill:0.0} s");
-                        if (foe != null && foe.Alive) { NPCTable.LiveNPCs?.Remove(npc); UnityEngine.Object.Destroy(npc.gameObject); }
+                        if (npc != null) { npc.enabled = false; npc.GetComponent<NavMeshAgent>()?.Warp(me.transform.position + me.transform.right * 40f); }
                         yield return new WaitForSecondsRealtime(.4f);
                     }
                     if (kills.Count == 0) continue;
@@ -103,8 +115,9 @@ namespace AscendantRealms
                     log($"    {(all ? "whole hotbar" : "basic attacks")}: a kill takes {kills.Average():0.0} s ({string.Join(", ", notes)}) and costs {losses.Average():P0} of your health");
                 }
             }
+            foreach (var one in away) if (one != null) one.enabled = true;
             foreach (var one in own) { one.Slot.MyItem = one.MyItem; one.Slot.Quantity = one.Quantity; }
-            Check(results.Count == 4 && results.Values.All(one => one.Kill < 400f), $"all four ways of fighting were measured ({results.Count}), and every one of them hurt the enemy");
+            Check(results.Count == 4 && results.Values.All(one => one.Kill < 1500f && one.Loss > 0f), $"all four ways of fighting were measured ({results.Count}), and both sides were hurt in each");
         }
     }
 }

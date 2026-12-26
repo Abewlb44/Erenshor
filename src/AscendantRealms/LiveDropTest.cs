@@ -1467,6 +1467,13 @@ namespace AscendantRealms
                 yield break;
             }
 
+            if (settings.TryGetValue("openhealth", out var openHealth) && openHealth == "1")
+            {
+                foreach (var step in OpenWorldHealth.CheckForTest(scene, tier, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             if (settings.TryGetValue("arealoot", out var areaLootSetting) && areaLootSetting == "1")
             {
                 foreach (var step in AreaLootTest.Steps(scene, tier, player, home, log, Check)) yield return step;

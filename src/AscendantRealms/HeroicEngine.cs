@@ -87,6 +87,8 @@ namespace AscendantRealms
             HeroicRewards.Connect(provider, Guard);
             try { RaidScaling.Install(Guard, provider); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not fit raids to one player. " + exception); }
+            try { OpenWorldHealth.Install(Guard, provider); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not raise the health of the open world. " + exception); }
             HeroicCombatCaps.Connect(provider, Guard);
             HeroicSlots.Connect(provider, Guard);
             CoopTrial.Connect(provider, Guard);

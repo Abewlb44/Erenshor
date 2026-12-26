@@ -30,6 +30,8 @@ namespace AscendantRealms
             if (!File.Exists(config)) yield break;
             var settings = File.ReadAllLines(config).Select(line => line.Split(new[] { '=' }, 2)).Where(parts => parts.Length == 2)
                 .ToDictionary(parts => parts[0].Trim(), parts => parts[1].Trim(), StringComparer.OrdinalIgnoreCase);
+            // Other tests measure without the laws of the tier worlds.
+            TierWorlds.PausedForTest = !settings.ContainsKey("worlds");
             string output = Path.Combine(home, "ascendant-live-test-result.txt");
             File.WriteAllText(output, $"Live drop test · {DateTime.Now:u}{Environment.NewLine}");
             void Log(string line) => File.AppendAllText(output, line + Environment.NewLine);
@@ -1503,6 +1505,14 @@ namespace AscendantRealms
             if (settings.TryGetValue("sync", out var syncSetting) && syncSetting == "1")
             {
                 foreach (var step in LevelSyncTest.Steps(scene, tier, player, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            // worlds=1, in a dungeon on a Heroic Tier: the law of every tier's world, then stop.
+            if (settings.ContainsKey("worlds"))
+            {
+                foreach (var step in TierWorldTest.Steps(scene, tier, player, home, harmony, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

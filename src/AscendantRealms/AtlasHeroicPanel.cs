@@ -58,7 +58,7 @@ public partial class AscendantRealmsPlugin
     {
         int tier = heroic.Difficulty;
         int max = heroic.UnlockedTier;
-        string difficulty = tier == 0 ? "Normal" : $"Tier {tier}";
+        string difficulty = tier == 0 ? "Normal" : $"Tier {tier} · {TierWorlds.NameOf(tier)}";
         Text(new Rect(22, 47, 675, 31), $"{difficulty} active · AA progression Tier {max}",
             heading, AtlasBoardSkin.Gold);
         bool ready = heroic.ProfileReady(player);

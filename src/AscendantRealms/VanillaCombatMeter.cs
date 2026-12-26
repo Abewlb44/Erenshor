@@ -16,6 +16,7 @@ public partial class AscendantRealmsPlugin
 
     private void LateUpdate()
     {
+        AscendantRealms.TierWorlds.Shine();
         if (fusion == null || !AscendantRealms.FusionTestSession.IsActive(GameData.PlayerStats))
         {
             RestoreVanillaMeter();

@@ -669,7 +669,7 @@ namespace AscendantRealms
             if (text.Length == 0) return;
             var content = new GUIContent(text);
             float width = Mathf.Min(Screen.width - 24f, theme.Status.CalcSize(content).x + 28f);
-            var panel = new Rect((Screen.width - width) / 2f, BoonPanel.Bottom + 4f, width, 28f);
+            var panel = new Rect((Screen.width - width) / 2f, TierWorlds.Bottom + 4f, width, 28f);
             if (HoverText.Over(panel)) return;
             skin.Panel(panel);
             GUI.Label(new Rect(panel.x + 14f, panel.y + 4f, width - 20f, 20f), content, theme.Status);

@@ -89,6 +89,22 @@ namespace AscendantRealms
 
         internal static Kit KitOf(string boss) => boss != null && Kits.TryGetValue(boss, out var kit) ? kit : Generated(boss);
 
+        // Each Heroic Tier is another world, and bosses fight differently in the next one: their own moves, then the same with the
+        // last first, then moves they have nowhere else. A world boss keeps to its element.
+        internal static Kit KitAt(string boss, int tier)
+        {
+            var own = KitOf(boss);
+            if (tier < 1 || tier % 3 == 0) return own;
+            bool world = WorldBoss.IsName(boss);
+            if (tier % 3 == 1 && !own.First.Channel && !own.Final.Channel) return new Kit(own.Final, own.Second, own.First);
+            if (world) return own;
+            for (int salt = 0; ; salt++)
+            {
+                var other = Generated(boss + "|" + tier + "|" + salt);
+                if (other.First.Move != own.First.Move && other.First.Move != own.Final.Move || salt >= 40) return other;
+            }
+        }
+
         // Every dungeon has boss moves; the ones with tiered loot have hand-made kits.
         internal static bool Tiered(string scene) => scene != null && (DungeonClear.IsDungeon(scene) || LootTiered(scene));
 
@@ -167,7 +183,7 @@ namespace AscendantRealms
 
         internal static string[] JournalFor(string boss, int tier)
         {
-            var kit = KitOf(boss);
+            var kit = KitAt(boss, tier);
             string Line(Ability ability, int from, string when) => tier >= from
                 ? $"{ability.Name} ({when}, active): {Explain(ability.Move)}"
                 : $"{ability.Name}: unlocks at Heroic Tier {from}.";
@@ -335,7 +351,7 @@ namespace AscendantRealms
             var stats = boss.MyStats;
             if (stats == null) return;
             string name = NameOf(boss.MyNPC);
-            var kit = KitOf(name);
+            var kit = KitAt(name, tier);
             // A world boss shows its last stand on every tier.
             bool world = Champions.IsWorld(boss), gentleEnd = tier < FinalTier;
             if ((tier >= FinalTier || world) && !fight.LastStand && stats.CurrentHP <= stats.CurrentMaxHP * .4f)

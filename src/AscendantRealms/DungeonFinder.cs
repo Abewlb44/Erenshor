@@ -206,6 +206,13 @@ public partial class AscendantRealmsPlugin
     private readonly System.Collections.Generic.Dictionary<string, string> journalLoot = new System.Collections.Generic.Dictionary<string, string>();
 
     // The live test opens the finder on an area, or closes it.
+    internal void ShowBossJournalForTest(TravelZones.Area area, int tier)
+    {
+        ShowFinderForTest(area);
+        finderJournal = area != null;
+        finderJournalTier = tier;
+    }
+
     internal void ShowFinderForTest(TravelZones.Area area)
     {
         open = showDungeonFinder = area != null;
@@ -261,6 +268,7 @@ public partial class AscendantRealmsPlugin
             int tier = heroic.Difficulty;
             string down = FinderTierBlocked(player, tier - 1), up = FinderTierBlocked(player, tier + 1);
             string hint = shown != tier ? $"You chose {TierLadder.TierName(tier)}; this area is on {TierLadder.TierName(shown)}." : !string.IsNullOrEmpty(up) ? up : down;
+            if (string.IsNullOrEmpty(hint) && shown > 0) hint = TierWorlds.NameOf(shown);
             if (!string.IsNullOrEmpty(hint)) Text(new Rect(300, 76, 412, 32), hint, finderTierHint, AtlasBoardSkin.Muted);
             int step = 0;
             if (HeroicButton(new Rect(726, 77, 104, 29), "Lower", down == null)) step = -1;
@@ -499,6 +507,8 @@ public partial class AscendantRealmsPlugin
             }
             return (Boss: boss, Lines: lines, Loot: loot);
         }).ToArray();
+        if (finderJournalTier > 0 && DungeonClear.IsDungeon(area.Scene))
+            entries = new[] { (Boss: TierWorlds.NameOf(finderJournalTier), Lines: TierWorlds.Journal(finderJournalTier, area.Scene), Loot: $"World deed, once a day here: {DungeonContracts.SealName(TierWorlds.DeedSeals(finderJournalTier), finderJournalTier)} and gold.") }.Concat(entries).ToArray();
         float Height(string text) => journalText.CalcHeight(new GUIContent(text), width - 16);
         if (entries.Length == 0)
             Text(new Rect(40, 214, 640, 60), "Bosses appear here once you have met them in this dungeon.", detail, AtlasBoardSkin.Muted);

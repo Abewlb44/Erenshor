@@ -54,6 +54,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      try { EnemyCurses.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install enemy curses. " + exception); }
      try { RaidSets.InstallMarks(); } catch (System.Exception exception) { UnityEngine.Debug.LogError("[AscendantRealms] Raid boss sets. " + exception); }
+     try { TierWorlds.Install(atlasInput); }
+     catch (Exception ex) { Debug.LogWarning("[AscendantRealms] Tier worlds unavailable. " + ex); }
      try { BossBoons.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install boss boons. " + exception); }
      try { LevelSync.Install(atlasInput); }
@@ -114,6 +116,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      RaidVows.Tick();
      DungeonMaps.Tick();
      BossBoons.Tick();
+     TierWorlds.Tick();
      RaidVault.Tick();
      RaidSets.Tick();
      EnemyCurses.Tick();
@@ -219,6 +222,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              DungeonClear.Draw(skin, theme);
              if (!contractsOpen) RaidVows.Draw(skin, theme);
              BoonPanel.Draw(skin, theme);
+             TierWorlds.Draw(skin, theme);
              RaidSets.Draw(skin, theme);
              ZoneEvents.Draw(skin, theme);
              WorldBoss.Draw(skin, theme);

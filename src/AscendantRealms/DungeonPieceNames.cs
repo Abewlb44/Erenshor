@@ -81,7 +81,9 @@ namespace AscendantRealms
             Sprite source = null;
             // Tiers with painted art show it on every third piece; the others use vanilla icons, so the painting stays special.
             int painted = table.PaintedStyles[visualTier - 1];
-            if (gear < 16 && (painted >= 0 && rank % 3 == 0 || pool.Length == 0)) source = KrakengardArt.Gear(appearance, powerTier, painted);
+            // What is held looks like its picture, so that one is always of the model in the hand.
+            if (Category(gear) == 0) source = HeldModelOf(table, visualTier, gear, template, rank).ItemIcon;
+            else if (gear < 16 && (painted >= 0 && rank % 3 == 0 || pool.Length == 0)) source = KrakengardArt.Gear(appearance, powerTier, painted);
             if (source == null && pool.Length > 0) source = pool[(place + rank) % pool.Length];
             if (source == null) return null;
             var charmPool = Charms();
@@ -95,16 +97,22 @@ namespace AscendantRealms
             return KrakengardArt.Fused(key, source, charm, DungeonColor(table, visualTier), PieceColor(table, visualTier, rank), rank % 4 >= 2, appearance, powerTier);
         }
 
-        // A vanilla item made into Tier 1 loot: its own icon in a colour of its own, with a charm.
+        private static int PromotedRank(Item template)
+        {
+            uint hash = 2166136261;
+            foreach (char character in template.Id) hash = unchecked((hash ^ character) * 16777619);
+            return (int)(hash % 9973);
+        }
+
+        // A vanilla item made into Tier 1 loot: its icon in a colour of its own, with a charm. What is held gets another model too.
         private static Sprite PromotedIcon(DungeonTable table, Item template)
         {
             if (template.ItemIcon == null) return null;
-            uint hash = 2166136261;
-            foreach (char character in template.Id) hash = unchecked((hash ^ character) * 16777619);
-            int rank = (int)(hash % 9973);
+            int rank = PromotedRank(template);
+            var model = HeldKind(template) ? HeldModelAt(template, 1, Array.IndexOf(Tables, table), rank) : template;
             var charmPool = Charms();
             var charm = charmPool.Length == 0 ? null : charmPool[(rank + Array.IndexOf(Tables, table)) % charmPool.Length];
-            return KrakengardArt.Fused($"{table.Prefix}promoted_{template.Id}", template.ItemIcon, charm, DungeonColor(table, 1),
+            return KrakengardArt.Fused($"{table.Prefix}promoted_{template.Id}", model.ItemIcon, charm, DungeonColor(table, 1),
                 PieceColor(table, 1, rank), rank % 4 >= 2, new KrakengardRelicProfile(0, 1, 0, 0, false), 1);
         }
 

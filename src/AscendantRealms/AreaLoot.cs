@@ -189,6 +189,17 @@ namespace AscendantRealms
             item.hideFlags = HideFlags.HideAndDontSave;
             item.name = item.ItemName = $"{TierNames[tier - 1]} {source.ItemName}";
             item.Lore = $"{TravelZones.Find(scene)?.Name ?? scene} · Heroic Tier {tier}\n{source.Lore}";
+            if (HeldKind(source))
+            {
+                int place = DungeonContracts.StableHash(scene) & 1023, rank = DungeonContracts.StableHash(sourceId) & 4095;
+                var model = HeldModelAt(source, tier, place, rank);
+                Color light = Color.HSVToRGB((place & 255) / 256f, .6f, .95f), piece = Color.HSVToRGB(Mathf.Repeat(rank * .618034f + tier * .137f, 1f), .75f, .95f);
+                var charmPool = Charms();
+                item.EquipmentToActivate = model.EquipmentToActivate;
+                item.ItemIcon = KrakengardArt.Fused($"{id}_icon", model.ItemIcon, charmPool.Length == 0 ? null : charmPool[(place + rank) % charmPool.Length], light, piece, rank % 4 >= 2,
+                    new KrakengardRelicProfile(0, tier, 0, gear, false), tier) ?? source.ItemIcon;
+                SetHeldTint(id, light, piece, .6f, .42f + .02f * tier);
+            }
             item.RareItem = true;
             float scale = .45f + .046f * level, budget = Budget(tier, false) * scale;
             bool armor = Defensive(gear), worn = Bases[gear].ArmorOrAccessory;

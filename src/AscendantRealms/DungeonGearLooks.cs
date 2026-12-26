@@ -60,9 +60,9 @@ namespace AscendantRealms
                 .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
         }
 
-        private static void ApplyLook(Item item, DungeonTable table, int visualTier, int gear, Item template, int entry)
+        private static void ApplyLook(Item item, DungeonTable table, int visualTier, int gear, Item template, int family, int entry)
         {
-            if (ApplyTheme(item, table, visualTier, gear, template, entry)) return;
+            if (ApplyTheme(item, table, visualTier, gear, template, family, entry)) return;
             int slot = LookSlot(table, visualTier, entry);
             var donors = Donors(gear, template);
             if (donors.Length > 0)

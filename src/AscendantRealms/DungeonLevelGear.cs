@@ -140,7 +140,8 @@ namespace AscendantRealms
             int rank = 170 + piece;
             var charmPool = Charms();
             var charm = charmPool.Length == 0 ? null : charmPool[(Array.IndexOf(Tables, table) * 7 + piece * 3) % charmPool.Length];
-            var model = HeldModel(template, gear, Array.IndexOf(Tables, table), piece);
+            var model = HeldModel(template, Array.IndexOf(Tables, table), piece);
+            if (HeldKind(template)) SetHeldTint(id, ThemeOf(table)?.Energy ?? DungeonColor(table, 1), PieceColor(table, 1, rank), .35f, .38f);
             item.EquipmentToActivate = model.EquipmentToActivate;
             item.ItemIcon = KrakengardArt.Fused($"{id}_icon", model.ItemIcon, charm, DungeonColor(table, 1), PieceColor(table, 1, rank), rank % 4 >= 2,
                 new KrakengardRelicProfile(0, 1, 0, gear, signature), 1) ?? template.ItemIcon;

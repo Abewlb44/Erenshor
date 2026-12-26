@@ -277,34 +277,18 @@ namespace AscendantRealms
 
         private static readonly string[] Chainblades = Steps("Hook JaggedCurve Waveblade Whipsword Whipsword");
 
-        // Vanilla has only two true staves, so the grander ones borrow a pole that suits the light of the set.
-        private static string StaffOf(Color energy, int step) => step switch
-        {
-            0 => "Staff",
-            1 => "Pathfinder's Staff",
-            2 => "Stirrer",
-            3 => Warm(energy) ? "LampStaff" : "Stirrer",
-            _ => Warm(energy) ? "FlamingStaff" : "GhostStaff"
-        };
-        private static bool Warm(Color energy) => energy.r >= energy.g && energy.r > energy.b;
-
-        private static bool ApplyTheme(Item item, DungeonTable table, int visualTier, int gear, Item template, int entry)
+        private static bool ApplyTheme(Item item, DungeonTable table, int visualTier, int gear, Item template, int family, int entry)
         {
             var theme = ThemeOf(table);
             if (theme == null) return false;
             Themed[item.Id] = (table, visualTier, gear);
-            if (theme.Weapons.TryGetValue(gear, out var weapons) && ModelOwner(weapons[(visualTier - 1) / 2]) is Item owner) item.EquipmentToActivate = owner.EquipmentToActivate;
-            else if (gear == 3) item.EquipmentToActivate = ModelOwner(Chainblades[(visualTier - 1) / 2])?.EquipmentToActivate ?? item.EquipmentToActivate;
-            else if (gear == 5) item.EquipmentToActivate = ModelOwner(StaffOf(theme.Energy, (visualTier - 1) / 2))?.EquipmentToActivate ?? item.EquipmentToActivate;
-            else if (Category(gear) == 0)
+            if (Category(gear) == 0)
             {
-                // Bows, wands and lutes: plain models at the low tiers, the grandest at the top, and the dungeons spread over them.
-                var donors = Donors(gear, template).OrderBy(donor => donor.ItemLevel).ThenBy(donor => donor.Id, StringComparer.Ordinal).ToArray();
-                int span = Math.Min(donors.Length, Math.Max(5, donors.Length / 2));
-                if (donors.Length > 0) item.EquipmentToActivate = donors[(donors.Length - span) * (visualTier - 1) / 9
-                    + (Array.IndexOf(Tables, table) * 3 + visualTier + (IsAttuned(entry) ? 1 + (entry - AttunedEntry) % 16 : 0)) % span].EquipmentToActivate;
+                int rank = IconRank(family, entry);
+                item.EquipmentToActivate = HeldModelOf(table, visualTier, gear, template, rank).EquipmentToActivate;
+                SetHeldTint(item.Id, table, visualTier, entry, rank);
             }
-            // Attuned pieces keep the set's shape and carry their attunement in the trim.
+            // Attuned armor keeps the set's shape and carries its attunement in the trim.
             var energy = IsAttuned(entry) ? GlowColors[(entry - AttunedEntry) % 16] : theme.Energy;
             Color Tinted(Color[] shades) => IsAttuned(entry) ? Color.Lerp(ByTier(shades, visualTier), energy, .65f) : ByTier(shades, visualTier);
             item.ItemPrimaryColor = ByTier(theme.Cloth, visualTier);

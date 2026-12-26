@@ -88,7 +88,8 @@ namespace AscendantRealms
             Color main = Color.HSVToRGB(hue, .75f, .95f), second = Color.HSVToRGB(Mathf.Repeat(hue + .45f, 1f), .6f, .9f);
             var charmPool = Charms();
             var charm = charmPool.Length == 0 ? null : charmPool[(place * 11 + 5) % charmPool.Length];
-            var model = HeldModel(template, gear, place, 3);
+            var model = tier > 0 && HeldKind(template) ? HeldModelAt(template, tier, place, 3) : HeldModel(template, place, 3);
+            if (HeldKind(template)) SetHeldTint(id, main, second, .15f, .5f);
             item.EquipmentToActivate = model.EquipmentToActivate;
             item.ItemIcon = KrakengardArt.Fused($"{id}_icon", model.ItemIcon, charm, main, second, place % 2 == 0,
                 new KrakengardRelicProfile(0, Math.Max(1, tier), 0, gear, true), Math.Max(1, tier)) ?? template.ItemIcon;

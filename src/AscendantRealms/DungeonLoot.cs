@@ -744,6 +744,8 @@ namespace AscendantRealms
             shoulderSlot = null;
             IconPools.Clear();
             LookDonors.Clear();
+            HeldPools.Clear();
+            HeldTints.Clear();
             ModelOwners.Clear();
             Themed.Clear();
             GarbCopies.Clear();
@@ -787,7 +789,7 @@ namespace AscendantRealms
             item.ItemMetalSecondary = Color.Lerp(Metals[visualTier - 1], Color.white, family.Boss ? .33f : .16f);
             item.ItemMetalDark = Color.Lerp(Metals[visualTier - 1], Color.black, .45f);
             item.ItemLeatherSecondary = Color.Lerp(Metals[visualTier - 1], template.ItemLeatherSecondary, .62f);
-            ApplyLook(item, table, visualTier, gear, template, entry);
+            ApplyLook(item, table, visualTier, gear, template, familyIndex, entry);
             item.Unique = false;
             item.NoTradeNoDestroy = false;
             item.PlayerCannotSell = false;
@@ -864,6 +866,12 @@ namespace AscendantRealms
             item.Id = id;
             item.hideFlags = HideFlags.HideAndDontSave;
             item.name = item.ItemName = PromotedName(table, template);
+            if (HeldKind(template))
+            {
+                int rank = PromotedRank(template);
+                item.EquipmentToActivate = HeldModelAt(template, 1, Array.IndexOf(Tables, table), rank).EquipmentToActivate;
+                SetHeldTint(id, table, 1, 0, rank);
+            }
             item.ItemIcon = PromotedIcon(table, template) ?? KrakengardArt.PromotedNormal(template.ItemIcon, template.Id,
                 table.Scene == IslandTombScene, table.Scene == BonepitsScene) ?? template.ItemIcon;
             item.Lore = $"{table.Name} · Dungeon Tier 1 · Normal design\n{template.Lore}";

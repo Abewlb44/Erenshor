@@ -15,9 +15,12 @@ namespace AscendantRealms
             internal readonly string Charge, Impact, Layer, Skill;
             internal readonly float Scale;
             internal readonly Delivery Delivery;
+            // A plain weapon blow: the swing starts at once, without a spell's glow, blast or sounds. The game's own hit sound remains.
+            internal readonly bool Plain;
 
-            internal PaladinCue(string charge, string impact, string layer, Delivery delivery, float scale = 1f, string skill = null)
+            internal PaladinCue(string charge, string impact, string layer, Delivery delivery, float scale = 1f, string skill = null, bool plain = false)
             {
+                Plain = plain;
                 Charge = charge;
                 Impact = impact;
                 Layer = layer;
@@ -62,7 +65,7 @@ namespace AscendantRealms
             Art.RestoringVow => new("Antidote", "Miraculous Healing", "FX_Absorb", Delivery.Scripted),
             Art.SolarReserve => new("Mana Burst", "Brax's Touch", "FX_PowerDraw_01", Delivery.Field, .9f),
             Art.CircleOfStone => new("Gladiator's Blessing", "Mithril Shards", "Magic circle Runes", Delivery.Field, .96f),
-            Art.PiercingLight => new("Solar Winds", "Solar Winds", "Hit Sparks", Delivery.Bolt, .9f),
+            Art.PiercingLight => new("Concuss", "Concuss", "Hit Sparks", Delivery.Strike, .4f, "Stunning Strike", plain: true),
             Art.LightForTheWounded => new("Light Healing", "Miraculous Healing", "FX_GlowSpot_01", Delivery.Ward),
             Art.SharedSanctuary => new("Universe's Will", "Group Heal", "Magic shield Air", Delivery.Ward, .95f),
             Art.MindOfTheFirmament => new("Mana Burst", "Aetherstorm", "FX_Sparkle_Orbit_01_Blue", Delivery.Bolt, .92f),
@@ -144,8 +147,11 @@ namespace AscendantRealms
             AudioSource.PlayClipAtPoint(clip, point + Vector3.up * .8f, volume);
         }
 
+        internal static bool IsPlainStrike(Art art) => Cue(art).Plain;
+
         internal static void PaladinBuildup(Art art, Transform caster, float length, Transform parent)
         {
+            if (Cue(art).Plain) return;
             var spell = PaladinNativeSpell(Cue(art).Charge);
             DrawPaladinEffect(PaladinNativePrefab(spell, charge: true), caster.position, caster.rotation, .83f, length, parent);
             PlayPaladinSound(spell, caster.position, charge: true, gain: .65f);
@@ -197,7 +203,7 @@ namespace AscendantRealms
             if (cue.Delivery == Delivery.Strike || cue.Skill != null)
             {
                 var swing = PaladinNativeSkill(cue.Skill)?.SpawnOnUse ?? PaladinNativePrefab("FX_SwordSlash_01");
-                return DrawPaladinEffect(swing, Chest(caster), caster.rotation, cue.Scale, .8f);
+                return DrawPaladinEffect(swing, Chest(caster), caster.rotation, cue.Scale, cue.Plain ? .4f : .8f);
             }
             if (cue.Delivery is Delivery.Scripted or Delivery.Field)
                 return DrawPaladinSpell(cue.Charge, caster.position, .78f, .78f, charge: true);
@@ -207,6 +213,7 @@ namespace AscendantRealms
         internal static GameObject PaladinImpact(Art art, Vector3 position, float scale = 1f, bool sound = true, bool secondary = true)
         {
             var cue = Cue(art);
+            if (cue.Plain) return DrawPaladinEffect(PaladinNativePrefab(cue.Layer), position + Vector3.up * 1.05f, Quaternion.identity, .32f * scale, .5f);
             var spell = PaladinNativeSpell(cue.Impact);
             var primary = DrawPaladinEffect(PaladinNativePrefab(spell), position, Quaternion.identity, cue.Scale * scale, 1.65f);
             if (secondary)

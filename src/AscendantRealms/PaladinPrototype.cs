@@ -352,7 +352,8 @@ namespace AscendantRealms
                     player.gameObject.scene.handle, ground);
                 var animator = player.Myself.GetMyAnim();
                 animator?.ResetTrigger("CastAtkEnd");
-                animator?.SetTrigger("CastAtk");
+                if (!KeystoneVisuals.IsPlainStrike(art)) animator?.SetTrigger("CastAtk");
+                else KeystoneVisuals.PlayPaladinWeaponAnimation(art, player.Myself);
                 paladinChargeVisual = new GameObject("Paladin keystone charge") { hideFlags = HideFlags.DontSave };
                 paladinChargeVisual.transform.SetParent(player.Myself.transform, false);
                 KeystoneVisuals.PaladinBuildup(art, player.Myself.transform, seconds, paladinChargeVisual.transform);
@@ -394,7 +395,7 @@ namespace AscendantRealms
 
         private void ClearPaladinCast()
         {
-            if (paladinCast is { } cast && cast.Player && cast.Player.Myself)
+            if (paladinCast is { } cast && cast.Player && cast.Player.Myself && !KeystoneVisuals.IsPlainStrike(cast.Art))
                 cast.Player.Myself.GetMyAnim()?.SetTrigger("CastAtkEnd");
             if (paladinChargeVisual) UnityEngine.Object.Destroy(paladinChargeVisual);
             paladinChargeVisual = null;
@@ -449,7 +450,9 @@ namespace AscendantRealms
         {
             var caster = player.Myself;
             int animation = ++paladinAnimationSequence;
-            if (!KeystoneVisuals.PlayPaladinWeaponAnimation(art, caster) && PaladinCastTime(art, player) <= 0f)
+            // A plain strike with a cast time has been swinging since it began.
+            bool swung = KeystoneVisuals.IsPlainStrike(art) && PaladinCastTime(art, player) > 0f;
+            if (!swung && !KeystoneVisuals.PlayPaladinWeaponAnimation(art, caster) && PaladinCastTime(art, player) <= 0f)
             {
                 var animator = caster.GetMyAnim();
                 animator?.ResetTrigger("CastAtkEnd");

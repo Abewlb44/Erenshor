@@ -91,6 +91,7 @@ namespace AscendantRealms
                 gameplay.harmony.Patch(hotbar, prefix: PatchMethod(nameof(ResetSpellHover)), postfix: PatchMethod(nameof(TrackHotbarHover)));
                 gameplay.harmony.Patch(AccessTools.DeclaredMethod(typeof(Hotkeys), nameof(Hotkeys.OnPointerExit)),
                     postfix: PatchMethod(nameof(EndHotbarHover)));
+                gameplay.InstallHotbarHold();
                 var recalculateEffects = AccessTools.DeclaredMethod(typeof(Stats), "CountStatusEffects", Type.EmptyTypes);
                 if (recalculateEffects == null) throw new MissingMethodException("CountStatusEffects");
                 gameplay.recalculateStatusEffects = (Action<Stats>)Delegate.CreateDelegate(typeof(Action<Stats>), recalculateEffects);
@@ -1914,6 +1915,7 @@ namespace AscendantRealms
                 FlushMastery();
             }
             RefreshKeystoneStuns();
+            UpdateHotbarHold();
             RefreshHotbarHover();
             UpdateNativeCastBar();
             TrimBlightDebuffs();

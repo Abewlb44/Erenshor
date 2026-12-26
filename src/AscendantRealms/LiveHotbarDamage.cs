@@ -17,8 +17,9 @@ namespace AscendantRealms
         private static readonly AccessTools.FieldRef<Hotkeys, string> HotbarName = AccessTools.FieldRefAccess<Hotkeys, string>("HKName");
         private static readonly AccessTools.FieldRef<Stats, float> SpellFocus = AccessTools.FieldRefAccess<Stats, float>("seSpellFocus");
 
-        private static void TrackHotbarHover(Hotkeys __instance, PointerEventData __0, Spell ___AssignedSpell, Hotkeys.HKType ___thisHK, string ___HKName)
+        private static void TrackHotbarHover(Hotkeys __instance, PointerEventData __0, Spell ___AssignedSpell, Hotkeys.HKType ___thisHK, string ___HKName, bool __runOriginal)
         {
+            if (!__runOriginal) return;
             if (active != null && __0 != null && !string.IsNullOrEmpty(___HKName)) active.pointedHotkey = __instance;
             if (active != null && ___thisHK == Hotkeys.HKType.Skill)
             {
@@ -55,7 +56,7 @@ namespace AscendantRealms
 
         private void RefreshHotbarHover()
         {
-            if ((object)pointedHotkey != null && !MouseOn(pointedHotkey)) { CloseSpellHover(); return; }
+            if ((object)pointedHotkey != null && !holdForTest && !MouseOn(pointedHotkey)) { CloseSpellHover(); return; }
             if ((object)hoveredHotkey != null && hoveredHotkey == null) { CloseSpellHover(); return; }
             if (hoveredHotkey == null || Time.unscaledTime < nextHotbarRefresh) return;
             if (!hoveredHotkey.isActiveAndEnabled || !FusionTestSession.IsActive(GameData.PlayerStats)

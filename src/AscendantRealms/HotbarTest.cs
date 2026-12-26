@@ -25,6 +25,7 @@ namespace AscendantRealms
             var foe = UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => npc.gameObject.scene.name == scene && DungeonClear.Combatant(npc)).Select(npc => npc.GetComponent<Character>())
                 .Where(one => one.Alive && one.MyStats.CurrentMaxHP > 0 && !one.Invulnerable).OrderBy(one => FusionGameplay.VoidReachesForTest(one) ? 0 : 1).ThenBy(one => Vector3.Distance(one.transform.position, caster.transform.position)).First();
 
+            foreach (var step in FusionGameplay.CheckHotbarHold(Check, System.IO.Path.Combine(home, "ascendant-hotbar-held.png"))) yield return step;
             // --- Hotbar text ------------------------------------------------------------------------------------------------
             foreach (var line in FusionGameplay.HotbarTextsForTest(player)) log($"  [{line.Kind}] {line.Name} ({line.Id}): {line.Text.Replace("\n", " | ")}");
             var texts = FusionGameplay.HotbarTextsForTest(player);
@@ -86,7 +87,7 @@ namespace AscendantRealms
             }
             // --- How the longest texts look --------------------------------------------------------------------------------
             bool dumped = false;
-            foreach (var line in texts.Where(one => one.Damages).OrderByDescending(one => one.Text.Length).Take(2).Concat(texts.Where(one => one.Kind == "native damage" && one.Damages).Take(1)))
+            foreach (var line in texts.Where(one => one.Damages && FusionGameplay.SavedHotbarSpell(one.Id) != null).OrderByDescending(one => one.Text.Length).Take(2).Concat(texts.Where(one => one.Kind == "native damage" && one.Damages).Take(1)))
             {
                 var restore = FusionGameplay.ShowHotbarTextForTest(player, line.Id);
                 yield return null;
@@ -365,10 +366,12 @@ namespace AscendantRealms
         internal static Action ShowHotbarTextForTest(Stats player, string id, UnityEngine.EventSystems.PointerEventData mouse = null)
         {
             var slot = UnityEngine.Object.FindObjectsOfType<Hotkeys>().First();
-            var spell = GameData.SpellDatabase.GetSpellByID(id);
+            var spell = SavedHotbarSpell(id);
             var was = (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot));
             HotbarSpell(slot) = spell; HotbarSkill(slot) = null; HotbarType(slot) = Hotkeys.HKType.Spell; HotbarName(slot) = spell.SpellName;
+            ReadAtOnceForTest = true;
             slot.OnPointerEnter(mouse);
+            ReadAtOnceForTest = false;
             return () => { slot.OnPointerExit(null); (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot)) = was; };
         }
 
@@ -379,7 +382,9 @@ namespace AscendantRealms
             var was = (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot));
             string Hover()
             {
+                ReadAtOnceForTest = true;
                 slot.OnPointerEnter(new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current));
+                ReadAtOnceForTest = false;
                 string text = GameData.Misc.SpellLvl.text + "\n" + GameData.Misc.SpellDesc.text;
                 slot.OnPointerExit(new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current));
                 return text;

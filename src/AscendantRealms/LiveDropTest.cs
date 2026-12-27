@@ -1498,6 +1498,13 @@ namespace AscendantRealms
                 yield break;
             }
 
+            if (settings.TryGetValue("bossmap", out var bossMapSetting) && bossMapSetting == "1")
+            {
+                foreach (var step in OpenWorldTest.BossMap(scene, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             if (settings.TryGetValue("combos", out var combosSetting) && combosSetting == "1")
             {
                 foreach (var step in OpenWorldTest.Combos(player, home, log, Check)) yield return step;

@@ -426,6 +426,68 @@ namespace AscendantRealms
 
         // --- Combos -------------------------------------------------------------------------------------------------------------
 
+        // bossmap=1: the bosses of the area on the small and the large map.
+        internal static IEnumerable<object> BossMap(string scene, Stats player, string home, Action<string> log, Action<bool, string> Check)
+        {
+            var me = player.Myself;
+            me.Invulnerable = true;
+            bool used = GameData.UseMap;
+            GameData.UseMap = true;
+            // With the map off as the game starts, it is asleep.
+            foreach (var asleep in Resources.FindObjectsOfTypeAll<Minimap>().Where(one => one.gameObject.scene.IsValid()))
+            {
+                log($"  the map: {asleep.name}, awake {asleep.gameObject.activeInHierarchy}, camera {asleep.MapCam?.name}, orthographic {asleep.MapCam?.orthographic}, near {asleep.MapCam?.nearClipPlane}");
+                asleep.gameObject.SetActive(true);
+                asleep.MapCam.gameObject.SetActive(true);
+                asleep.MapPar.gameObject.SetActive(true);
+            }
+            yield return Wait(6f);
+            Character[] Bosses() => UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => DungeonClear.Combatant(npc) && DungeonClear.Boss(npc, scene)).Select(npc => npc.GetComponent<Character>()).Where(one => one != null && one.Alive).ToArray();
+            var here = Bosses();
+            var shown = BossMarkers.ShownForTest().ToArray();
+            log($"  bosses here: {string.Join(", ", here.Select(one => DungeonClear.BossName(one.MyNPC)))}");
+            log($"  small map: {string.Join(", ", shown.Select(one => one.Name + (one.Pinned ? " (edge)" : "")))}");
+            Check(here.Length > 0 && shown.Length >= Math.Min(8, here.Length), $"the small map marks the bosses ({shown.Length} for {here.Length})");
+            Check(shown.Count(one => one.Named) == 1, "and names the nearest");
+            log($"  seen: {BossMarkers.SeenForTest}");
+            Shot(home, "bossmap-small");
+            yield return Wait(1f);
+            var map = BossMarkers.MapForTest;
+            var type = typeof(Minimap);
+            Check(map != null, "there is a map");
+            if (map == null) yield break;
+            // What pressing the map key does.
+            AccessTools.Field(type, "bigMap").SetValue(map, true);
+            ((GameObject)AccessTools.Field(type, "SmallButtons").GetValue(map)).SetActive(false);
+            ((GameObject)AccessTools.Field(type, "BigButtons").GetValue(map)).SetActive(true);
+            map.MapCam.orthographicSize = (float)AccessTools.Field(type, "MapSize").GetValue(map);
+            ((RectTransform)AccessTools.Field(type, "Mask").GetValue(map)).sizeDelta = new Vector2(500f, 500f);
+            ((RectTransform)AccessTools.Field(type, "CircleTrim").GetValue(map)).sizeDelta = new Vector2(505f, 505f);
+            yield return Wait(1f);
+            shown = BossMarkers.ShownForTest().ToArray();
+            log($"  large map: {string.Join(", ", shown.Select(one => one.Name + (one.Pinned ? " (edge)" : "") + (one.Named ? "" : " (name hidden)")))}");
+            Check(Bosses().All(boss => shown.Any(one => one.Boss == boss)), $"the large map marks every boss ({shown.Length})");
+            log($"  seen: {BossMarkers.SeenForTest}");
+            Shot(home, "bossmap-large");
+            yield return Wait(1f);
+            var target = here.OrderBy(one => (one.transform.position - me.transform.position).sqrMagnitude).First();
+            Stand(me, target.transform.position + 14f * Vector3.forward, target.transform.position);
+            yield return Wait(2f);
+            var mark = BossMarkers.ShownForTest().FirstOrDefault(one => one.Boss == target);
+            float off = mark.Boss == null ? -1f : Vector2.Distance(new Vector2(mark.At.x, mark.At.z), new Vector2(target.transform.position.x, target.transform.position.z));
+            Check(mark.Boss != null && !mark.Pinned && off >= 0f && off < 2f, $"close by, the mark is where the boss is ({off:0.0} m off)");
+            Shot(home, "bossmap-near");
+            yield return Wait(1f);
+            string fallen = DungeonClear.BossName(target.MyNPC);
+            foreach (var step in Kill(target, me)) yield return step;
+            yield return Wait(2f);
+            Check(BossMarkers.ShownForTest().All(one => one.Boss != target), $"{fallen} is defeated and off the map");
+            GameData.UseMap = false;
+            yield return Wait(1f);
+            Check(!BossMarkers.ShownForTest().Any(), "nothing is drawn with the map off");
+            GameData.UseMap = used;
+        }
+
         internal static IEnumerable<object> Combos(Stats player, string home, Action<string> log, Action<bool, string> Check)
         {
             Champions.Paused = ZoneEvents.Paused = EnemyCamps.Paused = Nemesis.Paused = WindUps.Paused = true;

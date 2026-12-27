@@ -137,7 +137,7 @@ namespace AscendantRealms
             {
                 // The greatest of them.
                 var great = kinds.OrderByDescending(entry => Tall(entry.Prefab)).First().Prefab;
-                var made = Call(TierLayout.Challenger(great, player.Level + 1, LordHealth, LordSize, LordOf(tier)), turn, true);
+                var made = Call(TierLayout.Challenger(great, player.Level + 1, LordHealth / OpenWorldHealth.GameShare(player.Level + 1), LordSize, LordOf(tier)), turn, true);
                 lord = made.Npc.GetComponent<Character>();
                 TierBossMechanics.Announce(LordOf(tier) + " enters the fight!", TierWorlds.LightOf(tier));
                 return;
@@ -152,7 +152,7 @@ namespace AscendantRealms
             {
                 var slot = new TierLayout.Slot { Squad = squad, Extra = true, Weak = swarm, Home = site, Role = TierSquads.Share(roles, size, i) ?? TierSquads.Role.None };
                 squad.Slots.Add(slot);
-                var made = Call(TierLayout.Challenger(kinds[(i + wave) % kinds.Length].Prefab, player.Level, swarm ? TierLayout.SwarmHealth : 1f, 1f, null), turn + (i - size / 2f) * 14f, false);
+                var made = Call(TierLayout.Challenger(kinds[(i + wave) % kinds.Length].Prefab, player.Level, (swarm ? TierLayout.SwarmHealth : 1f) / OpenWorldHealth.GameShare(player.Level), 1f, null), turn + (i - size / 2f) * 14f, false);
                 TierSquads.Join(made.Npc.GetComponent<Character>(), slot);
             }
             TierBossMechanics.Announce($"Squad {wave} of {Squads}", TierWorlds.LightOf(tier));

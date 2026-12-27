@@ -123,6 +123,7 @@ namespace AscendantRealms
         // What it is called: "Warded Champion", or "Warded Warlord".
         internal static string Rank(Trait traits) => (Title(traits) + ((traits & Trait.World) != 0 ? " World Boss" : (traits & Trait.Secret) != 0 ? " Secret Boss" : (traits & Trait.Nemesis) != 0 ? " Nemesis" : (traits & Trait.Captain) != 0 ? " Captain" : (traits & Trait.Warlord) != 0 ? " Warlord" : " Champion")).Trim();
 
+        internal static Color TintOf(Character character) => ColorOf(TraitsOf(character));
         private static Color ColorOf(Trait traits) => (traits & Trait.World) != 0 ? WorldBoss.Tint : (traits & Trait.Secret) != 0 ? SecretColor : (traits & Trait.Nemesis) != 0 ? new Color(.95f, .12f, .2f) : (traits & Trait.Captain) != 0 ? new Color(1f, .5f, .2f) : (traits & Trait.Warlord) != 0 ? new Color(1f, .78f, .25f) : (traits & Trait.Vampiric) != 0 ? new Color(1f, .25f, .3f)
             : (traits & Trait.Frenzied) != 0 ? new Color(1f, .58f, .16f) : (traits & Trait.Warded) != 0 ? new Color(.36f, .66f, 1f) : new Color(.5f, .95f, .4f);
 

@@ -111,7 +111,7 @@ namespace AscendantRealms
             PlayerPrefs.Save();
         }
 
-        internal static bool Covers(Vector2 mouse) => Shown && (dragging || Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y)));
+        internal static bool Covers(Vector2 mouse) => Shown && (dragging || !BossMarkers.LargeMapOver(Panel) && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y)));
 
         internal static void Draw(AtlasBoardSkin skin, AtlasUiTheme theme)
         {
@@ -120,7 +120,7 @@ namespace AscendantRealms
             line ??= new GUIStyle(theme.Column) { wordWrap = false, clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft };
             right ??= new GUIStyle(line) { alignment = TextAnchor.MiddleRight };
             var panel = Panel;
-            if (!dragging && HoverText.Over(panel)) return;
+            if (!dragging && (HoverText.Over(panel) || BossMarkers.LargeMapOver(panel))) return;
             var tint = GUI.contentColor;
             var fill = GUI.color;
             skin.Panel(panel);

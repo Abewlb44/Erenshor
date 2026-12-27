@@ -150,6 +150,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      CoopInvites.Tick();
      CoopTrade.Tick();
      CoopMarkers.Tick();
+     BossMarkers.Tick();
      StormSpells.Tick();
      ExtraHotbars.Tick();
      StatusRowCompactor.Tick();

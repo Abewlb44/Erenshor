@@ -661,6 +661,7 @@ namespace AscendantRealms
                 AddMasteryExperience(__state.Caster, MasteryKey(__state.Spell), events);
                 return null;
             }
+            ClassCombos.SpellUsed(__state.Spell, __state.Target != null ? __state.Target.Myself : null);
             if (!__state.LunarCast) game.RefundStarlight(__state);
             var result = __state.Best ?? __state.FallbackEvent() ?? __state.TauntEvent();
             game.ConsumeStormLightning(__state, result);

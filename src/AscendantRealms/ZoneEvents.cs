@@ -93,7 +93,7 @@ namespace AscendantRealms
                 wait -= Time.deltaTime;
                 if (wait > 0f || Time.time < checkAt) return;
                 checkAt = Time.time + RetryAfter;
-                if (GameData.InCombat || !player.Myself.Alive || !Owner || WorldBoss.Here) return;
+                if (GameData.InCombat || !player.Myself.Alive || !Owner || WorldBoss.Here || EnemyCamps.Quiet) return;
                 var kinds = new[] { Kind.Invasion, Kind.Warlord, Kind.Ritual }.OrderBy(_ => UnityEngine.Random.value);
                 if (kinds.Any(Start)) wait = -1f;
                 return;
@@ -166,7 +166,7 @@ namespace AscendantRealms
                 if (npc.gameObject.scene != active || Vector3.Distance(npc.transform.position, here) < RecruitDistance) return false;
                 var character = npc.GetComponent<Character>();
                 if (character?.MyStats == null || character.MyNPC == null || !character.Alive || character.MyStats.CurrentMaxHP <= 0
-                    || !wounded && character.MyStats.Level > player.Level + 3 && !DungeonClear.IsRaid(zone) || Champions.IsChampion(character)
+                    || !wounded && character.MyStats.Level > player.Level + 3 && !DungeonClear.IsRaid(zone) || Champions.IsChampion(character) || EnemyCamps.Owns(character)
                     || current != null && current.Members.Any(member => member.Character == character)) return false;
                 // Night enemies vanish in the morning.
                 return Champions.Refusal(npc, character, zone, wounded) == null && npc.GetSpawnPoint()?.NightSpawn != true;
@@ -282,6 +282,17 @@ namespace AscendantRealms
         {
             HomePos(npc) = home;
             Leashing(npc) = false;
+        }
+
+        // An enemy taken from its place for a while, and what it did there.
+        internal sealed class Loan { internal Character Character; internal List<Transform> Path; internal bool Loop; internal Vector3 Home; }
+        internal static Loan Borrow(NPC npc) => new Loan { Character = npc.GetComponent<Character>(), Path = PatrolPath(npc), Loop = LoopPatrol(npc), Home = HomePos(npc) != Vector3.zero ? HomePos(npc) : npc.transform.position };
+        internal static void Return(Loan loan)
+        {
+            var npc = loan.Character != null && loan.Character.Alive ? loan.Character.MyNPC : null;
+            if (npc == null) return;
+            Settle(npc, loan.Home);
+            Walk(npc, loan.Path != null && loan.Path.Count > 0 ? loan.Path : Wander(npc) > 0f ? new List<Transform>() : new List<Transform> { Marker(loan.Home) }, loan.Path == null || loan.Path.Count == 0 || loan.Loop);
         }
 
         // Survivors go back to what they were doing.

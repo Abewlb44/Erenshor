@@ -9,7 +9,7 @@ namespace AscendantRealms
     // (Druid keystones keep their own illustrations, restyled as square framed icons in KeystoneIcons.png.)
     // Each keystone first tries the vanilla spell or skill it is themed on; when another keystone already uses that icon,
     // it takes an unused icon from another class's vanilla spells of the same kind (attack, heal, buff, summon) and element,
-    // so it does not look identical to a spell already in your spellbook, then any unused spell of that kind. Assignments are made for a whole class at once, so they are stable between sessions.
+    // so it does not look identical to a spell already in your spellbook, then any unused spell of that kind, and at last its own illustration. Nothing takes the icon of one of the class's own spells or skills. Assignments are made for a whole class at once, so they are stable between sessions.
     internal sealed partial class FusionGameplay
     {
         private enum IconKind { Attack, Heal, Buff, Summon }
@@ -24,6 +24,9 @@ namespace AscendantRealms
         }
 
         private Sprite[] vanillaPaladinIcons;
+
+        // How far one spell's icon is from fitting another: another kind counts more than another element.
+        internal static int UnlikeFor(Spell spell, Spell other) => (KindOf(spell) == KindOf(other) ? 0 : 2) + (spell.MyDamageType == other.MyDamageType ? 0 : 1);
 
         private static IconKind KindOf(Spell spell) =>
             spell.PetToSummon != null ? IconKind.Summon
@@ -40,13 +43,15 @@ namespace AscendantRealms
             var skills = GameData.SkillDatabase?.SkillDatabase?.Where(skill => skill && skill.SkillIcon != null).ToArray() ?? Array.Empty<Skill>();
             // Other classes' art first, so a keystone does not look identical to a spell already in your own spellbook.
             var otherSpells = owner == null ? spells : spells.Where(spell => spell.UsedBy?.Contains(owner) != true).ToArray();
-            var used = new HashSet<Sprite>(reserved.Values.Where(icon => icon != null));
+            // What the class's own spells and skills look like is taken from the start.
+            var used = AbilityIcons.Native(owner).Select(one => one.Icon).ToList();
+            bool Fresh(Sprite icon) => icon != null && !used.Any(other => AbilityIcons.Same(other, icon));
             var result = new Sprite[requests.Count];
-            foreach (var entry in reserved) result[entry.Key] = entry.Value;
+            foreach (var entry in reserved) if (Fresh(entry.Value)) { result[entry.Key] = entry.Value; used.Add(entry.Value); }
 
             Sprite Take(IEnumerable<Sprite> candidates)
             {
-                var icon = candidates.FirstOrDefault(candidate => candidate != null && !used.Contains(candidate));
+                var icon = candidates.FirstOrDefault(Fresh);
                 if (icon != null) used.Add(icon);
                 return icon;
             }
@@ -62,8 +67,7 @@ namespace AscendantRealms
                     ?? Take(otherSpells.Where(spell => KindOf(spell) == request.Kind && spell.MyDamageType == request.Element).Select(spell => spell.SpellIcon))
                     ?? Take(otherSpells.Where(spell => KindOf(spell) == request.Kind).Select(spell => spell.SpellIcon))
                     ?? Take(spells.Where(spell => KindOf(spell) == request.Kind && spell.MyDamageType == request.Element).Select(spell => spell.SpellIcon))
-                    ?? Take(spells.Where(spell => KindOf(spell) == request.Kind).Select(spell => spell.SpellIcon))
-                    ?? preferred;
+                    ?? Take(spells.Where(spell => KindOf(spell) == request.Kind).Select(spell => spell.SpellIcon));
             }
             return result;
         }

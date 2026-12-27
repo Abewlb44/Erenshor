@@ -410,8 +410,8 @@ namespace AscendantRealms
 
         private static Character Me => GameData.PlayerStats != null ? GameData.PlayerStats.Myself : null;
 
-        private static void BeforePhysical(Character __instance, ref int __0, Character __3, ref int __6, out int __state) { RaidSets.Before(__instance, __3, false, working, ref __0, ref __6); TierSquads.Before(__instance, __3, working, ref __0, ref __6); Before(__instance, __3, ref __0, ref __6, out __state); }
-        private static void BeforeMagic(Character __instance, ref int __0, Character __3, ref int __5, out int __state) { RaidSets.Before(__instance, __3, true, working, ref __0, ref __5); TierSquads.Before(__instance, __3, working, ref __0, ref __5); Before(__instance, __3, ref __0, ref __5, out __state); }
+        private static void BeforePhysical(Character __instance, ref int __0, Character __3, ref int __6, out int __state) { RaidSets.Before(__instance, __3, false, working, ref __0, ref __6); TierSquads.Before(__instance, __3, working, ref __0, ref __6); WindUps.Before(__instance, __3, working, ref __0, ref __6); Before(__instance, __3, ref __0, ref __6, out __state); }
+        private static void BeforeMagic(Character __instance, ref int __0, Character __3, ref int __5, out int __state) { RaidSets.Before(__instance, __3, true, working, ref __0, ref __5); TierSquads.Before(__instance, __3, working, ref __0, ref __5); WindUps.Before(__instance, __3, working, ref __0, ref __5); Before(__instance, __3, ref __0, ref __5, out __state); }
 
         private static void Before(Character target, Character attacker, ref int damage, ref int baseDamage, out int health)
         {
@@ -472,6 +472,8 @@ namespace AscendantRealms
         private static void AfterHit(Character target, Character attacker, GameData.DamageType type, bool critical, int health)
         {
             BoonsAfterHit(target, attacker, type, critical, health);
+            ClassCombos.AfterHit(target, attacker, health, working);
+            Nemesis.AfterHit(target, attacker, health);
             try { RaidSets.AfterHit(target, attacker, type, critical, health, working); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Raid set: " + exception); }
         }
@@ -756,7 +758,7 @@ namespace AscendantRealms
         internal static void KeystoneUsed(string key, int mana, bool payoff = false)
         {
             var player = GameData.PlayerStats;
-            if (!repeating) RaidSets.KeystoneUsed(key);
+            if (!repeating) { RaidSets.KeystoneUsed(key); ClassCombos.KeystoneUsed(key, mana); }
             if (scene == 0 || repeating || player == null) return;
             if (DungeonMaps.Recharge != 1f) FusionGameplay.BoonShift(key, FusionGameplay.BoonRecharge(key) * (DungeonMaps.Recharge - 1f));
             if (held.Count == 0) return;

@@ -589,7 +589,7 @@ namespace AscendantRealms
                 RaidVows.AddReward(loot, defeated);
                 RaidVault.AddReward(loot, defeated);
                 DungeonMaps.AddReward(loot, defeated);
-                if (Champions.IsChampion(defeated)) HeroicRewards.FuseEliteDrops(loot, (Champions.TraitsOf(defeated) & (Champions.Trait.Warlord | Champions.Trait.Secret | Champions.Trait.World)) != 0,
+                if (Champions.IsChampion(defeated)) HeroicRewards.FuseEliteDrops(loot, (Champions.TraitsOf(defeated) & (Champions.Trait.Warlord | Champions.Trait.Secret | Champions.Trait.World | Champions.Trait.Captain | Champions.Trait.Nemesis)) != 0,
                     HeroicRewards.ActiveTier, () => UnityEngine.Random.value);
                 game.TryDropKeystoneScroll(loot, defeated, defeated.LastHitBy);
                 ShowRareLootBeam(loot, defeated);
@@ -606,6 +606,8 @@ namespace AscendantRealms
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Dungeon clear reward: " + exception); }
             try { ZoneEvents.ObserveKill(defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Zone event progress: " + exception); }
+            try { Nemesis.ObserveKill(defeated); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Nemesis: " + exception); }
             try { RaidVows.ObserveKill(defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Raid vow progress: " + exception); }
             try { BossBoons.ObserveKill(defeated); }

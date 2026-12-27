@@ -11,6 +11,7 @@ public partial class AscendantRealmsPlugin
     private bool showClassGuide;
     private GuideClass guideClass;
     private Vector2 classGuideScroll;
+    private bool comboSheet;
 
     private void OpenClassGuide()
     {
@@ -28,7 +29,9 @@ public partial class AscendantRealmsPlugin
         GUI.BeginGroup(panel);
         try
         {
-            PanelHeading("Class guide · constellations", panel.width);
+            PanelHeading("Class guide", panel.width);
+            if (GUI.Button(new Rect(150, 11, 128, 26), "Constellations", comboSheet ? theme.Tab : theme.ActiveTab)) { comboSheet = false; classGuideScroll = Vector2.zero; }
+            if (GUI.Button(new Rect(284, 11, 98, 26), "Combos", comboSheet ? theme.ActiveTab : theme.Tab)) { comboSheet = true; classGuideScroll = Vector2.zero; }
             for (int i = 0; i < GuideClassNames.Length; i++)
             {
                 var style = (int)guideClass == i ? theme.ActiveTab : theme.Tab;
@@ -39,7 +42,8 @@ public partial class AscendantRealmsPlugin
                 }
             }
             if (GUI.Button(new Rect(panel.width - 141, 11, 124, 26), "Back to map")) showClassGuide = false;
-            DrawTextSections(new Rect(20, 54, panel.width - 40, panel.height - 66), ref classGuideScroll, GuideSections(guideClass));
+            if (comboSheet) DrawComboSheet(panel, (ClassCombos.Folk)System.Enum.Parse(typeof(ClassCombos.Folk), guideClass.ToString()));
+            else DrawTextSections(new Rect(20, 54, panel.width - 40, panel.height - 66), ref classGuideScroll, GuideSections(guideClass));
         }
         finally { GUI.EndGroup(); }
     }
@@ -47,6 +51,7 @@ public partial class AscendantRealmsPlugin
     private static IEnumerable<AtlasTextSection> GuideSections(GuideClass which)
     {
         foreach (var section in ClassSections(which)) yield return section;
+        yield return new AtlasTextSection("Combos", ClassCombos.Guide(which.ToString()));
         foreach (var section in SharedSections()) yield return section;
     }
 

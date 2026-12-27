@@ -199,6 +199,8 @@ namespace AscendantRealms
             var plan = pending;
             DungeonContracts.Reborn();
             ZoneJournal.Reborn();
+            EnemyCamps.Reborn();
+            Nemesis.Reborn();
             if (!FusionGameplay.ForgetAtlasExperience()) return;
             pending = null;
             lives++;

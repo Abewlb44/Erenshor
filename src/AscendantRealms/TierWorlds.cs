@@ -78,6 +78,12 @@ namespace AscendantRealms
                 Family = Kin("A Lesser Avatar of Sivakaya=8;portalevent/Portal Fiend=14;silkengrass/Lesser Shadow Man=17;blight/Shiverman=19;fernallanportal/Nightmarian Knight=21;shivering step/Phantasmal Demon=23;blight/Obsidian Horror=27;loomingwood/Aetherfiend=27;blight/Doomwalker=27;blight/Blight Demon=30;azynthi/Azynthian Firebone=34;azynthi/Azynthian Icebone=34;azynthi/Gargoth=35;plane of soluna/Shadow=40") }
         };
         internal static IEnumerable<World> All => Worlds;
+        // The normal world keeps its own enemies: some of them only stand together.
+        internal static readonly World Loose = new World
+        {
+            Name = "", Host = "", Ground = "", Light = Color.white, Spread = Spread.Squads, Size = 3, Share = .3f, Moving = .25f,
+            Roles = new[] { TierSquads.Role.Mender, TierSquads.Role.Shieldbearer, TierSquads.Role.Caller }, Family = new (string, int)[0]
+        };
 
         internal const int DeedNeeded = 12;
         // The live test chooses when the hosts are here.
@@ -127,6 +133,13 @@ namespace AscendantRealms
             if (player?.Myself != null && !GameData.Zoning && !GameData.InCharSelect)
                 try { TierLayout.Follow(active); }
                 catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Tier layout: " + exception); }
+            if (player?.Myself != null && !GameData.Zoning && !GameData.InCharSelect && TierLayout.Packs && TierLayout.In(active))
+            {
+                if (scene != active.handle || tier != 0) { scene = active.handle; tier = 0; TierGates.Forget(); TierSquads.Forget(); }
+                try { TierSquads.Tick(player.Myself, 0); }
+                catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Packs: " + exception); }
+                return;
+            }
             if (player?.Myself == null || GameData.Zoning || GameData.InCharSelect || !Place(active.name) || TierLayout.Tier < 1 || !TierLayout.In(active))
             {
                 if (scene != 0) { scene = 0; tier = 0; TierGates.Forget(); TierSquads.Forget(); }
@@ -167,7 +180,7 @@ namespace AscendantRealms
 
         internal static void Deed(int worth)
         {
-            if (deed >= DeedGoal || path == null || Paid) return;
+            if (tier < 1 || deed >= DeedGoal || path == null || Paid) return;
             deed = Math.Min(DeedGoal, deed + worth);
             if (deed < DeedGoal) return;
             var player = GameData.PlayerStats;

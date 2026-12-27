@@ -44,6 +44,12 @@ namespace AscendantRealms
         private static readonly Dictionary<string, GameObject> Prefabs = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private static int scene;
         internal static int Tier { get; private set; }
+        // On Normal, outdoors, a part of the enemies stand in small packs. Nobody else moves in.
+        internal static bool Packs { get; private set; }
+        internal static bool PacksPausedForTest;
+        internal const int PackLevel = 4;
+        private const float PackGather = 30f;
+        private static bool PacksWanted(Scene place) => !PacksPausedForTest && HeroicRewards.ActiveTier < 1 && !CoopInvites.Running && DungeonClear.IsOutdoor(place.name);
         internal static bool In(Scene place) => scene == place.handle;
         internal static Slot Of(SpawnPoint spawn) => !(spawn is null) && Slots.TryGetValue(spawn, out var slot) ? slot : null;
         internal static bool Extra(SpawnPoint spawn) => Of(spawn)?.Extra == true;
@@ -71,11 +77,11 @@ namespace AscendantRealms
         {
             var place = __instance.gameObject.scene;
             if (place.handle == scene) return;
-            scene = place.handle; Tier = 0;
+            scene = place.handle; Tier = 0; Packs = false;
             Slots.Clear(); Squads.Clear();
             Report = "";
-            if (Wanted < 1 || !TierWorlds.Place(place.name) || place != SceneManager.GetActiveScene()) return;
-            Plan(place, Wanted);
+            if (!TierWorlds.Place(place.name) || place != SceneManager.GetActiveScene()) return;
+            if (Wanted > 0 || PacksWanted(place)) Plan(place, Wanted);
         }
 
         private static int Wanted => TierWorlds.PausedForTest || CoopInvites.Running ? 0 : HeroicRewards.ActiveTier;
@@ -106,8 +112,8 @@ namespace AscendantRealms
                 spawn.CommonSpawns = slot.Commons;
             }
             Slots.Clear(); Squads.Clear();
-            Tier = 0; Report = "";
-            if (Wanted > 0) Plan(place, Wanted);
+            Tier = 0; Packs = false; Report = "";
+            if (Wanted > 0 || PacksWanted(place)) Plan(place, Wanted);
             moved.UnionWith(Slots.Keys);
             // Those who live appear anew in their new place; the dead come back when they would.
             foreach (var spawn in moved)
@@ -131,9 +137,9 @@ namespace AscendantRealms
 
         private static void Plan(Scene place, int tier)
         {
-            Tier = tier;
+            Tier = tier; Packs = tier < 1;
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            try { Arrange(place, TierWorlds.At(tier), tier); }
+            try { Arrange(place, TierWorlds.At(tier) ?? TierWorlds.Loose, tier); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Tier layout: " + exception); }
             Report += $" in {watch.ElapsedMilliseconds} ms";
         }
@@ -171,7 +177,8 @@ namespace AscendantRealms
             string zone = place.name;
             var random = new System.Random(unchecked(DungeonContracts.StableHash(zone) * 17 + tier * 7919));
             var all = SpawnPointManager.SpawnPointsInScene.Where(spawn => spawn != null && spawn.gameObject.scene == place).ToList();
-            var free = all.Where(spawn => Ordinary(spawn, zone) && Ground(spawn.transform.position, out _)).ToList();
+            var free = all.Where(spawn => Ordinary(spawn, zone) && Ground(spawn.transform.position, out _)
+                && (tier > 0 || Kind(spawn).GetComponent<Stats>().Level + spawn.levelMod >= PackLevel)).ToList();
             // Contracts under way count on their targets.
             var wanted = new HashSet<string>(DungeonContracts.Active.Where(contract => contract.Scene == zone && contract.Target != null).Select(contract => contract.Target), StringComparer.Ordinal);
             var kinds = free.GroupBy(spawn => DungeonClear.BossName(Kind(spawn))).ToDictionary(group => group.Key, group =>
@@ -181,6 +188,7 @@ namespace AscendantRealms
             closed.AddRange(UnityEngine.Object.FindObjectsOfType<Zoneline>().Select(exit => exit.transform.position));
             var great = all.Where(spawn => Kind(spawn) is NPC npc && DungeonClear.Boss(npc, zone)).Select(spawn => spawn.transform.position).ToArray();
             var roles = TierWorlds.RolesOf(tier, zone, DungeonTwists.Today);
+            float gather = tier > 0 ? Gather : PackGather;
             int goal = Mathf.RoundToInt(free.Count * world.Share), used = 0, extras = 0, invaders = 0;
             var rest = free.OrderBy(_ => random.Next()).ToList();
             foreach (var seed in rest.ToArray())
@@ -191,7 +199,7 @@ namespace AscendantRealms
                     || Squads.Any(other => Vector3.Distance(other.Centre, centre) < Apart)) continue;
                 // A swarm is made of fewer real enemies, and its extra ones fill it up.
                 int size = world.Spread == TierWorlds.Spread.Swarm ? Mathf.CeilToInt(world.Size / (1f + SwarmMore)) : world.Size;
-                var members = rest.Where(other => other != seed && Vector3.Distance(other.transform.position, centre) < Gather)
+                var members = rest.Where(other => other != seed && Vector3.Distance(other.transform.position, centre) < gather)
                     .OrderBy(other => Vector3.Distance(other.transform.position, centre)).Take(size * 3)
                     .Where(other => Friends(seed, other) && Ground(other.transform.position, out var from) && ZoneEvents.Reachable(centre, from, Gather * 1.8f)).Take(size - 1).ToList();
                 members = members.Where((other, at) => members.Take(at).All(one => Friends(one, other))).ToList();
@@ -209,9 +217,11 @@ namespace AscendantRealms
                     .Where(home => Vector3.Distance(home, centre) > 10f && great.All(at => Vector3.Distance(at, home) > BossClear)
                         && closed.All(at => Vector3.Distance(at, home) > EntranceClear))).Take(3).ToList();
                 squad.Moving &= squad.Round.Count > 1;
+                // A pack of the normal world has one enemy with a job.
+                if (tier < 1) roles = new[] { TierWorlds.Loose.Roles[Squads.Count % TierWorlds.Loose.Roles.Length] };
                 for (int i = 0; i < squad.Slots.Count; i++) if (TierSquads.Share(roles, squad.Slots.Count, i) is TierSquads.Role role) squad.Slots[i].Role = role;
                 // Invaders come as whole squads.
-                if (random.NextDouble() < InvaderSquads && members.GroupBy(spawn => DungeonClear.BossName(Kind(spawn))).All(group => kinds[group.Key] >= group.Count()))
+                if (tier > 0 && random.NextDouble() < InvaderSquads && members.GroupBy(spawn => DungeonClear.BossName(Kind(spawn))).All(group => kinds[group.Key] >= group.Count()))
                 {
                     var level = members.Max(spawn => Kind(spawn).GetComponent<Stats>().Level + spawn.levelMod);
                     var brood = Brood(world, level, random);
@@ -355,7 +365,7 @@ namespace AscendantRealms
 
         private static void AfterSpawn(SpawnPoint __instance)
         {
-            if (Tier < 1 || __instance.gameObject.scene.handle != scene || !Slots.TryGetValue(__instance, out var slot)) return;
+            if (Tier < 1 && !Packs || __instance.gameObject.scene.handle != scene || !Slots.TryGetValue(__instance, out var slot)) return;
             var npc = __instance.SpawnedNPC;
             if (npc == null) return;
             try

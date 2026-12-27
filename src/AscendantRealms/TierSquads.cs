@@ -18,9 +18,15 @@ namespace AscendantRealms
             CallAfter = 10f, CallReach = 70f, AimEvery = 8f, AimTime = 2.5f, AimClose = 5f, AimFar = 35f, BombDelay = 1.2f, BombReach = 5f, BombShare = .35f, BombBoss = .03f,
             TwinBelow = .3f, TwinTaken = .1f, CaptainDamage = 1.25f, CaptainReach = 18f, RoutSeconds = 10f, RoutDealt = .6f, RoutTaken = 1.25f;
         internal const int AimPercent = 16, BombPercent = 14, CallMost = 4;
+        // On Normal, outdoors: a softer shield, less healing, and a caller that has to run to the others.
+        internal const float PackShieldTaken = .6f, PackMendShare = .15f, RunAfter = 5f, RunMost = 14f, RunReach = 70f, RunNear = 8f;
+        internal const int PackCallMost = 2;
+        internal static bool Gentle => TierLayout.Packs && !TierTrial.Going;
 
         internal static string Title(Role role) => role == Role.Twin ? "Bound twins" : role.ToString();
-        internal static string Describe(Role role) => role switch
+        internal static string Describe(Role role) => Gentle && role == Role.Shieldbearer ? "Allies within 8 yards of it take 40% less damage. Kill it first, or pull the others away from it."
+            : Gentle && role == Role.Mender ? "Channels for 3 seconds, then heals its pack for 15% of their health. Stun it, or deal 10% of its health meanwhile."
+            : Gentle && role == Role.Caller ? "Soon it runs for the nearest pack and brings help. Kill or stun it on the way." : role switch
         {
             Role.Shieldbearer => "Allies within 8 yards of it take 60% less damage. Kill it first, or pull the others away from it.",
             Role.Mender => "Channels for 3 seconds, then heals its squad for a quarter of their health. Stun it, or deal 10% of its health meanwhile.",
@@ -68,6 +74,9 @@ namespace AscendantRealms
             internal float ActAt, Until, ShownAt;
             internal int From;
             internal Transform Mark;
+            // Running for help: to whom, and what it runs to.
+            internal Band Help;
+            internal Transform Goal;
         }
 
         private static readonly Dictionary<Character, Unit> Units = new Dictionary<Character, Unit>();
@@ -195,7 +204,7 @@ namespace AscendantRealms
                         foreach (var other in band.Units.Where(other => Able(other.One) && Apart(other.One, one) <= MendReach))
                         {
                             KeystoneVisuals.Bolt(Chest(one), Chest(other.One), color, .12f);
-                            other.One.MyStats.CurrentHP = Math.Min(other.One.MyStats.CurrentMaxHP, other.One.MyStats.CurrentHP + Mathf.Max(1, Mathf.RoundToInt(other.One.MyStats.CurrentMaxHP * MendShare)));
+                            other.One.MyStats.CurrentHP = Math.Min(other.One.MyStats.CurrentMaxHP, other.One.MyStats.CurrentHP + Mathf.Max(1, Mathf.RoundToInt(other.One.MyStats.CurrentMaxHP * (Gentle ? PackMendShare : MendShare))));
                         }
                         return;
                     }
@@ -204,6 +213,7 @@ namespace AscendantRealms
                     TierBossMechanics.Announce("The mender is healing: stop it!", color);
                     return;
                 case Role.Caller:
+                    if (Gentle) { Run(band, unit, me, color, one.MyStats.Stunned || one.MyStats.Rooted); return; }
                     if (band.Called || HoldForTest) return;
                     if (Time.time >= unit.ShownAt) { unit.ShownAt = Time.time + 1f; KeystoneVisuals.Ring(Chest(one) + Vector3.up, .6f, color); }
                     if (Time.time - band.Since < CallAfter || stunned) return;
@@ -232,6 +242,54 @@ namespace AscendantRealms
                     TierBossMechanics.Announce("A marksman takes aim at you!", color);
                     return;
             }
+        }
+
+        private static readonly AccessTools.FieldRef<NPC, Transform> FleesTo = AccessTools.FieldRefAccess<NPC, Transform>("FearDestination");
+        private static Band Nearest(Band band, Character one, float reach) => Bands.Values.Where(other => other != band && !other.Broken && !other.Fighting && other.Units.Any(unit => Able(unit.One)))
+            .Select(other => (Band: other, Way: other.Units.Where(unit => Able(unit.One)).Min(unit => Apart(unit.One, one)))).Where(entry => entry.Way < reach).OrderBy(entry => entry.Way).Select(entry => entry.Band)
+            .FirstOrDefault(other => other.Units.Any(unit => Able(unit.One) && ZoneEvents.Reachable(one.transform.position, unit.One.transform.position, reach * 1.6f)));
+
+        // The caller of a pack runs as a frightened enemy does, but it knows where to. Caught, it does not try again.
+        private static void Run(Band band, Unit unit, Character me, Color color, bool held)
+        {
+            var one = unit.One;
+            if (unit.Until <= 0f)
+            {
+                if (band.Called || HoldForTest || held || Time.time - band.Since < RunAfter) return;
+                band.Called = true;
+                unit.Help = Nearest(band, one, RunReach);
+                if (unit.Help == null) return;
+                unit.Until = Time.time + RunMost;
+                TierBossMechanics.Announce("The caller runs for help: stop it!", color);
+            }
+            var friend = unit.Help.Units.Where(other => Able(other.One)).OrderBy(other => Apart(other.One, one)).FirstOrDefault();
+            bool there = friend != null && Apart(friend.One, one) <= RunNear;
+            if (held || friend == null || there || Time.time >= unit.Until)
+            {
+                Rest(unit);
+                if (there)
+                {
+                    KeystoneVisuals.Wave(one.transform.position + Vector3.up, 9f, color, .3f, .7f);
+                    TierBossMechanics.Announce("The caller has brought another pack!", color);
+                    foreach (var other in unit.Help.Units.Where(other => Able(other.One)).Take(PackCallMost)) other.One.MyNPC.AggroOn(me);
+                }
+                else if (held) UpdateSocialLog.LogAdd("You stopped the caller.", "lightblue");
+                return;
+            }
+            if (unit.Goal == null) unit.Goal = ZoneEvents.Marker(friend.One.transform.position);
+            unit.Goal.position = friend.One.transform.position;
+            FleesTo(one.MyNPC) = unit.Goal;
+            one.MyStats.Feared = true;
+            ZoneEvents.Settle(one.MyNPC, one.transform.position);
+            if (Time.time >= unit.ShownAt) { unit.ShownAt = Time.time + .6f; KeystoneVisuals.Ring(Chest(one) + Vector3.up, .6f, color); }
+        }
+
+        private static void Rest(Unit unit)
+        {
+            if (unit.Until > 0f && unit.Role == Role.Caller && unit.One != null && unit.One.MyStats != null) unit.One.MyStats.Feared = false;
+            unit.Until = 0f;
+            if (unit.Goal != null) UnityEngine.Object.Destroy(unit.Goal.gameObject);
+            unit.Goal = null;
         }
 
         private static void Call(Band band, Character one, Character me, Color color)
@@ -302,7 +360,7 @@ namespace AscendantRealms
 
         internal static void Before(Character target, Character attacker, bool added, ref int damage, ref int baseDamage)
         {
-            if (Units.Count == 0 || !TierWorlds.Here && !TierTrial.Going || damage <= 0 || target == null || attacker == null || target == attacker || working || TierBossMechanics.Resolving) return;
+            if (Units.Count == 0 || !TierWorlds.Here && !TierLayout.Packs && !TierTrial.Going || damage <= 0 || target == null || attacker == null || target == attacker || working || TierBossMechanics.Resolving) return;
             float factor = 1f;
             if (Units.TryGetValue(target, out var hurt)) factor *= Taken(hurt);
             if (Units.TryGetValue(attacker, out var hits)) factor *= Dealt(hits);
@@ -314,7 +372,7 @@ namespace AscendantRealms
         private static float Taken(Unit unit)
         {
             float factor = Time.time < unit.Band.RoutUntil ? RoutTaken : 1f;
-            if (unit.Role != Role.Shieldbearer && unit.Band.Units.Any(other => other.Role == Role.Shieldbearer && Able(other.One) && !other.One.MyStats.Stunned && Apart(other.One, unit.One) <= ShieldReach)) factor *= ShieldTaken;
+            if (unit.Role != Role.Shieldbearer && unit.Band.Units.Any(other => other.Role == Role.Shieldbearer && Able(other.One) && !other.One.MyStats.Stunned && Apart(other.One, unit.One) <= ShieldReach)) factor *= Gentle ? PackShieldTaken : ShieldTaken;
             if (unit.Role == Role.Twin && Health(unit.One) <= TwinBelow && unit.Band.Units.Any(other => other != unit && other.Role == Role.Twin && Able(other.One) && Health(other.One) > TwinBelow))
             {
                 factor *= TwinTaken;
@@ -342,6 +400,7 @@ namespace AscendantRealms
         {
             if (__instance == null || !Units.TryGetValue(__instance, out var unit) || unit.Dead) return;
             unit.Dead = true;
+            Rest(unit);
             var band = unit.Band;
             try
             {

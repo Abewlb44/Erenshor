@@ -70,7 +70,7 @@ namespace AscendantRealms
         private sealed class RoleCast
         {
             internal float Expires;
-            internal bool OrbGranted, Eclipse;
+            internal bool OrbGranted, Eclipse, Kept;
             // What a Finisher spent; Orbs is what its damage counts, with the Banner's extra one.
             internal int Sun, Moon, Orbs;
             internal readonly HashSet<Character> Touched = new HashSet<Character>();
@@ -113,7 +113,7 @@ namespace AscendantRealms
                 // Moon orbs have already paid out; Sun orbs only work on a hit, so a complete miss returns them.
                 if (cast.Sun > 0) Schedule(player, MissedFinisherSeconds, () =>
                 {
-                    if (cast.Touched.Count > 0) return;
+                    if (cast.Touched.Count > 0 || cast.Kept) return;
                     GainConviction(player.Myself, inCombat: true, SunAspect, cast.Sun);
                     ReportSpellResult(name, "missed: your Sun orbs return.");
                 });
@@ -138,7 +138,8 @@ namespace AscendantRealms
             (cast.Sun, cast.Moon) = ConvictionOrbs;
             int held = cast.Sun + cast.Moon;
             if (held == 0) return;
-            conviction.Sun = conviction.Moon = 0;
+            bool kept = cast.Kept = ClassCombos.KeepOrbs();
+            if (!kept) conviction.Sun = conviction.Moon = 0;
             cast.Orbs = CountedOrbs(held);
             cast.Eclipse = EclipseWith(cast.Sun, cast.Moon);
             if (cast.Eclipse) BossBoons.EclipseSpent();
@@ -148,7 +149,7 @@ namespace AscendantRealms
                 RestoreMana(player, Mathf.Max(1, Pct(player.GetCurrentMaxMana(), MoonManaPercent * cast.Moon)), name + " · Moon orbs");
             }
             KeystoneVisuals.OrbRelease(player.Myself.transform, cast.Sun, cast.Moon);
-            ReportSpellResult(name, $"spends {cast.Sun} Sun and {cast.Moon} Moon orb{(held == 1 ? "" : "s")} for +{OrbDamagePercent * cast.Orbs}% damage."
+            ReportSpellResult(name, $"{(kept ? "keeps" : "spends")} {cast.Sun} Sun and {cast.Moon} Moon orb{(held == 1 ? "" : "s")} for +{OrbDamagePercent * cast.Orbs}% damage."
                 + (cast.Eclipse ? " Eclipse!" : ""));
         }
 

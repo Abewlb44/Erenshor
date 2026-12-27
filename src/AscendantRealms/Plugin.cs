@@ -58,6 +58,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      catch (Exception ex) { Debug.LogWarning("[AscendantRealms] Tier worlds unavailable. " + ex); }
      try { BossBoons.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install boss boons. " + exception); }
+     try { ClassCombos.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install class combos. " + exception); }
      try { LevelSync.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install level sync. " + exception); }
      try { SavedSpellsKeeper.Install(atlasInput); }
@@ -105,6 +107,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      UpdateCombatMeterWindow();
      UpdateWellTravel();
      dungeonFinder.Update(GameData.PlayerStats);
+     AbilityIcons.Tick();
      DungeonClear.Tick();
      TierBossMechanics.Tick();
      DungeonTrials.Tick();
@@ -123,6 +126,10 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      RaidSets.Tick();
      EnemyCurses.Tick();
      ZoneEvents.Tick();
+     EnemyCamps.Tick();
+     Nemesis.Tick();
+     WindUps.Tick();
+     ClassCombos.Tick();
      WorldBoss.Tick();
      BossBook.Tick();
      AreaLoot.Tick();
@@ -226,6 +233,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              BoonPanel.Draw(skin, theme);
              TierWorlds.Draw(skin, theme);
              TierTrial.Draw(skin, theme);
+             EnemyCamps.Draw(skin, theme);
+             ClassCombos.Draw(skin, theme);
              RaidSets.Draw(skin, theme);
              ZoneEvents.Draw(skin, theme);
              WorldBoss.Draw(skin, theme);

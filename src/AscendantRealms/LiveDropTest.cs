@@ -31,6 +31,7 @@ namespace AscendantRealms
             var settings = File.ReadAllLines(config).Select(line => line.Split(new[] { '=' }, 2)).Where(parts => parts.Length == 2)
                 .ToDictionary(parts => parts[0].Trim(), parts => parts[1].Trim(), StringComparer.OrdinalIgnoreCase);
             // Other tests measure in the areas as they are without the hosts of the tiers.
+            TierLayout.PacksPausedForTest = !settings.ContainsKey("openworld");
             TierWorlds.PausedForTest = !settings.TryGetValue("worlds", out var hosts) || hosts == "3";
             string output = Path.Combine(home, "ascendant-live-test-result.txt");
             File.WriteAllText(output, $"Live drop test · {DateTime.Now:u}{Environment.NewLine}");
@@ -1347,6 +1348,14 @@ namespace AscendantRealms
                 log("RESULT: 0 passed, 0 failed");
                 yield break;
             }
+            // icons=1: no two abilities of the class look the same.
+            if (settings.TryGetValue("icons", out var iconSetting) && iconSetting == "1")
+            {
+                yield return new WaitForSecondsRealtime(2f);
+                AbilityIcons.CheckForTest(home, log, Check);
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
             // guide=1: screenshots of the Grand Atlas toolbar and every class guide page, then stop.
             if (settings.TryGetValue("guide", out var guideSetting) && guideSetting == "1")
             {
@@ -1356,11 +1365,18 @@ namespace AscendantRealms
                 yield return new WaitForSecondsRealtime(2f);
                 ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-guide-{wantedClass}-map.png"));
                 yield return new WaitForSecondsRealtime(1f);
+                FusionGameplay.BoonLearnForTest();
                 AccessTools.Method(type, "OpenClassGuide").Invoke(plugin, null);
                 var which = AccessTools.Field(type, "guideClass");
                 foreach (var value in Enum.GetValues(which.FieldType))
                 {
                     which.SetValue(plugin, value);
+                    AccessTools.Field(type, "comboSheet").SetValue(plugin, true);
+                    AccessTools.Field(type, "classGuideScroll").SetValue(plugin, Vector2.zero);
+                    yield return new WaitForSecondsRealtime(1f);
+                    ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-guide-{wantedClass}-{value}-combos.png"));
+                    yield return new WaitForSecondsRealtime(1f);
+                    AccessTools.Field(type, "comboSheet").SetValue(plugin, false);
                     AccessTools.Field(type, "classGuideScroll").SetValue(plugin, Vector2.zero);
                     yield return new WaitForSecondsRealtime(1f);
                     ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-guide-{wantedClass}-{value}.png"));
@@ -1470,6 +1486,21 @@ namespace AscendantRealms
             if (settings.TryGetValue("openhealth", out var openHealth) && openHealth == "1")
             {
                 foreach (var step in OpenWorldHealth.CheckForTest(scene, tier, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            // openworld=1: packs, wind-ups, the stronghold and the nemesis. combos=1: the combos of this class.
+            if (settings.TryGetValue("openworld", out var openWorld))
+            {
+                foreach (var step in OpenWorldTest.Steps(openWorld, scene, tier, player, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            if (settings.TryGetValue("combos", out var combosSetting) && combosSetting == "1")
+            {
+                foreach (var step in OpenWorldTest.Combos(player, home, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

@@ -20,6 +20,9 @@ namespace AscendantRealms
                 && DungeonClear.Combatant(npc) && !DungeonClear.Boss(npc, scene);
         }
 
+        // What the game itself multiplies an enemy's health by as it appears.
+        internal static float GameShare(int level) => Mathf.Max(.01f, GameData.ServerHPMod * GameData.HPScale * (level > 36 ? 1f : level > 7 ? GameData.Under35HPScale : GameData.Under8HPScale));
+
         internal static void Install(Harmony harmony, Type provider)
         {
             var levels = provider?.Assembly.GetTypes().FirstOrDefault(type => type.Name == "Patch_Stats_LifecycleTuner");

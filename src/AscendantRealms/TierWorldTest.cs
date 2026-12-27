@@ -126,11 +126,24 @@ namespace AscendantRealms
                 double expected = kinds.Where(locals.ContainsKey).Select(kind => locals[kind]).DefaultIfEmpty(0).Average();
                 double Mean(TierLayout.Slot[] some) => some.Length == 0 ? 0 : some.Average(slot => (double)slot.Spawn.SpawnedNPC.GetComponent<Stats>().CurrentMaxHP);
                 invaders = invaders.Where(slot => !locals.Any() || locals.ContainsKey(slot.Local.name) && slot.Spawn.levelMod == 0).ToArray();
+                foreach (var slot in invaders.OrderByDescending(slot => slot.Spawn.SpawnedNPC.GetComponent<Stats>().CurrentMaxHP).Take(60))
+                {
+                    var stats = slot.Spawn.SpawnedNPC.GetComponent<Stats>();
+                    log($"    {slot.Spawn.SpawnedNPC.NPCName} level {stats.Level} for {slot.Local.name}: {stats.CurrentMaxHP:N0}{(locals.TryGetValue(slot.Local.name, out double own) ? $" (own {own:N0})" : "")}{(Champions.IsChampion(slot.Spawn.SpawnedNPC.GetComponent<Character>()) ? ", champion" : "")}{(slot.Weak ? ", weak" : "")}");
+                }
                 float Sees(NPC npc) => npc.GetComponentsInChildren<NPCAggroArea>(true).Select(part => part.GetComponent<SphereCollider>()).Where(ball => ball != null).Select(ball => ball.radius * ball.transform.lossyScale.x).DefaultIfEmpty(0f).Max();
                 float widest = invaders.Where(slot => !Champions.IsChampion(slot.Spawn.SpawnedNPC.GetComponent<Character>())).Select(slot => Sees(slot.Spawn.SpawnedNPC) / Mathf.Max(.1f, slot.Local.GetComponent<Character>().AggroRange * .5f * slot.Local.transform.localScale.x)).DefaultIfEmpty(1f).Max();
                 // Some bodies carry a slightly wider circle of their own: two meters at most.
                 Check(widest < 1.4f, $"invaders notice you from no farther than those they replace (x{widest:0.00})");
-                Check(invaders.All(slot => slot.Spawn.SpawnedNPC.GetComponent<Stats>().CurrentMaxHP > 0) && (expected == 0 || Mean(invaders) < expected * 1.8 && Mean(invaders) > expected * .55), $"invaders are as tough as those they replace ({Mean(invaders):N0} and {expected:N0} health)");
+                Check(invaders.All(slot => slot.Spawn.SpawnedNPC.GetComponent<Stats>().CurrentMaxHP > 0) , "every invader has health");
+                // An enemy's level moves by one as it appears, and the game gives far more health from level 8 on: only equal levels compare.
+                // A few still differ: some levels move after the health was given.
+                var levels = SpawnPointManager.SpawnPointsInScene.Where(spawn => spawn != null && spawn.SpawnedNPC != null && spawn.CommonSpawns.Count > 0 && locals.ContainsKey(spawn.CommonSpawns[0].name) && TierLayout.Of(spawn)?.Invader == null && !Champions.IsChampion(spawn.SpawnedNPC.GetComponent<Character>()))
+                    .GroupBy(spawn => (spawn.CommonSpawns[0].name, spawn.SpawnedNPC.GetComponent<Stats>().Level, TierLayout.Of(spawn)?.Weak == true)).ToDictionary(group => group.Key, group => group.Average(spawn => (double)spawn.SpawnedNPC.GetComponent<Stats>().CurrentMaxHP));
+                var ratios = invaders.Where(slot => !Champions.IsChampion(slot.Spawn.SpawnedNPC.GetComponent<Character>())).Select(slot => (Stats: slot.Spawn.SpawnedNPC.GetComponent<Stats>(), slot.Local.name, slot.Weak))
+                    .Where(one => levels.ContainsKey((one.name, one.Stats.Level, one.Weak))).Select(one => one.Stats.CurrentMaxHP / levels[(one.name, one.Stats.Level, one.Weak)]).ToArray();
+                log($"  {ratios.Length} of {invaders.Length} invaders have one of their own kind and level to compare with: {string.Join(", ", ratios.GroupBy(ratio => ratio.ToString("0.00")).Select(group => $"x{group.Key} ({group.Count()})"))}");
+                Check(expected == 0 || ratios.Length > 0 && ratios.Average() < 1.5 && ratios.Average() > .7 && ratios.Count(ratio => ratio < 1.8 && ratio > .55) >= ratios.Length * .85, $"invaders are as tough as those they replace ({ratios.Length} compared, x{(ratios.Length == 0 ? 0 : ratios.Average()):0.00})");
                 Check(invaders.All(slot => DungeonClear.Combatant(slot.Spawn.SpawnedNPC)), "invaders are enemies and count for the clear");
             }
             until = Time.time + 25f;

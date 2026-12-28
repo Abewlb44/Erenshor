@@ -16,7 +16,7 @@ namespace AscendantRealms
             Rampart, Verdict, Syzygy, Dawnseal, IronVigil, SlashAndBash, MoonlitReach, Judgment,
             FaithAegis, EclipseFocus, MeasuredMercy, Consecration, EnduringWard, UnyieldingSentence,
             DawnsBlessing, GraceUnderPressure, AstralOrder, Daybreak, SealOfDawn, HallowedChalice,
-            CrescentRiposte, MoonfallCleave, GuardiansResolve, MarchOfTheResolute, PatientOrbit,
+            CrescentRiposte, MoonfallCleave, GuardiansResolve, MarchOfTheResolute, MoonlitOath,
             VowOfSteel, ShelterOfSoluna, KeepTheCandle, SilverSanctuary, RestoringVow, SolarReserve,
             CircleOfStone, PiercingLight, LightForTheWounded, SharedSanctuary, MindOfTheFirmament,
             RadiantArsenal, SealOfTheWellspring, EverlastingLight, BalancedOrbit
@@ -60,7 +60,7 @@ namespace AscendantRealms
             new PaladinArtInfo("Moonfall Cleave", "Templar", "Celestial Smite", 66, 42, .30f, 5),
             new PaladinArtInfo("Intercession", "Shieldbearer", "Shield Bash", 48, 34, .25f, 14),
             new PaladinArtInfo("Banner of Conviction", "Vanguard", "Minor Protection", 36, 45, .3f, 0),
-            new PaladinArtInfo("Patient Orbit", "Moon Sentinel", "Moonburst", 59, 39, .60f, 29),
+            new PaladinArtInfo("Moonlit Oath", "Moon Sentinel", "Moonburst", 59, 39, .25f, 5),
             new PaladinArtInfo("Vow of Steel", "Oathblade", "Stunning Strike", 47, 32, .15f, 0),
             new PaladinArtInfo("Aegis Breaker", "Faithguard", "Shield Bash", 60, 24, 0f, 4.5f),
             new PaladinArtInfo("Sunspire", "Solunarian Covenant", "Sunburst", 68, 45, .65f, 28),
@@ -778,6 +778,7 @@ namespace AscendantRealms
             paladinMarch = null;
             absolutionGrace = default;
             capstoneStance = default;
+            moonlitOath = default;
             conviction = default;
             paladinSunders.Clear();
             paladinSunderStacks.Clear();

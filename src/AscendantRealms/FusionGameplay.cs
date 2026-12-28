@@ -965,6 +965,7 @@ namespace AscendantRealms
                     game.TriggerCapstoneStance(__3, __instance, retaliating: false);
                     game.TriggerPaladinSeal(__3, __instance, __state - after);
                     game.TriggerHallowedEdge(__3, __instance, __state - after);
+                    game.TriggerMoonlitOath(__3, __instance);
                 }
             }
             var frame = game.resolver;

@@ -14,7 +14,7 @@ namespace AscendantRealms
             PaladinArt.EnduringWard => 2340,
             PaladinArt.DawnsBlessing => 2650,
 
-            PaladinArt.PatientOrbit => 3240,
+            PaladinArt.MoonlitOath => 3240,
             PaladinArt.VowOfSteel => 3100,
             PaladinArt.SilverSanctuary => 2460,
             PaladinArt.RestoringVow => 1320,
@@ -56,7 +56,6 @@ namespace AscendantRealms
         private static int DawnDamageHealingPercent(int tier) => 16 + 2 * tier;
         private static int WoundedLightHealthThreshold(int tier) => tier >= 3 ? 55 : 45;
         private static int WoundedLightDamageBonus(int tier) => tier >= 5 ? 42 : 29;
-        private static int OrbitMovementBonus(int tier) => tier >= 3 ? 28 : 18;
 
         private int PaladinRoleDamage(Stats player, PaladinArt art, int rank, float share = 1f)
         {
@@ -226,7 +225,7 @@ namespace AscendantRealms
             int fragments = art == PaladinArt.MindOfTheFirmament ? 3 : 0;
             float direct = art switch
             {
-                PaladinArt.PatientOrbit => .65f,
+                PaladinArt.MoonlitOath => MoonlitOathStrike,
 
                 PaladinArt.PiercingLight when casting => tier >= 3 ? 1.38f : 1.25f,
                 PaladinArt.LightForTheWounded when rescue => 1f + WoundedLightDamageBonus(tier) / 100f,
@@ -238,16 +237,8 @@ namespace AscendantRealms
             switch (art)
             {
 
-                case PaladinArt.PatientOrbit:
-                    Later(tier >= 1 ? 1.3f : 1.8f, () =>
-                    {
-                        if (!PaladinTargetSurvives(target) || !Near(caster, target, 34f)) return;
-                        bool moved = Vector3.Distance(target.transform.position, center) >= (tier >= 2 ? 1.8f : 2.7f);
-                        int returned = Strike(target, .35f * (moved ? 1f + OrbitMovementBonus(tier) / 100f : 1f));
-                        if (returned <= 0) return;
-                        if (tier >= 4) GainConviction(caster, inCombat: true, CelestialMark.Moon);
-                        if (moved && tier >= 5) ApplyShortSlow(target, 25, 4f);
-                    });
+                case PaladinArt.MoonlitOath:
+                    SwearMoonlitOath(target, power, tier, mana);
                     break;
                 case PaladinArt.VowOfSteel:
                     bool opening = HasSunder(target);
@@ -327,7 +318,7 @@ namespace AscendantRealms
                 PaladinArt.DawnsBlessing => $"Smite a selected enemy for {hit}. Heal the lowest-health injured ally in range for {DawnDamageHealingPercent(tier)}% of landed damage before healing modifiers, with a base limit of 12% of the ally’s maximum HP.",
                 PaladinArt.AstralOrder => $"Strike for {hit}. Drain up to {7 + tier}% of the enemy’s maximum mana, limited to {12 + tier}% of yours. Recover {(tier >= 3 ? 60 : 50)}% of mana drained, up to 45% of this cast’s cost.",
                 PaladinArt.MarchOfTheResolute => $"Charge along a clear path to your target and strike on arrival for {hit}. Up to {PaladinRoleLimit(tier) - 1} enemies in the line take 55% damage. Hits generate {(tier >= 5 ? 75 : 40)}% extra threat.",
-                PaladinArt.PatientOrbit => $"Send a moving crescent for {Pct(power, 65):N0} magic damage. It returns after {(tier >= 1 ? 1.3 : 1.8):0.0}s for {Pct(power, 35):N0} before resistance. The return is {OrbitMovementBonus(tier)}% stronger if the target has moved at least {(tier >= 2 ? 1.8 : 2.7):0.0}m.",
+                PaladinArt.MoonlitOath => MoonlitOathDescription(power, tier),
                 PaladinArt.VowOfSteel => $"Strike for {hit}, then Sunder the enemy, gain +{ArmorBuffPreview(tier >= 2 ? 16 : 10, PaladinKey(art))} AC.",
                 PaladinArt.SilverSanctuary => $"Mark the ground beneath the target. After 1.6s, deal {hit} to the nearest enemy and 58% to others in range. Sundered enemies take {(tier >= 3 ? 25 : 15)}% more.",
                 PaladinArt.RestoringVow => $"Tether the target for three ticks of {hit}. Keep it within {(tier >= 2 ? 16 : 12)}m and line of sight. The final landed tick heals you for {(tier >= 3 ? 22 : 14)}% of its damage before healing modifiers, with a base limit of 8% of your maximum HP.",
@@ -351,7 +342,7 @@ namespace AscendantRealms
             PaladinArt.DawnsBlessing => new[] { "Reach injured allies within 14m. Base healing share rises to 18%.", "Base healing share rises to 20%.", "Healing someone else also heals you for 8% of the landed damage before modifiers.", "The ally’s base healing share rises to 24%.", "The ally also gains +7 Elemental and +5 Poison resistance for 7s. Base healing share reaches 26%." },
             PaladinArt.AstralOrder => new[] { "Drain up to 8% of enemy maximum mana, limited to 13% of your own.", "Raise the drain and caster limit to 9% and 14%.", "Recover 60% of drained mana.", "A successful drain slows the enemy by 16% for 3s.", "Hitting a dry target exposes it to 6% more damage on the next group hit." },
             PaladinArt.MarchOfTheResolute => new[] { "The line widens to 2m on each side.", "Reach a third enemy in the line.", "Landed hits slow by 20% for 4s.", "Reach a fourth enemy in the line.", "Landed hits generate 75% extra threat." },
-            PaladinArt.PatientOrbit => new[] { "The crescent returns after 1.3s.", "A move of 1.8m empowers the returning crescent.", "Movement gives the returning crescent 28% more damage.", "A landed return builds a second Moon orb.", "A return empowered by movement slows by 25% for 4s." },
+            PaladinArt.MoonlitOath => MoonlitOathMilestones,
             PaladinArt.VowOfSteel => new[] { "Sunder lasts 8s.", "Gain +16 base AC.", "Striking an already Sundered target reduces its armor by 6% for 6s.", "AC lasts 8s before buff duration modifiers.", "The strike generates 40% extra threat." },
             PaladinArt.SilverSanctuary => new[] { "The explosion reaches 5.5m.", "The explosion can hit a third enemy.", "Sundered enemies take 25% more damage.", "The explosion can hit a fourth enemy.", "Sundered enemies struck by the blast are slowed by 24% for 4s." },
             PaladinArt.RestoringVow => new[] { "Ticks are 0.75s apart.", "The tether reaches 16m.", "The final tick’s healing share reaches 22%.", "The final tick hits 20% harder.", "The final tick exposes the target to 5% more damage from the next group hit." },

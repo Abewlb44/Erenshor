@@ -57,7 +57,7 @@ namespace AscendantRealms
             Art.MoonfallCleave => new("Moon Bolt", "Moon Bolt", "FX_SwordSlash_01", Delivery.Strike, 1.08f, "Stunning Strike"),
             Art.GuardiansResolve => new("Protection", "Universe's Will", "MagicShield", Delivery.Scripted, .98f),
             Art.MarchOfTheResolute => new("Vithean Wind", "Concuss", "Wind", Delivery.Scripted),
-            Art.PatientOrbit => new("Moonburst", "Moonlit Frenzy", "BlueOrbit", Delivery.Bolt, .90f),
+            Art.MoonlitOath => new("Moon Bolt", "Moonlit Frenzy", "FX_SwordSlash_01", Delivery.Strike, 1.12f, "Sever"),
             Art.VowOfSteel => new("Concuss", "Gladiator's Blessing", "FX_SwordSlash_01", Delivery.Scripted, .90f),
             Art.ShelterOfSoluna => new("Concuss", "Moonburst", "FX_SwordSlash_01", Delivery.Strike, 1.15f, "Shield Bash"),
             Art.KeepTheCandle => new("Sunburst", "Brax's Fury", "FX_ArtilleryStrike_01", Delivery.Scripted, 1.22f),

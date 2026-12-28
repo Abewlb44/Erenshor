@@ -81,7 +81,7 @@ namespace AscendantRealms
                         {
                             PaladinArt.CircleOfStone => rank >= 8 ? 4.4f : 2.4f,
                             PaladinArt.RestoringVow or PaladinArt.SolarReserve => 2.4f,
-                            PaladinArt.EnduringWard or PaladinArt.SilverSanctuary or PaladinArt.PatientOrbit => 2.1f,
+                            PaladinArt.EnduringWard or PaladinArt.SilverSanctuary or PaladinArt.MoonlitOath => 2.1f,
 
                             _ => .12f
                         };

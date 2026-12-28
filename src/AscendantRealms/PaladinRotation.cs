@@ -49,7 +49,7 @@ namespace AscendantRealms
             /* 21 Moonfall Cleave */        (Finisher, MoonAspect, OpenerState.None),
             /* 22 Intercession */           (Guardian, NoAspect, OpenerState.None),
             /* 23 Banner of Conviction */   (Guardian, NoAspect, OpenerState.None),
-            /* 24 Patient Orbit */          (Builder, MoonAspect, OpenerState.None),
+            /* 24 Moonlit Oath */           (Builder, MoonAspect, OpenerState.None),
             /* 25 Vow of Steel */           (Guardian, SunAspect, OpenerState.None),
             /* 26 Aegis Breaker */          (Finisher, MoonAspect, OpenerState.None),
             /* 27 Sunspire */               (Opener, SunAspect, OpenerState.Consecrated),

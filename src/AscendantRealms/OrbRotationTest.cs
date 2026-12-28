@@ -13,11 +13,11 @@ namespace AscendantRealms
         private static readonly PaladinArt[] OneHandArts =
         {
             PaladinArt.IronVigil, PaladinArt.CrescentRiposte, PaladinArt.AstralOrder, PaladinArt.SlashAndBash, PaladinArt.MoonlitReach,
-            PaladinArt.PatientOrbit, PaladinArt.ShelterOfSoluna, PaladinArt.Syzygy, PaladinArt.FaithAegis, PaladinArt.EnduringWard
+            PaladinArt.MoonlitOath, PaladinArt.ShelterOfSoluna, PaladinArt.Syzygy, PaladinArt.FaithAegis, PaladinArt.EnduringWard
         };
         private static readonly PaladinArt[] TwoHandArts =
         {
-            PaladinArt.Judgment, PaladinArt.Consecration, PaladinArt.CrescentRiposte, PaladinArt.MoonlitReach, PaladinArt.PatientOrbit,
+            PaladinArt.Judgment, PaladinArt.Consecration, PaladinArt.CrescentRiposte, PaladinArt.MoonlitReach, PaladinArt.MoonlitOath,
             PaladinArt.RadiantArsenal, PaladinArt.Verdict, PaladinArt.MoonfallCleave, PaladinArt.Daybreak, PaladinArt.UnyieldingSentence, PaladinArt.EnduringWard
         };
 

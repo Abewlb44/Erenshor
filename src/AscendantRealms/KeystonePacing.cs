@@ -21,7 +21,7 @@ namespace AscendantRealms
                 or PaladinArt.SharedSanctuary or PaladinArt.EverlastingLight => PaladinPacing.Support,
             PaladinArt.Verdict or PaladinArt.IronVigil or PaladinArt.SlashAndBash or PaladinArt.Judgment or PaladinArt.FaithAegis
                 or PaladinArt.MeasuredMercy or PaladinArt.Consecration or PaladinArt.EnduringWard or PaladinArt.DawnsBlessing
-                or PaladinArt.Daybreak or PaladinArt.CrescentRiposte or PaladinArt.MoonfallCleave or PaladinArt.PatientOrbit
+                or PaladinArt.Daybreak or PaladinArt.CrescentRiposte or PaladinArt.MoonfallCleave or PaladinArt.MoonlitOath
                 or PaladinArt.VowOfSteel or PaladinArt.KeepTheCandle or PaladinArt.SilverSanctuary or PaladinArt.CircleOfStone
                 or PaladinArt.PiercingLight or PaladinArt.LightForTheWounded or PaladinArt.MindOfTheFirmament
                 or PaladinArt.RadiantArsenal => PaladinPacing.Damage,

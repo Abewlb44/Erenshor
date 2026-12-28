@@ -212,7 +212,9 @@ namespace AscendantRealms
                     var one = npc.GetComponent<Character>();
                     one.Invulnerable = false;
                     one.MyStats.CurrentHP = Math.Min(one.MyStats.CurrentHP, 1);
+                    // Some resist every spell on the higher tiers.
                     one.MagicDamageMe(100000, true, GameData.DamageType.Magic, me, 0f, 100000);
+                    if (one.Alive) one.DamageMe(100000, true, GameData.DamageType.Physical, me, false, false, 100000);
                     if (!one.Alive) killed++;
                 }
                 player.CurrentHP = player.CurrentMaxHP;

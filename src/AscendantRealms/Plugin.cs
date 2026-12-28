@@ -127,6 +127,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      EnemyCurses.Tick();
      ZoneEvents.Tick();
      EnemyCamps.Tick();
+     BossLinks.Tick();
      Nemesis.Tick();
      WindUps.Tick();
      ClassCombos.Tick();
@@ -197,7 +198,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (!Input.GetKeyDown(key)) return false;
      if (activeAtlas == null) return true;
      if (activeAtlas.open) activeAtlas.CloseWithEscape();
-     else if (!activeAtlas.CloseContractBoard()) activeAtlas.CloseWellTravel();
+     else if (!activeAtlas.CloseBuilds() && !activeAtlas.CloseContractBoard()) activeAtlas.CloseWellTravel();
      return activeAtlas.escapeClosedFrame != Time.frameCount;
  }
 
@@ -226,6 +227,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
          fusion?.DrawSpellCast();
          if (!open)
          {
+             DrawSavedBuilds();
              DrawContractBoard();
              DrawWellTravel();
              DrawBossBanner();
@@ -235,6 +237,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              TierWorlds.Draw(skin, theme);
              TierTrial.Draw(skin, theme);
              EnemyCamps.Draw(skin, theme);
+             BossLinks.Draw(skin, theme);
              ClassCombos.Draw(skin, theme);
              RaidSets.Draw(skin, theme);
              ZoneEvents.Draw(skin, theme);
@@ -283,7 +286,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (!open && ExtraHotbars.Covers(position)) return true;
      var mouse = new Vector2(position.x, Screen.height - position.y);
      return open && atlas != null ? WindowBounds(out _, out _).Contains(mouse)
-         : travelButton.Contains(mouse) || travelWindow.Contains(mouse) || contractButton.Contains(mouse) || contractWindow.Contains(mouse);
+         : travelButton.Contains(mouse) || buildsButton.Contains(mouse) || buildsWindow.Contains(mouse) || travelWindow.Contains(mouse) || contractButton.Contains(mouse) || contractWindow.Contains(mouse);
  }
 
  static Vector2 ClampWindow(Vector2 position, Vector2 size) => new Vector2(

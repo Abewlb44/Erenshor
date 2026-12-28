@@ -359,7 +359,6 @@ namespace AscendantRealms
         private static string Serialize()
         {
             var text = new StringBuilder();
-            var slots = GameData.PlayerInv?.ALLSLOTS;
             foreach (var bar in bars)
             {
                 if (!bar.Root) continue;
@@ -368,16 +367,58 @@ namespace AscendantRealms
                     .Append(at.y.ToString("0.#", CultureInfo.InvariantCulture)).Append('|').Append(bar.Vertical ? 1 : 0).Append('\n');
                 foreach (var slot in bar.Slots)
                 {
-                    string entry = "-";
-                    if (slot && slot.FunctionKey >= 0) entry = "F|" + slot.FunctionKey.ToString(CultureInfo.InvariantCulture);
-                    else if (slot && slot.AssignedSpell) entry = "S|" + slot.AssignedSpell.Id;
-                    else if (slot && slot.AssignedSkill) entry = "K|" + slot.AssignedSkill.Id;
-                    else if (slot && slot.AssignedItem && slots != null && slots.IndexOf(slot.AssignedItem) is int index && index >= 0)
-                        entry = "I|" + index.ToString(CultureInfo.InvariantCulture);
-                    text.Append("slot|").Append(entry).Append('\n');
+                    text.Append("slot|").Append(EntryOf(slot)).Append('\n');
                 }
             }
             return text.ToString();
+        }
+
+        // What a hotbar slot holds, as it is written down.
+        internal static string EntryOf(Hotkeys slot)
+        {
+            if (!slot) return "-";
+            if (slot.FunctionKey >= 0) return "F|" + slot.FunctionKey.ToString(CultureInfo.InvariantCulture);
+            if (slot.AssignedSpell) return "S|" + slot.AssignedSpell.Id;
+            if (slot.AssignedSkill) return "K|" + slot.AssignedSkill.Id;
+            var slots = GameData.PlayerInv?.ALLSLOTS;
+            return slot.AssignedItem && slots != null && slots.IndexOf(slot.AssignedItem) is int index && index >= 0 ? "I|" + index.ToString(CultureInfo.InvariantCulture) : "-";
+        }
+
+        // The game's own hotbars, without the extra ones.
+        internal static IEnumerable<Hotkeys> OwnSlots => (Manager?.AllHotkeys ?? new List<Hotkeys>()).Where(slot => slot && !bars.Any(bar => bar.Slots.Contains(slot)));
+        internal static string Current => Serialize();
+
+        // For saved builds: what the hotbars held. Recharging abilities go on recharging.
+        internal static void Restore(List<string> own, string extra)
+        {
+            var waiting = new Dictionary<string, float>();
+            foreach (var slot in Manager.AllHotkeys)
+                if (slot && slot.Cooldown > 0f && EntryOf(slot) is string held && held != "-") waiting[held] = Math.Max(slot.Cooldown, waiting.TryGetValue(held, out float known) ? known : 0f);
+            var places = OwnSlots.ToArray();
+            for (int i = 0; i < Math.Min(places.Length, own.Count); i++)
+            {
+                if (EntryOf(places[i]) == own[i]) continue;
+                Clear(places[i]);
+                Fill(places[i], own[i].Split('|'), 0);
+            }
+            if (loadedPath != null && extra != Serialize())
+            {
+                string path = loadedPath;
+                foreach (var bar in bars) foreach (var slot in bar.Slots) if (slot) Clear(slot);
+                Unload();
+                loadedPath = path;
+                Read(extra.Split('\n'));
+                lastSaved = null;
+                Save();
+            }
+            foreach (var slot in Manager.AllHotkeys)
+                if (slot && waiting.TryGetValue(EntryOf(slot), out float left)) slot.Cooldown = Math.Max(slot.Cooldown, left);
+        }
+
+        private static void Clear(Hotkeys slot)
+        {
+            if (slot.AssignedItem && slot.AssignedItem.assignedHotkey == slot) slot.AssignedItem.assignedHotkey = null;
+            slot.ClearMe();
         }
 
         private static void Save()
@@ -406,9 +447,15 @@ namespace AscendantRealms
         private static void Load(string path)
         {
             if (!File.Exists(path)) { lastSaved = ""; return; }
+            Read(File.ReadAllLines(path));
+            lastSaved = Serialize();
+        }
+
+        private static void Read(string[] lines)
+        {
             Bar bar = null;
             int slotIndex = 0;
-            foreach (string line in File.ReadAllLines(path))
+            foreach (string line in lines)
             {
                 var parts = line.Split('|');
                 if (parts[0] == "bar" && parts.Length >= 4
@@ -421,32 +468,38 @@ namespace AscendantRealms
                 }
                 if (parts[0] != "slot" || bar == null || slotIndex >= bar.Slots.Count) continue;
                 var slot = bar.Slots[slotIndex++];
-                if (parts.Length < 3) continue;
+                Fill(slot, parts, 1);
+            }
+        }
+
+        // parts[at] is the kind of the entry, and what it names follows.
+        private static void Fill(Hotkeys slot, string[] parts, int at)
+        {
+            if (parts.Length < at + 2) return;
+            string named = parts[at + 1];
                 try
                 {
-                    switch (parts[1])
+                    switch (parts[at])
                     {
                         case "S":
-                            var spell = FusionGameplay.SavedHotbarSpell(parts[2]);
+                            var spell = FusionGameplay.SavedHotbarSpell(named);
                             if (spell) slot.AssignSpellFromBook(spell);
                             break;
                         case "K":
-                            var skill = GameData.SkillDatabase?.GetSkillByID(parts[2]);
+                            var skill = GameData.SkillDatabase?.GetSkillByID(named);
                             if (skill) slot.AssignSkillFromBook(skill);
                             break;
                         case "I":
                             var slots = GameData.PlayerInv?.ALLSLOTS;
-                            if (int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int item)
+                            if (int.TryParse(named, NumberStyles.None, CultureInfo.InvariantCulture, out int item)
                                 && slots != null && item >= 0 && item < slots.Count && slots[item]) slot.AssignItemFrominv(slots[item]);
                             break;
                         case "F":
-                            if (int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int task)) slot.SetHotkeyToTask(task);
+                            if (int.TryParse(named, NumberStyles.None, CultureInfo.InvariantCulture, out int task)) slot.SetHotkeyToTask(task);
                             break;
                     }
                 }
                 catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Extra hotbar slot: " + exception.Message); }
-            }
-            lastSaved = Serialize();
         }
     }
 }

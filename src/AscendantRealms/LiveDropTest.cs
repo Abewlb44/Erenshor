@@ -32,6 +32,7 @@ namespace AscendantRealms
                 .ToDictionary(parts => parts[0].Trim(), parts => parts[1].Trim(), StringComparer.OrdinalIgnoreCase);
             // Other tests measure in the areas as they are without the hosts of the tiers.
             TierLayout.PacksPausedForTest = !settings.ContainsKey("openworld");
+            BossLinks.Paused = true;
             TierWorlds.PausedForTest = !settings.TryGetValue("worlds", out var hosts) || hosts == "3";
             string output = Path.Combine(home, "ascendant-live-test-result.txt");
             File.WriteAllText(output, $"Live drop test · {DateTime.Now:u}{Environment.NewLine}");
@@ -1494,6 +1495,20 @@ namespace AscendantRealms
             if (settings.TryGetValue("openworld", out var openWorld))
             {
                 foreach (var step in OpenWorldTest.Steps(openWorld, scene, tier, player, home, harmony, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            if (settings.ContainsKey("builds"))
+            {
+                foreach (var step in SavedBuildsTest.Steps(scene, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
+            if (settings.TryGetValue("bosslinks", out var linksSetting))
+            {
+                foreach (var step in BossLinksTest.Steps(linksSetting, scene, tier, player, home, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

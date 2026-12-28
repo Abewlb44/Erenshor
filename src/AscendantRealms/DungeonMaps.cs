@@ -195,11 +195,12 @@ namespace AscendantRealms
                 || loot.ActualDrops == null || loot.ActualDropsQual == null || loot.ActualDrops.Count != loot.ActualDropsQual.Count) return;
             bool boss = DungeonClear.Boss(defeated.MyNPC, zone) && (!DungeonClear.IsRaid(zone) || RaidVows.Fights(defeated));
             if (UnityEngine.Random.value < Chance(boss, Champions.IsSecret(defeated), Champions.IsChampion(defeated))) Drop(loot, ItemOf(Any(player, RollGrade(UnityEngine.Random.value))), 1);
-            if (boss && Active?.Has(Bounty.Trophies) == true)
+            int pieces = (boss && Active?.Has(Bounty.Trophies) == true ? 1 : 0) + (BossLinks.Pays(defeated) ? 1 : 0);
+            if (pieces > 0)
             {
                 int tier = HeroicRewards.ActiveTier;
                 string source = tier >= 1 && DungeonLoot.HasTable(zone) ? LevelSync.GearScene(zone) : zone;
-                foreach (var item in AreaLoot.Pieces(source, 1, tier, player, Math.Max(1, player.Level), DungeonContracts.Grade.Veteran, () => UnityEngine.Random.Range(1, 100000)))
+                foreach (var item in AreaLoot.Pieces(source, pieces, tier, player, Math.Max(1, player.Level), DungeonContracts.Grade.Veteran, () => UnityEngine.Random.Range(1, 100000)))
                     Drop(loot, item, DungeonContracts.QualityFor(item, DungeonContracts.Grade.Veteran));
             }
         }

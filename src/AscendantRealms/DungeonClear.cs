@@ -154,6 +154,7 @@ namespace AscendantRealms
         // For dungeon runs.
         internal static bool UnclaimedLoot => HasRewards && chest != null;
         internal static bool Started => run?.HasKills == true;
+        internal static int BossKills => run == null ? 0 : ShownBossKills;
         internal static int PercentDone => run?.Percent ?? 0;
         internal static (int Bosses, int Trash) Size => run == null ? (0, 0) : (run.Bosses, run.TrashNeeded);
         internal static bool Ready(Scene scene) => run != null && sceneHandle == scene.handle && owner == GameData.PlayerStats && owner != null && zoneOwner;

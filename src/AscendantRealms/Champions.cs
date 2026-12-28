@@ -375,12 +375,13 @@ namespace AscendantRealms
         private static bool Frenzied(Character character, State state) => (state.Traits & Trait.Frenzied) != 0
             && character.MyStats.CurrentHP < character.MyStats.CurrentMaxHP * FrenzyBelow;
 
-        private static void BeforePhysical(Character __instance, ref int __0, Character __3, ref int __6) => Change(__instance, __3, ref __0, ref __6);
-        private static void BeforeMagic(Character __instance, ref int __0, Character __3, ref int __5) => Change(__instance, __3, ref __0, ref __5);
+        private static void BeforePhysical(Character __instance, ref int __0, Character __3, ref int __6) => Change(__instance, __3, ref __0, ref __6, false);
+        private static void BeforeMagic(Character __instance, ref int __0, Character __3, ref int __5) => Change(__instance, __3, ref __0, ref __5, true);
 
-        private static void Change(Character target, Character attacker, ref int damage, ref int baseDamage)
+        private static void Change(Character target, Character attacker, ref int damage, ref int baseDamage, bool magic)
         {
             if (!owner || damage <= 0 || TierBossMechanics.Resolving) return;
+            BossLinks.Change(target, attacker, ref damage, ref baseDamage, magic);
             float vow = attacker != target ? RaidVows.DamageFactor(attacker) * RaidScaling.DamageFactor(attacker) : 1f;
             if (vow != 1f)
             {

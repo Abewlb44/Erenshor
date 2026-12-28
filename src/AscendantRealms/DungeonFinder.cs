@@ -510,7 +510,7 @@ public partial class AscendantRealmsPlugin
             return (Boss: boss, Lines: lines, Loot: loot);
         }).ToArray();
         if (finderJournalTier > 0 && DungeonClear.IsDungeon(area.Scene))
-            entries = new[] { (Boss: TierWorlds.NameOf(finderJournalTier), Lines: TierWorlds.Journal(finderJournalTier, area.Scene), Loot: $"World deed, once a day here: {DungeonContracts.SealName(TierWorlds.DeedSeals(finderJournalTier), finderJournalTier)} and gold.") }.Concat(entries).ToArray();
+            entries = new[] { (Boss: TierWorlds.NameOf(finderJournalTier), Lines: TierWorlds.Journal(finderJournalTier, area.Scene).Concat(BossLinks.Journal(area.Scene, finderJournalTier)).ToArray(), Loot: $"World deed, once a day here: {DungeonContracts.SealName(TierWorlds.DeedSeals(finderJournalTier), finderJournalTier)} and gold.") }.Concat(entries).ToArray();
         float Height(string text) => journalText.CalcHeight(new GUIContent(text), width - 16);
         if (entries.Length == 0)
             Text(new Rect(40, 214, 640, 60), "Bosses appear here once you have met them in this dungeon.", detail, AtlasBoardSkin.Muted);

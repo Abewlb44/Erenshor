@@ -509,6 +509,42 @@ namespace AscendantRealms
             yield return Wait(.6f);
             GameData.PlayerControl.CurrentTarget = foe;
             void Heal() { Mend(player); foe.MyStats.CurrentHP = foe.MyStats.CurrentMaxHP; }
+            // The hotbar slots that continue a combo.
+            {
+                var places = ExtraHotbars.OwnSlots.ToArray();
+                var before = places.Select(ExtraHotbars.EntryOf).ToList();
+                var bar = FusionGameplay.ComboSpellsForTest(folk).Where((spell, i) => i % 2 == 0).Take(places.Length - 2).ToArray();
+                for (int i = 0; i < places.Length; i++) { places[i].ClearMe(); if (i < bar.Length) places[i].AssignSpellFromBook(bar[i]); }
+                yield return null;
+                var kinds = places.Select(slot => FusionGameplay.ComboKind(slot, folk)).ToArray();
+                Check(kinds.Count(one => one != null) == bar.Length && ClassCombos.Kinds(folk).All(one => kinds.Contains(one)), $"{bar.Length} keystones of every kind are on the hotbars");
+                ClassCombos.ForgetForTest();
+                Check(!ComboHighlights.Lit().Any(), "no slot glows before a combo begins");
+                foreach (var combo in ClassCombos.Of(folk))
+                {
+                    ClassCombos.ForgetForTest();
+                    for (int step = 0; step < 2; step++)
+                    {
+                        ClassCombos.Use(combo.Steps[step], foe);
+                        var sofar = combo.Steps.Take(step + 1).ToArray();
+                        var wanted = ClassCombos.Of(folk).Where(one => one.Steps.Take(step + 1).SequenceEqual(sofar)).Select(one => one.Steps[step + 1]).Distinct().ToArray();
+                        var lit = ComboHighlights.Lit().Select(one => one.Slot).ToArray();
+                        Check(lit.Length > 0 && lit.SequenceEqual(places.Where((slot, i) => kinds[i] is ClassCombos.Kind one && wanted.Contains(one))),
+                            $"{combo.Name}, after step {step + 1}: {lit.Length} slots glow ({string.Join(" or ", wanted.Select(one => ClassCombos.Word(folk, one)))})");
+                        if (step == 0) Shot(home, $"glow-{folk}-{combo.Name.Replace(" ", "")}");
+                        yield return Wait(.5f);
+                    }
+                    ClassCombos.Use(combo.Steps[2], foe);
+                    Check(!ComboHighlights.Lit().Any(), "nothing glows once it is complete");
+                    yield return Wait(1.2f);
+                }
+                ClassCombos.ForgetForTest();
+                ClassCombos.Use(ClassCombos.Of(folk)[0].Steps[0], foe);
+                bool glowed = ComboHighlights.Lit().Any();
+                yield return Wait(ClassCombos.Between + .5f);
+                Check(glowed && !ComboHighlights.Lit().Any(), "the glow ends when the combo runs out");
+                ExtraHotbars.Restore(before, ExtraHotbars.Current);
+            }
             foreach (var combo in ClassCombos.Of(folk))
             {
                 ClassCombos.ForgetForTest();

@@ -239,6 +239,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              EnemyCamps.Draw(skin, theme);
              BossLinks.Draw(skin, theme);
              ClassCombos.Draw(skin, theme);
+             ComboHighlights.Draw();
              RaidSets.Draw(skin, theme);
              ZoneEvents.Draw(skin, theme);
              WorldBoss.Draw(skin, theme);

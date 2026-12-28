@@ -167,6 +167,17 @@ namespace AscendantRealms
             return null;
         }
 
+        // Every kind of ability that continues a combo from here.
+        internal static HashSet<Kind> Next(Folk folk)
+        {
+            var next = new HashSet<Kind>();
+            if (used.Count == 0 || landing != null || Time.time - lastAt > Between) return next;
+            var combos = Of(folk);
+            for (int i = 0; i < combos.Length; i++)
+                if (Time.time >= ready[i] && used.Count < combos[i].Steps.Length && combos[i].Steps.Take(used.Count).SequenceEqual(used)) next.Add(combos[i].Steps[used.Count]);
+            return next;
+        }
+
         internal static void AfterHit(Character hit, Character attacker, int health, bool added)
         {
             if (added || used.Count == 0 && landing == null || hit == null || hit.MyStats == null || attacker == null || attacker != GameData.PlayerStats?.Myself || hit == attacker) return;

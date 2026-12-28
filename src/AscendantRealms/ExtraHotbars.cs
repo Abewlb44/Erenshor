@@ -213,7 +213,7 @@ namespace AscendantRealms
 
         // --- Handles (IMGUI) --------------------------------------------------------------------------------------------
 
-        private static Rect ScreenRect(RectTransform rect)
+        internal static Rect ScreenRect(RectTransform rect)
         {
             var canvas = RootCanvas;
             var camera = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;

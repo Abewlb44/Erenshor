@@ -11,7 +11,7 @@ public partial class AscendantRealmsPlugin
     private ClassCombos.Folk comboFolk;
     private float comboReadAt;
 
-    private static Color ComboTint(ClassCombos.Kind kind) => kind switch
+    internal static Color ComboTint(ClassCombos.Kind kind) => kind switch
     {
         ClassCombos.Kind.Open => new Color(.95f, .70f, .36f), ClassCombos.Kind.Build => new Color(.52f, .74f, .98f),
         ClassCombos.Kind.Finish => new Color(.96f, .50f, .48f), _ => new Color(.55f, .87f, .60f)

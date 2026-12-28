@@ -230,12 +230,22 @@ namespace AscendantRealms
         internal static bool WorthMore(Item item, int tier) => LeastPrice(item) > TierPrice(item, tier);
         internal static int AskingPrice(Item item, int tier) => Math.Max(TierPrice(item, tier), LeastPrice(item));
 
+        // Every fusion level asks half as much again as the one before: less than the copies it takes to fuse it.
+        internal static float FusionPrice(Item item, int quality)
+        {
+            int rank = EquipmentFusion.CanFuse(item) ? EquipmentFusion.RankOf(quality) : 0;
+            return rank <= 0 ? 1f : Mathf.Pow(1.5f, rank);
+        }
+
         private static AHItemData PremiumListing(AHItemData row)
         {
+            // The game asks one and a half times the price for any fused piece, twice for a Blessed and three times for an Ascended one.
+            if (FusionPrice(row.MyItem, row.Qual) is float fused && fused > 1f)
+                row.Greed *= fused / (row.Qual == EquipmentFusion.BlessedQuality ? 2f : row.Qual == EquipmentFusion.AscendedQuality ? 3f : 1.5f);
             if (row.MyItem != null && row.MyItem.ItemValue > 0 && row.Seller != null
                 && Offers.FirstOrDefault(one => one.Published && one.Row.itemID == row.MyItem.Id && one.Row.itemQual == row.Qual && one.Seller.SellerName == row.Seller.SimName) is Offer offer)
             {
-                row.Greed = AskingPrice(row.MyItem, offer.Tier) / (float)row.MyItem.ItemValue;
+                row.Greed = AskingPrice(row.MyItem, offer.Tier) * FusionPrice(row.MyItem, row.Qual) / row.MyItem.ItemValue;
                 return row;
             }
             row.Greed *= Premium(DungeonLoot.ItemTier(row.MyItem));

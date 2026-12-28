@@ -41,6 +41,43 @@ namespace AscendantRealms
                 Check(rows.All(row => Asked(row) >= (8000 + 4000 * (tier - 1)) * .7f), "none is nearly free");
                 foreach (var row in rows.Take(tier == 3 ? 14 : 4)) log($"    {row.MyItem.ItemName} ({row.MyItem.RequiredSlot}), {Mathf.RoundToInt(row.MyItem.ItemValue * row.Greed):N0} gold");
             }
+            // The same two pieces at every fusion level: a vanilla one from another seller, and one of the tiered stock.
+            var home1 = Offers.First(offer => offer.Tier == 3 && offer.Published);
+            var tiered = GameData.ItemDB.GetItemByID(home1.Row.itemID);
+            var plainRow = AuctionHouse.AllItems.First(row => row.Qual == 1 && row.MyItem.ItemValue > 1000 && DungeonLoot.ItemTier(row.MyItem) == 0 && EquipmentFusion.CanFuse(row.MyItem)
+                && AuctionHouse.AllData.Any(one => one.SellerName == row.Seller.SimName && !one.isPlayer));
+            var seller = AuctionHouse.AllData.First(one => one.SellerName == plainRow.Seller.SimName);
+            foreach (int quality in new[] { EquipmentFusion.BlessedQuality, EquipmentFusion.AscendedQuality })
+                Check(Mathf.Approximately(FusionPrice(tiered, quality), FusionPrice(tiered, EquipmentFusion.StandardQuality(EquipmentFusion.RankOf(quality)))), $"{EquipmentFusion.RankLabel(quality)} asks what its level says");
+            foreach (var item in new[] { plainRow.MyItem, tiered })
+            {
+                var keeper = item == tiered ? home1.Seller : seller;
+                float greed = 0f;
+                var asked = new List<int>();
+                foreach (int rank in new[] { 0, 1, 2, 3, 4, 5, 10 })
+                {
+                    int quality = EquipmentFusion.StandardQuality(rank);
+                    var row = item == tiered ? home1.Row : new AHItemSaveData(item.Id, quality, item.ItemValue);
+                    int was = row.itemQual;
+                    row.itemQual = quality;
+                    if (item != tiered) keeper.ItemsForSale.Insert(0, row);
+                    var tracked = GameData.SimMngr.FindSimplayerByName(keeper.SellerName);
+                    float usual = tracked.Greed, oldAvatar = tracked.MyAvatar != null ? tracked.MyAvatar.Greed : 0f;
+                    // Some sellers ask something else each time: one price for all of them here.
+                    tracked.Greed = 1.5f; if (tracked.MyAvatar != null) tracked.MyAvatar.Greed = 1.5f;
+                    AuctionHouse.GetItemList();
+                    var found = AuctionHouse.AllItems.First(one => one.MyItem.Id == item.Id && one.Qual == quality && one.Seller.SimName == keeper.SellerName);
+                    asked.Add(Mathf.RoundToInt(item.ItemValue * found.Greed));
+                    if (rank == 0) greed = found.Greed;
+                    else Check(Mathf.Abs(found.Greed / greed / Mathf.Pow(1.5f, rank) - 1f) < .01f, $"{item.ItemName} +{rank}: {asked.Last():N0} gold");
+                    tracked.Greed = usual; if (tracked.MyAvatar != null) tracked.MyAvatar.Greed = oldAvatar;
+                    if (item != tiered) keeper.ItemsForSale.Remove(row);
+                    row.itemQual = was;
+                }
+                log($"  {item.ItemName}, +0 +1 +2 +3 +4 +5 +10: {string.Join(", ", asked.Select(one => one.ToString("N0")))}");
+            }
+            AuctionHouse.GetItemList();
+            log($"  fused pieces of other sellers now: {string.Join("; ", AuctionHouse.AllItems.Where(row => row.Qual > 1 && EquipmentFusion.CanFuse(row.MyItem)).Take(8).Select(row => $"{row.MyItem.ItemName} +{EquipmentFusion.RankOf(row.Qual)} {Mathf.RoundToInt(row.MyItem.ItemValue * row.Greed):N0}"))}");
             // Buy one, change the tier and back: it stays sold.
             var offer1 = Offers.First(offer => offer.Tier == 3 && offer.Published);
             var listing = AuctionHouse.AllItems.First(row => row.MyItem.Id == offer1.Row.itemID);

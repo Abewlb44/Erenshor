@@ -267,6 +267,7 @@ namespace AscendantRealms
             contract.Progress = contract.Needed;
             contract.BossKills = contract.Bosses;
             var reward = DungeonContracts.RewardOf(contract, player);
+            var slotShown = DungeonContracts.PaidSlot(contract, player);
             int gold = inventory.Gold, sealsBefore = DungeonContracts.Seals, essence = EquipmentEnchantments.CountEssence(inventory);
             int items = Count(reward.Item);
             GameData.InCombat = false;
@@ -277,7 +278,8 @@ namespace AscendantRealms
             check(DungeonContracts.Seals == sealsBefore + reward.Seals, $"seals +{reward.Seals}");
             check(EquipmentEnchantments.CountEssence(inventory) == essence + reward.Essence, $"essence +{reward.Essence}");
             check(Count(reward.Item) == items + 1, $"received {reward.Item?.ItemName}");
-            check(reward.Item?.RequiredSlot == offer1.Slot, "the item is for the slot shown");
+            check(reward.Item != null && DungeonLoot.SlotFits(reward.Item.RequiredSlot, slotShown), $"the item is for the slot shown ({DungeonContracts.SlotName(slotShown)}, asked for {DungeonContracts.SlotName(offer1.Slot)})");
+            check(slotShown == offer1.Slot || AreaLoot.Piece(contract.Scene, offer1.Slot, reward.Tier, player, contract.Id, DungeonContracts.RewardLevel(contract, player), contract.Grade) == null, "another slot only when the area has nothing for that one");
 
             var grand = DungeonContracts.GrandOffer;
             check(grand != null == player.Level >= 10, "a Grand Contract is offered from level 10");

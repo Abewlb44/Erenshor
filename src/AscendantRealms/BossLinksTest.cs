@@ -51,7 +51,10 @@ namespace AscendantRealms
             me.transform.position = near + .2f * Vector3.up;
             Physics.SyncTransforms();
             foreach (var step in For(1f)) yield return step;
-            Hit(pair[0], .01f);
+            // A boss that resists the whole spell was not hurt and stays where it is, so go on until something lands.
+            int whole = pair[0].MyStats.CurrentHP, tries = 0;
+            for (; tries < 40 && pair[0].MyStats.CurrentHP >= whole; tries++) { Hit(pair[0], .01f, tries % 2 == 0); yield return null; }
+            Check(pair[0].MyStats.CurrentHP < whole, $"{Of(pair[0])} is hurt after {tries} hits");
             pair[0].MyNPC.ForceAggroOn(me);
             foreach (var step in For(2f)) yield return step;
             float apart = Vector3.Distance(pair[0].transform.position, pair[1].transform.position);

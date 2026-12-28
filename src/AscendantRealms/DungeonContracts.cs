@@ -883,6 +883,10 @@ namespace AscendantRealms
             _ => $"In {ZoneName(contract.Scene)} (Heroic Tier {TierBossMechanics.BlowTier}+), defeat {(contract.Needed > 1 ? contract.Needed + " bosses" : "a boss")} without being hit by any of their moves."
         };
 
+        // The slot of the piece a contract pays: another than its own when the area has nothing for that one.
+        internal static Item.SlotType PaidSlot(Contract contract, Stats player) =>
+            Preview(contract, player).Item is Item item && item != null && !DungeonLoot.SlotFits(item.RequiredSlot, contract.Slot) ? item.RequiredSlot : contract.Slot;
+
         internal static string SlotName(Item.SlotType slot) => slot switch
         {
             Item.SlotType.Primary => "Main hand",

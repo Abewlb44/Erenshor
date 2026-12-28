@@ -238,7 +238,7 @@ public partial class AscendantRealmsPlugin
             {
                 bool done = contract.Done;
                 string where = contract.Scene != null && contract.Scene != DungeonContracts.OfferScene ? $" · {DungeonContracts.ZoneName(contract.Scene)}" : "";
-                if (ContractRow(contract, ref y, inner, $" — {contract.State} · {DungeonContracts.SlotName(contract.Slot)}{where}",
+                if (ContractRow(contract, ref y, inner, $" — {contract.State} · {DungeonContracts.SlotName(DungeonContracts.PaidSlot(contract, player))}{where}",
                     done ? "Claim" : "Abandon", true, done ? theme.Action : theme.Tab, player))
                 {
                     if (done) DungeonContracts.Claim(contract, contractStat, out contractMessage);

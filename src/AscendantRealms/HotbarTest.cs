@@ -304,6 +304,9 @@ namespace AscendantRealms
                     var was = (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot));
                     HotbarSpell(slot) = null; HotbarSkill(slot) = skill; HotbarType(slot) = Hotkeys.HKType.Skill; HotbarName(slot) = skill.SkillName;
                     GameData.PlayerControl.CurrentTarget = null;
+                    // The real mouse crossing the slot would close the text while it is read.
+                    var pointer = UnityEngine.EventSystems.EventSystem.current;
+                    if (pointer != null) pointer.enabled = false;
                     slot.OnPointerEnter(null);
                     string alone = GameData.Misc.SpellDesc.text;
                     GameData.PlayerControl.CurrentTarget = foe;
@@ -315,6 +318,7 @@ namespace AscendantRealms
                     ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(home, $"ascendant-hotbar-{skill.Id}.png"));
                     yield return new WaitForSecondsRealtime(.4f);
                     slot.OnPointerExit(null);
+                    if (pointer != null) pointer.enabled = true;
                     (HotbarSpell(slot), HotbarSkill(slot), HotbarType(slot), HotbarName(slot)) = was;
                 }
                 player.MyInv.TwoHandPrimary = twoHands;

@@ -513,9 +513,15 @@ namespace AscendantRealms
             {
                 var places = ExtraHotbars.OwnSlots.ToArray();
                 var before = places.Select(ExtraHotbars.EntryOf).ToList();
-                var bar = FusionGameplay.ComboSpellsForTest(folk).Where((spell, i) => i % 2 == 0).Take(places.Length - 2).ToArray();
+                // As many of each kind as fit: one of each in turn.
+                places[0].ClearMe();
+                ClassCombos.Kind? KindOf(Spell spell) { places[0].AssignSpellFromBook(spell); return FusionGameplay.ComboKind(places[0], folk); }
+                var bar = FusionGameplay.ComboSpellsForTest(folk).Where(spell => spell != null).Select(spell => (Spell: spell, Kind: KindOf(spell))).Where(one => one.Kind != null)
+                    .GroupBy(one => one.Kind).SelectMany(group => group.Select((one, i) => (one.Spell, Turn: i))).OrderBy(one => one.Turn).Select(one => one.Spell).Take(places.Length - 2).ToArray();
                 for (int i = 0; i < places.Length; i++) { places[i].ClearMe(); if (i < bar.Length) places[i].AssignSpellFromBook(bar[i]); }
                 yield return null;
+                // Combos only count in a fight, and an enemy may lose interest.
+                void Fight(ClassCombos.Kind kind) { foe.MyNPC.ForceAggroOn(me); Heal(); ClassCombos.Use(kind, foe); }
                 var kinds = places.Select(slot => FusionGameplay.ComboKind(slot, folk)).ToArray();
                 Check(kinds.Count(one => one != null) == bar.Length && ClassCombos.Kinds(folk).All(one => kinds.Contains(one)), $"{bar.Length} keystones of every kind are on the hotbars");
                 ClassCombos.ForgetForTest();
@@ -525,7 +531,7 @@ namespace AscendantRealms
                     ClassCombos.ForgetForTest();
                     for (int step = 0; step < 2; step++)
                     {
-                        ClassCombos.Use(combo.Steps[step], foe);
+                        Fight(combo.Steps[step]);
                         var sofar = combo.Steps.Take(step + 1).ToArray();
                         var wanted = ClassCombos.Of(folk).Where(one => one.Steps.Take(step + 1).SequenceEqual(sofar)).Select(one => one.Steps[step + 1]).Distinct().ToArray();
                         var lit = ComboHighlights.Lit().Select(one => one.Slot).ToArray();
@@ -534,12 +540,12 @@ namespace AscendantRealms
                         if (step == 0) Shot(home, $"glow-{folk}-{combo.Name.Replace(" ", "")}");
                         yield return Wait(.5f);
                     }
-                    ClassCombos.Use(combo.Steps[2], foe);
+                    Fight(combo.Steps[2]);
                     Check(!ComboHighlights.Lit().Any(), "nothing glows once it is complete");
                     yield return Wait(1.2f);
                 }
                 ClassCombos.ForgetForTest();
-                ClassCombos.Use(ClassCombos.Of(folk)[0].Steps[0], foe);
+                Fight(ClassCombos.Of(folk)[0].Steps[0]);
                 bool glowed = ComboHighlights.Lit().Any();
                 yield return Wait(ClassCombos.Between + .5f);
                 Check(glowed && !ComboHighlights.Lit().Any(), "the glow ends when the combo runs out");

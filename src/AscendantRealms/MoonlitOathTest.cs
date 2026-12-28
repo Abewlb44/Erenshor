@@ -46,8 +46,17 @@ namespace AscendantRealms
                     if (extra > 0) { added.Add(extra); yield break; }
                 }
             }
+            // A keystone needs to see its enemy.
+            void Beside(Character one)
+            {
+                me.transform.position = one.transform.position + 2.5f * Vector3.back + .15f * Vector3.up;
+                me.transform.LookAt(new Vector3(one.transform.position.x, me.transform.position.y, one.transform.position.z));
+                Physics.SyncTransforms();
+            }
             foreach (int rank in new[] { 0, 10 })
             {
+                Beside(foe);
+                yield return null;
                 int tier = PaladinTier(rank), power = game.PaladinRoleDamage(player, art, rank);
                 game.conviction = default;
                 Full(foe); Full(second);
@@ -81,6 +90,8 @@ namespace AscendantRealms
                 game.SwearMoonlitOath(victim, 500, PaladinTier(rank), 60);
                 for (int i = 0; i < 100 && victim.Alive; i++) { victim.MyStats.CurrentHP = 1; victim.DamageMe(100000, true, GameData.DamageType.Physical, me, false, false, 100000); yield return null; }
                 Full(second);
+                Beside(second);
+                yield return null;
                 var added = new List<int>();
                 foreach (var step in rank == 0 ? Hit(second, added).Take(8) : Hit(second, added)) yield return step;
                 Check(!victim.Alive && added.Count > 0 == rank >= 4, $"rank {rank}: the oath {(added.Count > 0 ? "passes" : "does not pass")} to the next enemy");

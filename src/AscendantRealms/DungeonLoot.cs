@@ -683,21 +683,30 @@ namespace AscendantRealms
             }
         }
 
-        internal static IEnumerable<Item> AuctionStock(int tier, System.Random random)
+        // Pieces of one tier the class can wear, each for another slot and from any dungeon but the raids. One in four is a
+        // boss's; what only bosses attune or sign is not for sale.
+        internal static IEnumerable<Item> AuctionStock(int tier, int count, Class playerClass, System.Random random)
         {
             if (tier < 1 || tier > TierNames.Length) yield break;
-            // The hand-made dungeons always stock; two other dungeons a tier, so the listing stays short.
-            var generic = Tables.Where(table => table.Generic && !table.Raid).OrderBy(_ => random.Next()).Take(2);
-            foreach (var table in Tables.Where(table => !table.Generic).Concat(generic))
-            {
-                bool boss = random.Next(4) == 0;
-                var families = Enumerable.Range(0, table.Families.Length).Where(index => table.Families[index].Boss == boss).ToArray();
-                int family = families[random.Next(families.Length)];
-                int[] bossPool = boss ? BossEntries(table, family, tier, 1) : null;
-                int entry = boss ? bossPool[random.Next(bossPool.Length)] : 0;
-                var item = Drop(table, family, tier, entry);
-                if (item != null && item.ItemValue > 0) yield return item;
-            }
+            var scenes = Tables.Where(table => !table.Raid).Select(table => table.Scene).Distinct().ToArray();
+            var slots = DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).Distinct().OrderBy(_ => random.Next()).ToArray();
+            var sold = new HashSet<string>(StringComparer.Ordinal);
+            for (int pass = 0; pass < 3 && sold.Count < count; pass++)
+                foreach (var slot in slots)
+                {
+                    if (sold.Count >= count) break;
+                    var kind = random.Next(4) == 0 ? PieceKind.Boss : PieceKind.Trash;
+                    // Rather one that costs what its tier and slot say: a few are worth more than that to a vendor.
+                    Item item = null;
+                    for (int tries = 0; tries < 8; tries++)
+                    {
+                        var next = ContractPiece(scenes[random.Next(scenes.Length)], slot, tier, playerClass, random.Next(), kind);
+                        if (next == null || next.ItemValue <= 0 || sold.Contains(next.Id)) continue;
+                        if (item == null || next.ItemValue < item.ItemValue) item = next;
+                        if (!DungeonAuction.WorthMore(next, tier)) { item = next; break; }
+                    }
+                    if (item != null && sold.Add(item.Id)) yield return item;
+                }
         }
 
         private static bool Read(string value, int min, int max, out int number) =>

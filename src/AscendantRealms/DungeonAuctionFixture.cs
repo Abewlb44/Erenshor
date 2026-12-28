@@ -33,16 +33,14 @@ namespace AscendantRealms
                         throw new InvalidOperationException("Cannot change auction test tier.");
                     AuctionHouse.GetItemList();
                     var listings = AuctionHouse.AllItems.Where(row => DungeonLoot.ItemTier(row.MyItem) > 0).ToArray();
-                    Check(tier == 0 ? listings.Length == 0 : listings.Length == tier * 3
+                    Check(tier == 0 ? listings.Length == 0 : listings.Length == OfTier + (tier > 1 ? OfTierBelow : 0)
                             && listings.Max(row => DungeonLoot.ItemTier(row.MyItem)) == tier,
                         $"Active Tier {tier} listed {listings.Length} eligible dungeon items.");
                     if (tier == 1)
                     {
                         var listing = listings.First(row => !row.MyItem.RareItem);
-                        var sellersGreed = listing.Seller.MyAvatar != null ? listing.Seller.MyAvatar.Greed : listing.Seller.Greed;
-                        if (listing.Seller.MyAvatar != null || (sellersGreed != 1f && sellersGreed != 0f))
-                            Check(Mathf.Approximately(listing.Greed, sellersGreed * 2.5f * Premium(1)),
-                                "The native seller greed and 2.5× base price receive the Tier 1 premium.");
+                        Check(Math.Abs(Mathf.RoundToInt(listing.MyItem.ItemValue * listing.Greed) - AskingPrice(listing.MyItem, 1)) <= 1,
+                            "The listing asks what its tier and slot say.");
                         var row = Offers.Single(offer => offer.Row.itemID == listing.MyItem.Id);
                         var buyerSlot = new GameObject("Auction fixture row").AddComponent<AHItemSlot>();
                         try

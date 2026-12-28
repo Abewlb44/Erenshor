@@ -26,6 +26,10 @@ namespace AscendantRealms
             }
         }
 
+        // The tier the player has chosen: the towns with an auction house have none of their own.
+        private static int WorldTier => DungeonContracts.ContractTier;
+        internal const int OfTier = 10, OfTierBelow = 4;
+
         private static readonly List<Offer> Offers = new List<Offer>();
         private static readonly HashSet<string> Purchased = new HashSet<string>(StringComparer.Ordinal);
         private static string profile;
@@ -65,7 +69,7 @@ namespace AscendantRealms
                 Purchased.Clear();
             }
             if (refreshed || pendingSave >= 60f) Flush();
-            if (GameData.AuctionWindowOpen && (refreshed || shownTier != HeroicRewards.ActiveTier))
+            if (GameData.AuctionWindowOpen && (refreshed || shownTier != WorldTier))
             {
                 var ui = UnityEngine.Object.FindObjectOfType<AuctionHouseUI>();
                 if (ui == null) return;
@@ -115,8 +119,8 @@ namespace AscendantRealms
             SyncProfile();
             if (profile == null) return;
             RememberSale();
-            int tier = HeroicRewards.ActiveTier;
-            if (Offers.Any(offer => !AuctionHouse.AllData.Contains(offer.Seller))) ClearStock();
+            int tier = WorldTier;
+            if (stockTier != tier || Offers.Any(offer => !AuctionHouse.AllData.Contains(offer.Seller))) ClearStock();
             shownTier = tier;
             bool removed = false;
             if (stockTier < tier)
@@ -126,12 +130,12 @@ namespace AscendantRealms
                     .OrderBy(seller => seller.SellerName, StringComparer.Ordinal).ToArray();
                 if (sellers.Length > 0)
                 {
-                    for (int level = stockTier + 1; level <= tier; level++)
+                    for (int level = Math.Max(1, tier - 1); level <= tier; level++)
                     {
                         int seed = unchecked(cycle * 7919 + level * 3571);
                         foreach (char character in profile) seed = unchecked(seed * 31 + character);
                         var random = new System.Random(seed);
-                        foreach (var item in DungeonLoot.AuctionStock(level, random))
+                        foreach (var item in DungeonLoot.AuctionStock(level, level == tier ? OfTier : OfTierBelow, GameData.PlayerStats.CharacterClass, random))
                             Offers.Add(new Offer(sellers[random.Next(sellers.Length)], item, level));
                     }
                     stockTier = tier;
@@ -175,7 +179,7 @@ namespace AscendantRealms
             var item = ___ActiveSlot?.MyItem;
             int tier = DungeonLoot.ItemTier(item);
             if (tier == 0) return true;
-            if (tier > HeroicRewards.ActiveTier) return false;
+            if (tier > WorldTier) return false;
             if (___ActiveSlot.SellerData == null) return false;
             string sellerName = ___ActiveSlot.SellerData.SimName;
             var seller = AuctionHouse.AllData?.FirstOrDefault(candidate => candidate.SellerName == sellerName);
@@ -202,11 +206,38 @@ namespace AscendantRealms
         }
 
         private static void FilterTier() =>
-            AuctionHouse.AllItems?.RemoveAll(row => DungeonLoot.ItemTier(row.MyItem) > HeroicRewards.ActiveTier);
+            AuctionHouse.AllItems?.RemoveAll(row => DungeonLoot.ItemTier(row.MyItem) > WorldTier);
 
         internal static float Premium(int tier) => tier <= 0 ? 1f : 1.20f + .05f * tier;
+
+        // What the auction house asks for its own tiered pieces, by tier, slot and whether a boss drops it. The vanilla pieces they are
+        // built from are worth anything from a few coins to a fortune. Their value itself stays: a vendor pays by it.
+        private const float VendorShare = .65f;
+        private static int TierPrice(Item item, int tier)
+        {
+            float slot = item.RequiredSlot switch
+            {
+                Item.SlotType.Primary => 1.5f, Item.SlotType.PrimaryOrSecondary => 1.4f, Item.SlotType.Secondary => 1.2f, Item.SlotType.Chest => 1.2f,
+                Item.SlotType.Head => 1f, Item.SlotType.Leg => 1f, _ => .8f
+            };
+            // Up to a tenth more or less, always the same for one piece.
+            int own = 0;
+            foreach (char letter in item.Id) own = (own * 31 + letter) % 201;
+            return Mathf.RoundToInt((8000f + 4000f * tier) * slot * (item.RareItem ? 3f : 1f) * (.9f + own * .001f) / 10f) * 10;
+        }
+        // Never so little that a vendor would pay more for it.
+        private static int LeastPrice(Item item) => Mathf.CeilToInt(item.ItemValue * VendorShare * 1.15f);
+        internal static bool WorthMore(Item item, int tier) => LeastPrice(item) > TierPrice(item, tier);
+        internal static int AskingPrice(Item item, int tier) => Math.Max(TierPrice(item, tier), LeastPrice(item));
+
         private static AHItemData PremiumListing(AHItemData row)
         {
+            if (row.MyItem != null && row.MyItem.ItemValue > 0 && row.Seller != null
+                && Offers.FirstOrDefault(one => one.Published && one.Row.itemID == row.MyItem.Id && one.Row.itemQual == row.Qual && one.Seller.SellerName == row.Seller.SimName) is Offer offer)
+            {
+                row.Greed = AskingPrice(row.MyItem, offer.Tier) / (float)row.MyItem.ItemValue;
+                return row;
+            }
             row.Greed *= Premium(DungeonLoot.ItemTier(row.MyItem));
             return row;
         }

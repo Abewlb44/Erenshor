@@ -1508,6 +1508,13 @@ namespace AscendantRealms
                 yield break;
             }
 
+            if (settings.ContainsKey("auction"))
+            {
+                foreach (var step in DungeonAuction.Steps(player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             if (settings.ContainsKey("builds"))
             {
                 foreach (var step in SavedBuildsTest.Steps(scene, player, home, log, Check)) yield return step;

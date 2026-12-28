@@ -538,10 +538,12 @@ namespace AscendantRealms
                         Check(lit.Length > 0 && lit.SequenceEqual(places.Where((slot, i) => kinds[i] is ClassCombos.Kind one && wanted.Contains(one))),
                             $"{combo.Name}, after step {step + 1}: {lit.Length} slots glow ({string.Join(" or ", wanted.Select(one => ClassCombos.Word(folk, one)))})");
                         if (step == 0) Shot(home, $"glow-{folk}-{combo.Name.Replace(" ", "")}");
-                        yield return Wait(.5f);
+                        // Game time: a slow picture must not make two uses count as one.
+                        yield return new WaitForSeconds(.5f);
                     }
+                    int uses = ClassCombos.UsesForTest;
                     Fight(combo.Steps[2]);
-                    Check(!ComboHighlights.Lit().Any(), "nothing glows once it is complete");
+                    Check(!ComboHighlights.Lit().Any(), $"{combo.Name}: nothing glows once it is complete (the last ability {(ClassCombos.UsesForTest == uses + 1 ? "counted" : "was ignored")}; {ClassCombos.Status()})");
                     yield return Wait(1.2f);
                 }
                 ClassCombos.ForgetForTest();

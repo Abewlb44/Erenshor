@@ -28,16 +28,17 @@ namespace AscendantRealms
                 var area = ExtraHotbars.ScreenRect(place);
                 bool ready = slot.Cooldown <= 0f;
                 var tint = AscendantRealmsPlugin.ComboTint(kind);
-                float strength = ready ? .7f + .3f * beat : .28f;
-                if (ready)
-                {
-                    float wide = 3f + 3f * beat;
-                    Frame(new Rect(area.x - wide, area.y - wide, area.width + 2f * wide, area.height + 2f * wide), tint, .4f * strength, wide);
-                }
-                Frame(area, tint, strength, 3f);
+                // Sized by the slot, so that it stands out from the gold frames on every screen.
+                float unit = Mathf.Max(2f, area.width / 22f);
+                if (!ready) { Frame(area, tint, .4f, unit * .6f); continue; }
+                Frame(Grown(area, unit * (1.5f + beat)), tint, .3f + .2f * beat, unit * (1.5f + beat));
+                GUI.DrawTexture(area, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, new Color(tint.r, tint.g, tint.b, .1f + .16f * beat), 0f, 4f);
+                Frame(area, tint, 1f, unit);
+                Frame(Grown(area, unit * .4f), Color.white, .45f + .5f * beat, unit * .4f);
             }
         }
 
+        private static Rect Grown(Rect area, float by) => new Rect(area.x - by, area.y - by, area.width + 2f * by, area.height + 2f * by);
         private static void Frame(Rect area, Color tint, float alpha, float wide) =>
             GUI.DrawTexture(area, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, new Color(tint.r, tint.g, tint.b, alpha), wide, 4f);
     }

@@ -74,7 +74,7 @@ namespace AscendantRealms
             log($"  {more} with more health, {plain} without");
             bool open = tier == 0 && TravelZones.Find(scene)?.Kind == TravelZones.Category.World;
             check(odd == 0 && (open ? more > 0 : more == 0 && plain > 0), $"{scene} at tier {tier}: {more} enemies have {More:0.0} times their health, {plain} their own, {odd} something else");
-            if (tier != 0) yield break;
+            if (tier != 0 && !DungeonHealth.Dungeon(scene)) yield break;
             // Setting the tier again used to take the game's own share away from every enemy that was already there.
             var before = foes.Where(npc => npc != null).Select(npc => (Npc: npc, Health: npc.GetComponent<Stats>().CurrentMaxHP)).ToArray();
             var again = AccessTools.Method("ErenshorDifficultyMod.MainPlugin:RescaleWorldNPCsAfterProfileLoad");
@@ -142,6 +142,10 @@ namespace AscendantRealms
             // Without a memory of the engine yet, it will remember the health with the share on it.
             if (stats == null || __state <= 0 || snapshot == null || __instance.GetComponent(snapshot) == null) return;
             Given.GetOrCreateValue(stats).Times = stats.BaseHP / (float)__state;
+            // On Heroic Tiers the tier's own health takes its place in dungeons. It used to depend on how fast the area loaded
+            // whether an enemy had both, and more than twice the health.
+            if (HeroicRewards.ActiveTier > 0 && Dungeon(__instance.gameObject.scene.name) && DungeonClear.Combatant(__instance) && !__instance.name.StartsWith("Trial of ", StringComparison.Ordinal))
+                stats.BaseHP = stats.CurrentMaxHP = stats.CurrentHP = __state;
         }
 
         internal static float LostShare(Stats stats, NPC npc) => npc != null && HeroicRewards.ActiveTier == 0 && !npc.SimPlayer

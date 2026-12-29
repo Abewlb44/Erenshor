@@ -132,6 +132,16 @@ namespace AscendantRealms
         internal static float Harder(int level) => level >= Target ? 1f : Mathf.Max(1f, DamageAt(Target) / DamageAt(level));
         internal static float Tougher(int level) => level >= Target ? 1f : Mathf.Max(1f, HealthAt(Target) / HealthAt(level));
 
+        // Early dungeons have more health than the game gave them; a synced enemy has that of its new level.
+        private static float Tougher(Stats enemy)
+        {
+            int level = RealLevel(enemy);
+            var npc = enemy.GetComponent<NPC>();
+            float more = DungeonHealth.More(npc);
+            return more <= 1f ? Tougher(level) : Mathf.Max(1f, Tougher(level) * DungeonHealth.At(Target, DungeonClear.Boss(npc, npc.gameObject.scene.name)) / more);
+        }
+        internal static float TougherForTest(Stats enemy) => Tougher(enemy);
+
         // --- Fights -----------------------------------------------------------------------------------------------------------
 
         // The player, their group and their pets, on this player's own game.
@@ -159,7 +169,7 @@ namespace AscendantRealms
             {
                 hit = new Hit { Set = true, Before = weakened, BeforeShare = weakening, BeforeChanged = changed };
                 weakened = target.MyStats;
-                weakening = 1f / Tougher(RealLevel(target.MyStats));
+                weakening = 1f / Tougher(target.MyStats);
                 changed = false;
             }
             else if (Foe(attacker) && Mine(target))
@@ -245,7 +255,7 @@ namespace AscendantRealms
         }
 
         // How much of the player's hit on this enemy counts against its health, 1 when it is not synced.
-        internal static float ShareOf(Character target) => Active && Foe(target) ? 1f / Tougher(RealLevel(target.MyStats)) : 1f;
+        internal static float ShareOf(Character target) => Active && Foe(target) ? 1f / Tougher(target.MyStats) : 1f;
 
         // For damage dealt straight to an enemy's health.
         internal static bool Drain(Character target, int amount, GameData.DamageType type)

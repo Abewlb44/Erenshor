@@ -194,7 +194,9 @@ namespace AscendantRealms
         internal static bool Synced(Contract contract) => contract.Scene != null && LevelSync.IsOutgrown(contract.Scene)
             && (active.Contains(contract) && contract.Started ? !contract.Outgrown : LevelSync.Active);
 
-        internal static int SwiftLimit(Contract contract) => contract.Minutes > 0 ? contract.Minutes : contract.Grade == Grade.Impossible ? 12 : 20;
+        internal static int SwiftLimit(Contract contract) => (contract.Minutes > 0 ? contract.Minutes : contract.Grade == Grade.Impossible ? 12 : 20)
+            // Bosses with much more health take longer.
+            + (DungeonHealth.Of(contract.Scene).Boss > 1.5f ? 2 : 0);
         private static readonly System.Random scrollRoll = new System.Random();
         internal static int RandomScrollStat() { lock (scrollRoll) return scrollRoll.Next(FusionGameplay.StatScrollStats); }
         private static float RandomScrollChance() { lock (scrollRoll) return (float)scrollRoll.NextDouble(); }

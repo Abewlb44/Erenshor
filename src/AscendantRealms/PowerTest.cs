@@ -32,6 +32,72 @@ namespace AscendantRealms
             __0 = 0;
         }
 
+        // pace=1 in the live test: how long the ordinary enemies and the bosses of this place last against the whole hotbar.
+        internal static IEnumerable<object> Pace(string scene, Stats player, Harmony harmony, Action<string> log, Action<bool, string> Check)
+        {
+            Champions.Paused = ZoneEvents.Paused = true;
+            var me = player.Myself;
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Stats), nameof(Stats.ReduceHP)), prefix: new HarmonyMethod(typeof(PowerTest), nameof(Hurt)) { priority = Priority.First });
+            me.Invulnerable = false;
+            var all = UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => npc.gameObject.scene.name == scene && DungeonClear.Combatant(npc) && npc.GetComponent<Character>() is Character one
+                && one.Alive && !one.Invulnerable && one.MyStats != null && one.MyStats.CurrentMaxHP > 0).ToArray();
+            var bosses = all.Where(npc => DungeonClear.Boss(npc, scene)).GroupBy(npc => npc.NPCName).Select(group => group.First()).ToArray();
+            var common = all.Where(npc => !DungeonClear.Boss(npc, scene)).ToArray();
+            int Health(NPC npc) => npc.GetComponent<Stats>().CurrentMaxHP;
+            log($"  level {player.Level}: health {player.CurrentMaxHP:N0}, strength {player.GetCurrentStr()}; {common.Length} ordinary enemies of level {string.Join("/", common.Select(npc => npc.GetComponent<Stats>().Level).Distinct().OrderBy(level => level))}, "
+                + $"{string.Join("/", common.Select(Health).Distinct().OrderBy(health => health).Select(health => health.ToString("N0")))} health; bosses {string.Join(", ", bosses.Select(npc => $"{npc.NPCName} {npc.GetComponent<Stats>().Level} ({Health(npc):N0})"))}");
+            foreach (var one in all) one.enabled = false;
+            var results = new List<(bool Boss, float Kill)>();
+            foreach (var npc in common.GroupBy(npc => npc.NPCName).Select(group => group.First()).OrderBy(Health).Where((_, i) => i % 2 == 0).Take(4).Concat(bosses.Take(3)))
+            {
+                bool boss = bosses.Contains(npc);
+                var foe = npc.GetComponent<Character>();
+                npc.enabled = true;
+                yield return null;
+                int full = foe.MyStats.CurrentMaxHP;
+                long dealt = 0;
+                npc.GetComponent<NavMeshAgent>()?.Warp(me.transform.position + me.transform.forward * 2f);
+                yield return null;
+                npc.ForceAggroOn(me);
+                foe.MyStats.CurrentHP = full;
+                hurt = 0; measuring = true;
+                float began = Time.time, press = 0f, lasts = boss ? 24f : 14f;
+                int key = 0;
+                while (foe != null && foe.Alive && Time.time - began < lasts)
+                {
+                    dealt += Math.Max(0, full - foe.MyStats.CurrentHP);
+                    foe.MyStats.CurrentHP = full;
+                    var toward = Vector3.ProjectOnPlane(foe.transform.position - me.transform.position, Vector3.up);
+                    if (toward.sqrMagnitude > .01f) me.transform.rotation = Quaternion.LookRotation(toward);
+                    GameData.PlayerControl.CurrentTarget = foe;
+                    if (!GameData.Autoattacking) GameData.PlayerCombat.ForceAttackOn();
+                    if (toward.magnitude > 2.6f) npc.GetComponent<NavMeshAgent>()?.Warp(me.transform.position + me.transform.forward * 1.6f);
+                    player.CurrentMana = Math.Max(player.CurrentMana, player.GetCurrentMaxMana() / 2);
+                    if (Time.time >= press)
+                    {
+                        press = Time.time + .15f;
+                        var keys = GameData.GM.HKManager.AllHotkeys.Where(one => one != null && (one.AssignedSpell != null || one.AssignedSkill != null)).ToArray();
+                        if (keys.Length > 0) keys[key++ % keys.Length].DoHotkeyTask();
+                    }
+                    yield return null;
+                }
+                float took = Time.time - began;
+                bool killed = foe == null || !foe.Alive;
+                if (killed) dealt += full;
+                measuring = false;
+                GameData.PlayerCombat.ForceAttackOff();
+                float kill = took * full / Math.Max(1L, dealt);
+                results.Add((boss, kill));
+                log($"    {(boss ? "boss" : "ordinary")} {npc?.NPCName} level {foe?.MyStats.Level}, {full:N0} health: {kill:0.0} s at {dealt / took:N0} damage a second, takes {hurt / took:N0} a second ({hurt / took * kill / player.CurrentMaxHP:P0} of your health for the kill){(killed ? ", died in one blow" : "")}");
+                if (npc != null) { npc.enabled = false; npc.GetComponent<NavMeshAgent>()?.Warp(me.transform.position + me.transform.right * 40f); }
+                yield return new WaitForSecondsRealtime(.4f);
+            }
+            foreach (var one in all) if (one != null) one.enabled = true;
+            float Mean(bool boss) => results.Where(one => one.Boss == boss).Select(one => one.Kill).DefaultIfEmpty(0f).Average();
+            log($"  on average: ordinary {Mean(false):0.0} s, boss {Mean(true):0.0} s");
+            Check(results.Any(one => !one.Boss) && results.All(one => one.Kill < 1500f), $"{results.Count} enemies were measured");
+        }
+
         internal static IEnumerable<object> Steps(string scene, Stats player, Harmony harmony, Action<string> log, Action<bool, string> Check)
         {
             Champions.Paused = ZoneEvents.Paused = true;

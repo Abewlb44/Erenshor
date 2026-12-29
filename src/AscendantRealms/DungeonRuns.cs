@@ -296,13 +296,13 @@ namespace AscendantRealms
                 if (all.Count < 2) { if (run.Trial != null) DungeonTrials.NoRush(run.Trial); End("Fewer than two bosses are here now: no boss rush."); return; }
                 foreach (var one in all) bosses.Enqueue(one);
                 run.Total = all.Count;
-                (run.Gold, run.Silver) = RushTimes(run.Total);
+                (run.Gold, run.Silver) = Longer(RushTimes(run.Total), scene.name, run.Total, 0);
             }
             else
             {
                 var (count, trash) = DungeonClear.Size;
                 run.Total = 100;
-                (run.Gold, run.Silver) = ClearTimes(count, trash);
+                (run.Gold, run.Silver) = Longer(ClearTimes(count, trash), scene.name, count, trash);
             }
             run.Phase = Phase.Running;
             run.Since = Time.unscaledTime;
@@ -311,6 +311,14 @@ namespace AscendantRealms
             if (run.Map != null) { UpdateSocialLog.LogAdd($"The map is open. Clear the dungeon; {(run.Map.Deaths == 1 ? "one death closes" : run.Map.Deaths + " deaths close")} it.", "yellow"); return; }
             TierBossMechanics.Announce("Go!", AtlasBoardSkin.Gold);
             UpdateSocialLog.LogAdd($"The clock is running. Gold: {ContractTracker.Clock(run.Gold)}, silver: {ContractTracker.Clock(run.Silver)}.", "yellow");
+        }
+
+        // Where enemies have more health, the clock allows for it.
+        private static (float Gold, float Silver) Longer((float Gold, float Silver) times, string scene, int bosses, int trash)
+        {
+            var (common, boss) = DungeonHealth.Of(scene);
+            float more = Mathf.Ceil((8f * (boss - 1f) * bosses + 2f * (common - 1f) * trash) / 15f) * 15f;
+            return (times.Gold + more, times.Silver + more * 1.4f);
         }
 
         internal static (float Gold, float Silver) ClearTimes(int count, int trash)

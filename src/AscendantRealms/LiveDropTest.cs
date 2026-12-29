@@ -1586,9 +1586,9 @@ namespace AscendantRealms
             }
 
             // power=1: the character of the save against enemies of its own level. See PowerTest.cs.
-            if (settings.ContainsKey("power"))
+            if (settings.ContainsKey("power") || settings.ContainsKey("pace"))
             {
-                foreach (var step in PowerTest.Steps(scene, player, harmony, log, Check)) yield return step;
+                foreach (var step in settings.ContainsKey("pace") ? PowerTest.Pace(scene, player, harmony, log, Check) : PowerTest.Steps(scene, player, harmony, log, Check)) yield return step;
                 log($"RESULT: {pass} passed, {fail} failed");
                 yield break;
             }

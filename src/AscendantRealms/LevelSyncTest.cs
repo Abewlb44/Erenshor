@@ -49,7 +49,7 @@ namespace AscendantRealms
             var foe = Next();
             if (foe == null) { Check(false, "no enemy to test on"); yield break; }
             int level = foe.MyStats.Level;
-            log($"Enemy {foe.MyStats.MyName} level {level}, health {foe.MyStats.CurrentMaxHP}: {LevelSync.Tougher(level):0.0} times tougher, {LevelSync.Harder(level):0.0} times harder");
+            log($"Enemy {foe.MyStats.MyName} level {level}, health {foe.MyStats.CurrentMaxHP}: {LevelSync.TougherForTest(foe.MyStats):0.0} times tougher, {LevelSync.Harder(level):0.0} times harder");
 
             // The player's hits: the same size, a smaller share of the enemy's health.
             int great = foe.MyStats.CurrentMaxHP;
@@ -107,7 +107,7 @@ namespace AscendantRealms
             log($"  hits {plainShown:0} -> {syncShown:0}, health lost {plainLost:0} -> {syncLost:0}; hurt {plainHurt:0.0} -> {syncHurt:0.0}, by a real one {genuine:0.0}; by spells {syncMagic:0.0}, by a real one {genuineMagic:0.0}");
             Check(Mathf.Abs(plainLost / plainShown - 1f) < .05f, "off: an enemy loses what the hit says");
             Check(Mathf.Abs(syncShown / plainShown - 1f) < .15f, "on: hits show the same damage");
-            Check(Mathf.Abs(syncLost / syncShown * LevelSync.Tougher(level) - 1f) < .05f, "on: they take the share of an enemy of your level");
+            Check(Mathf.Abs(syncLost / syncShown * LevelSync.TougherForTest(foe.MyStats) - 1f) < .05f, "on: they take the share of an enemy of your level");
             Check(plainHurt > 0f && syncHurt > plainHurt * 2f && Mathf.Abs(syncHurt / genuine - 1f) < .15f, "on: enemies hit as hard as a real one of your level");
             Check(syncMagic > 0f && syncMagic < genuineMagic * 1.15f, "on: their spells hit no harder than a real one's");
             Check(foe.MyStats.Level == level && LevelSync.Clean, "the enemy keeps its own level");
@@ -115,7 +115,7 @@ namespace AscendantRealms
             float before = foe.MyStats.CurrentHP;
             foe.MyStats.CurrentHP = 1000000;
             LevelSync.Drain(foe, 10000, GameData.DamageType.Magic);
-            Check(Mathf.Abs((1000000 - foe.MyStats.CurrentHP) * LevelSync.Tougher(level) / 10000f - 1f) < .05f, "echo damage follows too");
+            Check(Mathf.Abs((1000000 - foe.MyStats.CurrentHP) * LevelSync.TougherForTest(foe.MyStats) / 10000f - 1f) < .05f, "echo damage follows too");
             foe.MyStats.CurrentHP = (int)before;
 
             // Death pays by the player's level only while it is on.

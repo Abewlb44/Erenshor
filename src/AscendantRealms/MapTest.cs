@@ -119,7 +119,7 @@ namespace AscendantRealms
             int own = DungeonTwists.MaskFor(scene) & (DungeonTwists.Bit(DungeonTwists.Twist.Fortified) | DungeonTwists.Bit(DungeonTwists.Twist.Tyrannical));
             var full = new DungeonMaps.Map
             {
-                Scene = scene, Grade = 2, Curses = Curse.Stalwart, Bounties = Bounty.Hoard | Bounty.Riches | Bounty.Veins | Bounty.Seals | Bounty.Favour | Bounty.Generous | Bounty.Atlas | Bounty.Trophies,
+                Scene = scene, Grade = 2, Curses = Curse.Stalwart, Bounties = Bounty.Hoard | Bounty.Riches | Bounty.Veins | Bounty.Seals | Bounty.Scribe | Bounty.Masterwork | Bounty.Atlas | Bounty.Trophies,
                 Dangers = (Danger)own | Danger.Crowned | Danger.Parched | Danger.Moonless | Danger.Frail | Danger.Leaden | Danger.Haunted
             };
             foreach (var step in Open(full)) yield return step;
@@ -130,15 +130,11 @@ namespace AscendantRealms
             Check(DungeonTwists.Mask == own && DungeonRuns.Curses == Curse.Stalwart, $"its twists and curses are on ({DungeonTwists.Names(DungeonTwists.Mask)}, {DungeonRuns.Curses})");
             Check(Mathf.Abs(DungeonTwists.ChampionChance(usualChance) - usualChance * 3f) < .001f, $"champions x{DungeonTwists.ChampionChance(usualChance) / usualChance:0.0}");
             Check(RenderSettings.fog && RenderSettings.fogEndDistance < 30f, "Moonless: darkness closes in");
-            Check(BossBoons.Offer?.Count == 4 && BossBoons.Picks == 2, "Favour and Generous: a boon at the door, two of four");
-            BossBoons.Choose(BossBoons.Offer[0]);
-            if (BossBoons.Offer != null) BossBoons.Choose(BossBoons.Offer[0]);
-            BossBoons.HoldForTest();
+            Check(DungeonMaps.Scrolls(full) == 4 && DungeonMaps.Prize(full).Rank == 9, "Scribe and Masterwork: a fourth scroll, and the best piece at +9");
             player.CurrentHP = 10;
             player.HealMe(100);
             Check(player.CurrentHP == 70, $"Parched: 100 healing restores {player.CurrentHP - 10}");
             player.CurrentHP = player.CurrentMaxHP;
-            BoonPanel.ShowForTest(false);
             GameData.InCombat = true;
             float limit = Time.time + 9f;
             var bombs = (System.Collections.ICollection)AccessTools.Field(typeof(EnemyCurses), "Bombs").GetValue(null);
@@ -159,9 +155,13 @@ namespace AscendantRealms
             yield return null; yield return null;
             DungeonRuns.PretendDead = false;
             yield return null;
+            Check(BossBoons.Offer == null && BossBoons.Waiting == 0 && BossBoons.Mine.Count == 0, "the fallen boss offers no boon");
             Check(DungeonRuns.Now.Deaths == 1 && DungeonRuns.Stage == DungeonRuns.Phase.Running, "one death of three is not the end");
             int seals = DungeonContracts.SealsAt(tier), mapsBefore = DungeonMaps.Held(bags).Length, handed = DungeonRuns.Coins;
             var due = DungeonMaps.Pay(full, tier, player.Level);
+            // Rewards of earlier runs may still be waiting.
+            var waiting = (List<(Item Item, int Quality)>)AccessTools.Field(typeof(DungeonRuns), "waiting").GetValue(null);
+            int older = waiting.Count;
             limit = Time.realtimeSinceStartup + 75f;
             for (int turn = 0; Time.realtimeSinceStartup < limit && DungeonRuns.Stage == DungeonRuns.Phase.Running; turn++)
             {
@@ -170,7 +170,7 @@ namespace AscendantRealms
             }
             Check(DungeonRuns.Stage == DungeonRuns.Phase.Over, "a full clear finishes the map");
             Check(DungeonContracts.SealsAt(tier) == seals + due.Seals, $"it pays the seals shown (+{due.Seals})");
-            var waiting = (List<(Item Item, int Quality)>)AccessTools.Field(typeof(DungeonRuns), "waiting").GetValue(null);
+            waiting = waiting.Skip(older).ToList();
             log("  rewards: " + string.Join(", ", waiting.Select(entry => $"{entry.Item.ItemName} ({entry.Quality})")));
             Check(waiting.Count(entry => !entry.Item.Stackable && !DungeonMaps.IsMap(entry.Item)) >= 8 && waiting.Any(entry => entry.Item.Id == EquipmentEnchantments.EssenceId && entry.Quality == due.Essence), $"with eight pieces and {due.Essence} essence");
             var found = DungeonMaps.Held(bags).Select(slot => DungeonMaps.Read(slot.MyItem.Id)).Concat(waiting.Select(entry => DungeonMaps.Read(entry.Item.Id))).Where(one => one != null).ToArray();
@@ -195,7 +195,7 @@ namespace AscendantRealms
             seals = DungeonContracts.SealsAt(tier);
             var harsh = new DungeonMaps.Map { Scene = scene, Grade = 0, Dangers = Danger.Unforgiving | Danger.Frail, Bounties = Bounty.Seals };
             foreach (var step in Open(harsh)) yield return step;
-            Check(BossBoons.Mine.Count == 0 && BossBoons.Offer == null, "without Favour, no boon at the door");
+            Check(BossBoons.Mine.Count == 0 && BossBoons.Offer == null, "no boon at the door");
             DungeonRuns.PretendDead = true;
             yield return null; yield return null;
             DungeonRuns.PretendDead = false;

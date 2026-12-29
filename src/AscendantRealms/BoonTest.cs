@@ -65,6 +65,10 @@ namespace AscendantRealms
             var active = SceneManager.GetActiveScene();
             bool reaver = FusionGameplay.IsReaver(player), paladin = FusionGameplay.IsPaladin(player), druid = WorldrootGameplay.IsDruid(player);
             FusionGameplay.BoonLearnForTest();
+            BossBoons.HoldForTest();
+            BossBoons.BossFell("Nobody");
+            Check(BossBoons.Offer == null && BossBoons.Waiting == 0 && BossBoons.Mine.Count == 0, "in the game itself a fallen boss offers no boons");
+            BossBoons.Offers = true;
             BossBoons.ExactForTest = true;
 
             // --- Offers ----------------------------------------------------------------------------------------------------------

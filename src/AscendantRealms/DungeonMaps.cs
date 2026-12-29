@@ -23,7 +23,7 @@ namespace AscendantRealms
             Crowned = 64, Parched = 128, Moonless = 256, Frail = 512, Leaden = 1024, Haunted = 2048, Unforgiving = 4096
         }
         [Flags]
-        internal enum Bounty { None = 0, Hoard = 1, Riches = 2, Veins = 4, Seals = 8, Favour = 16, Generous = 32, Atlas = 64, Trophies = 128 }
+        internal enum Bounty { None = 0, Hoard = 1, Riches = 2, Veins = 4, Seals = 8, Scribe = 16, Masterwork = 32, Atlas = 64, Trophies = 128 }
 
         internal const string Prefix = "ar_dungeon_map_";
         internal const int TwistBits = 63, Lives = 3, Grades = 3;
@@ -48,8 +48,8 @@ namespace AscendantRealms
             (Bounty.Riches, "Enemies carry three times the gold."),
             (Bounty.Veins, "The map's chest holds two and a half times the essence."),
             (Bounty.Seals, "Clearing the map pays twice the seals."),
-            (Bounty.Favour, "You choose a boon as soon as you enter."),
-            (Bounty.Generous, "Each boss offers four boons, and you take two."),
+            (Bounty.Scribe, "The map's chest holds one more stat scroll."),
+            (Bounty.Masterwork, "The best piece in the map's chest is one rank higher."),
             (Bounty.Atlas, "Clearing it reveals another map, one grade higher."),
             (Bounty.Trophies, "Every boss drops one more piece of this dungeon's gear.")
         };
@@ -275,12 +275,10 @@ namespace AscendantRealms
         internal static float Healing => Active?.Has(Danger.Parched) == true ? ParchedHealing : 1f;
         internal static float HealthFactor => Active?.Has(Danger.Frail) == true ? FrailHealth : 1f;
         internal static float Recharge => Active?.Has(Danger.Leaden) == true ? LeadenRecharge : 1f;
-        internal static bool Generous => Active?.Has(Bounty.Generous) == true;
         internal static float ChampionFactor => Active?.Has(Danger.Crowned) == true ? CrownedChance : 1f;
         internal static float GoldFactor => Active?.Has(Bounty.Riches) == true ? RichesGold : 1f;
 
         private static float health = 1f, hauntAt;
-        private static Map favoured;
         private static (bool On, FogMode Mode, float Density, float Start, float End, Color Color, int Scene)? fog;
 
         internal static void Tick()
@@ -290,12 +288,7 @@ namespace AscendantRealms
             var map = Active;
             if (HealthFactor != health) { health = HealthFactor; player.CalcStats(); }
             Darken(map?.Has(Danger.Moonless) == true);
-            if (map == null) { favoured = null; return; }
-            if (map.Has(Bounty.Favour) && !ReferenceEquals(favoured, map) && DungeonRuns.Going && BossBoons.Here)
-            {
-                favoured = map;
-                BossBoons.Grant("The map favours you.");
-            }
+            if (map == null) return;
             if (!map.Has(Danger.Haunted) || DungeonRuns.Stage != DungeonRuns.Phase.Running) return;
             if (!GameData.InCombat) { hauntAt = Mathf.Max(hauntAt, Time.time + 3f); return; }
             if (Time.time < hauntAt || !player.Myself.Alive) return;
@@ -337,13 +330,9 @@ namespace AscendantRealms
         }
 
         // On top of that every chest holds stat scrolls and one piece better than its others.
-        internal static int Scrolls(Map map) => map.Grade + 1;
-        internal static (DungeonContracts.Grade Grade, int Rank) Prize(Map map) => map.Grade switch
-        {
-            0 => (DungeonContracts.Grade.Elite, 4),
-            1 => (DungeonContracts.Grade.Impossible, 6),
-            _ => (DungeonContracts.Grade.Impossible, 8)
-        };
+        internal static int Scrolls(Map map) => map.Grade + 1 + (map.Has(Bounty.Scribe) ? 1 : 0);
+        internal static (DungeonContracts.Grade Grade, int Rank) Prize(Map map) =>
+            (map.Grade == 0 ? DungeonContracts.Grade.Elite : DungeonContracts.Grade.Impossible, 4 + 2 * map.Grade + (map.Has(Bounty.Masterwork) ? 1 : 0));
 
         internal static List<(Item Item, int Quality)> Chest(Map map, string source, int tier, Stats player, int level)
         {

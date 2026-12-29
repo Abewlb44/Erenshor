@@ -8,6 +8,8 @@ using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
+    // Not offered any more: they made characters too strong. The raid sets still hear of hits, heals and kills from here, and
+    // the raid vault of fallen bosses.
     // Boss boons: the first time each boss of a dungeon or raid falls, the player chooses one of three powers. They last until
     // the area is left or reset. Some are for everyone, some for a class or for one of the character's own keystones, some
     // are pacts with a price, and a few only show up once two others are held.
@@ -140,8 +142,11 @@ namespace AscendantRealms
             if (weaker) GameData.PlayerStats?.CalcStats();
         }
 
+        // Only the live test turns them on.
+        internal static bool Offers;
         internal static void Grant(string why)
         {
+            if (!Offers) return;
             waiting++;
             if (offer == null) Deal();
             if (offer != null && why != null) UpdateSocialLog.LogAdd($"{why} Choose a boon: it lasts until you leave.", "yellow");
@@ -207,7 +212,7 @@ namespace AscendantRealms
             return made.OrderBy(_ => UnityEngine.Random.value).ToList();
         }
 
-        private static int Size => Has(Boon.GreedyBargain) || DungeonMaps.Generous ? 4 : 3;
+        private static int Size => Has(Boon.GreedyBargain) ? 4 : 3;
 
         private static void Deal()
         {

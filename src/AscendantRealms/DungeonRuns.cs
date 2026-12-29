@@ -468,11 +468,11 @@ namespace AscendantRealms
                 if (EquipmentEnchantments.Material(map.Grade == 2 ? EquipmentEnchantments.PrismaticGemId : EquipmentEnchantments.RunedGemId) is Item jewel) waiting.Add((jewel, 1 + map.Grade / 2));
                 if (EquipmentEnchantments.Essence() is Item stone) waiting.Add((stone, pay.Essence));
                 string source = run.Tier >= 1 && DungeonLoot.HasTable(run.Scene) ? LevelSync.GearScene(run.Scene) : run.Scene;
-                var items = AreaLoot.Pieces(source, pay.Pieces, run.Tier, player, level, pay.Grade, () => UnityEngine.Random.Range(1, 100000));
-                waiting.AddRange(items.Select(item => (item, DungeonContracts.QualityFor(item, pay.Grade))));
+                var items = DungeonMaps.Chest(map, source, run.Tier, player, level);
+                waiting.AddRange(items);
                 PlaceChest(pay.Chest);
                 DungeonMaps.Cleared(map);
-                UpdateSocialLog.LogAdd($"{map.Name} cleared. {ClearanceCoffer.Names[pay.Chest]}: {DungeonContracts.SealName(pay.Seals, run.Tier)}, {pay.Gold:N0} gold, {pay.Essence} essence and {items.Count} pieces of gear.", "yellow");
+                UpdateSocialLog.LogAdd($"{map.Name} cleared. {DungeonMaps.Contents(map, run.Tier, level, items.Count(entry => !entry.Item.Stackable && entry.Item.RequiredSlot != Item.SlotType.General))}", "yellow");
             }
             Save();
             result = "Map cleared!";

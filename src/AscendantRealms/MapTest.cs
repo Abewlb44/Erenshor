@@ -49,6 +49,24 @@ namespace AscendantRealms
             var gold = DungeonRuns.Pay(scene, DungeonRuns.Kind.Timed, tier, DungeonRuns.Medal.Gold, 5);
             log($"  a gold run with five twists: {gold.Seals} seals, {gold.Essence} essence, {DungeonRuns.Pieces(DungeonRuns.Medal.Gold, 5)} pieces");
             Check(pays[0].Seals < pays[1].Seals && pays[1].Seals < pays[2].Seals && pays[0].Essence < pays[2].Essence && pays[0].Pieces < pays[2].Pieces && pays[0].Gold < pays[2].Gold, "a higher grade pays more");
+            string from = tier >= 1 && DungeonLoot.HasTable(scene) ? LevelSync.GearScene(scene) : scene;
+            for (int grade = 0; grade < 3; grade++)
+            {
+                var kind = new DungeonMaps.Map { Scene = scene, Grade = grade };
+                var prize = DungeonMaps.Prize(kind);
+                bool scrolls = true, better = true, many = true, once = true;
+                for (int i = 0; i < 60; i++)
+                {
+                    var chest = DungeonMaps.Chest(kind, from, tier, player, player.Level);
+                    var gear = chest.Where(entry => entry.Item.RequiredSlot != Item.SlotType.General).ToArray();
+                    scrolls &= chest.Count - gear.Length == grade + 1 && chest.Except(gear).All(entry => entry.Item.ItemName.Contains("Scroll") && entry.Quality == 1);
+                    many &= gear.Length == pays[grade].Pieces + 1;
+                    once &= chest.Select(entry => entry.Item.Id).Distinct().Count() == chest.Count;
+                    better &= EquipmentFusion.RankOf(gear[0].Quality) == prize.Rank && gear.Skip(1).All(entry => EquipmentFusion.RankOf(entry.Quality) < prize.Rank);
+                    if (i == 0) log($"  {ClearanceCoffer.Names[pays[grade].Chest]}: " + string.Join(", ", chest.Select(entry => DungeonContracts.RankedName(entry.Item, entry.Quality))));
+                }
+                Check(scrolls && many && once && better, $"{ClearanceCoffer.Names[pays[grade].Chest]}: {grade + 1} scrolls {scrolls}, {pays[grade].Pieces + 1} pieces {many}, all different {once}, one at +{prize.Rank} {better}");
+            }
 
             // --- In the bags ------------------------------------------------------------------------------------------------------
             foreach (var slot in bags.StoredSlots.Where(slot => slot != null && !slot.TrashSlot)) { slot.MyItem = bags.Empty; slot.Quantity = 1; }
@@ -156,6 +174,8 @@ namespace AscendantRealms
             log("  rewards: " + string.Join(", ", waiting.Select(entry => $"{entry.Item.ItemName} ({entry.Quality})")));
             Check(waiting.Count(entry => !entry.Item.Stackable && !DungeonMaps.IsMap(entry.Item)) >= 8 && waiting.Any(entry => entry.Item.Id == EquipmentEnchantments.EssenceId && entry.Quality == due.Essence), $"with eight pieces and {due.Essence} essence");
             var found = DungeonMaps.Held(bags).Select(slot => DungeonMaps.Read(slot.MyItem.Id)).Concat(waiting.Select(entry => DungeonMaps.Read(entry.Item.Id))).Where(one => one != null).ToArray();
+            var top = DungeonMaps.Prize(full);
+            Check(waiting.Count(entry => entry.Item.ItemName.Contains("Scroll")) == DungeonMaps.Scrolls(full) && waiting.Any(entry => EquipmentFusion.CanFuse(entry.Item) && EquipmentFusion.RankOf(entry.Quality) == top.Rank), $"with {DungeonMaps.Scrolls(full)} stat scrolls and a piece at +{top.Rank}");
             Check(found.Length >= mapsBefore + 1 && DungeonRuns.Chest != null, $"Atlas: another map is found ({found.Length - mapsBefore})");
             yield return null; yield return null;
             Check(DungeonMaps.Active == null && RenderSettings.fog == usualFog | RenderSettings.fogEndDistance > 30f && Mathf.Abs(player.CurrentMaxHP - health) <= health * .02f && DungeonTwists.ChampionChance(usualChance) < usualChance * 2.1f, $"then its dangers are gone ({player.CurrentMaxHP} of {health} health)");

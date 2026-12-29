@@ -328,7 +328,7 @@ namespace AscendantRealms
         internal static (int Seals, int Essence, int Pieces, DungeonContracts.Grade Grade, int Chest, int Gold) Pay(Map map, int tier, int level)
         {
             float scale = 1f + .25f * tier;
-            int seals = Mathf.RoundToInt(new[] { 4f, 7f, 12f }[map.Grade] * (1f + tier / 6f) * (map.Has(Bounty.Seals) ? SealsTimes : 1f));
+            int seals = Mathf.RoundToInt(new[] { 6f, 11f, 18f }[map.Grade] * (1f + tier / 6f) * (map.Has(Bounty.Seals) ? SealsTimes : 1f));
             int essence = Mathf.RoundToInt(new[] { 8f, 14f, 24f }[map.Grade] * scale * (map.Has(Bounty.Veins) ? VeinsEssence : 1f));
             int pieces = new[] { 2, 3, 4 }[map.Grade] * (map.Has(Bounty.Hoard) ? 2 : 1);
             var grade = new[] { DungeonContracts.Grade.Veteran, DungeonContracts.Grade.Elite, DungeonContracts.Grade.Impossible }[map.Grade];
@@ -336,10 +336,43 @@ namespace AscendantRealms
             return (seals, essence, pieces, grade, chest, Mathf.RoundToInt((60f + 14f * Math.Max(1, level)) * (1f + .35f * tier) * new[] { 3f, 5f, 8f }[map.Grade]));
         }
 
+        // On top of that every chest holds stat scrolls and one piece better than its others.
+        internal static int Scrolls(Map map) => map.Grade + 1;
+        internal static (DungeonContracts.Grade Grade, int Rank) Prize(Map map) => map.Grade switch
+        {
+            0 => (DungeonContracts.Grade.Elite, 4),
+            1 => (DungeonContracts.Grade.Impossible, 6),
+            _ => (DungeonContracts.Grade.Impossible, 8)
+        };
+
+        internal static List<(Item Item, int Quality)> Chest(Map map, string source, int tier, Stats player, int level)
+        {
+            Func<long> seed = () => UnityEngine.Random.Range(1, 100000);
+            var pay = Pay(map, tier, level);
+            var prize = Prize(map);
+            var best = AreaLoot.Pieces(source, 1, tier, player, level, prize.Grade, seed).FirstOrDefault();
+            var items = new List<(Item, int)>();
+            if (best != null) items.Add((best, EquipmentFusion.CanFuse(best) && best.RequiredSlot != Item.SlotType.Aura ? EquipmentFusion.StandardQuality(prize.Rank) : 1));
+            items.AddRange(AreaLoot.Pieces(source, pay.Pieces + 1, tier, player, level, pay.Grade, seed)
+                .Where(item => item.Id != best?.Id).Take(pay.Pieces).Select(item => (item, DungeonContracts.QualityFor(item, pay.Grade))));
+            items.AddRange(Enumerable.Range(0, FusionGameplay.StatScrollStats).OrderBy(_ => UnityEngine.Random.value).Take(Scrolls(map))
+                .Select(stat => (FusionGameplay.ContractStatScroll(stat, tier), 1)).Where(entry => entry.Item1 != null));
+            return items;
+        }
+
+        private static string ScrollText(Map map) => Scrolls(map) == 1 ? "a stat scroll" : $"{Scrolls(map)} stat scrolls";
+
         internal static string Describe(Map map, int tier, int level)
         {
             var pay = Pay(map, tier, level);
-            return $"Clearing it pays {pay.Pieces} {DungeonContracts.GradeName(pay.Grade)} pieces, {DungeonContracts.SealName(pay.Seals, tier)}, {pay.Essence} essence and {pay.Gold:N0} gold.";
+            var prize = Prize(map);
+            return $"{ClearanceCoffer.Names[pay.Chest]}: an {DungeonContracts.GradeName(prize.Grade)} piece +{prize.Rank}, {pay.Pieces} {DungeonContracts.GradeName(pay.Grade)} pieces, {DungeonContracts.SealName(pay.Seals, tier)}, {ScrollText(map)}, {pay.Essence} essence and {pay.Gold:N0} gold.";
+        }
+
+        internal static string Contents(Map map, int tier, int level, int pieces)
+        {
+            var pay = Pay(map, tier, level);
+            return $"{ClearanceCoffer.Names[pay.Chest]}: {DungeonContracts.SealName(pay.Seals, tier)}, {pay.Gold:N0} gold, {pay.Essence} essence, {ScrollText(map)} and {pieces} pieces of gear, one of them +{Prize(map).Rank}.";
         }
 
         internal static void Cleared(Map map)

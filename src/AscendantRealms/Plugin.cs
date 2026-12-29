@@ -77,6 +77,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not route dungeon respawns. " + exception); }
      try { DungeonAuction.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not extend auction listings. " + exception); }
+     try { AuctionPages.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not lift the auction listing limit. " + exception); }
      try
      {
          atlasInput.Patch(AccessTools.DeclaredMethod(typeof(GameManager), "Update"),
@@ -247,6 +249,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              ContractTracker.Draw(skin, theme);
              CoopInvites.Draw(skin, theme);
              CoopTrade.Draw(skin, theme);
+             AuctionPages.Draw(skin, theme);
              ExtraHotbars.Draw();
          }
          if (!open || atlas == null)
@@ -284,6 +287,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (!open && ContractTracker.Covers(position)) return true;
      if (!open && CoopInvites.Covers(position)) return true;
      if (!open && CoopTrade.Covers(position)) return true;
+     if (!open && AuctionPages.Covers(position)) return true;
      if (!open && ExtraHotbars.Covers(position)) return true;
      var mouse = new Vector2(position.x, Screen.height - position.y);
      return open && atlas != null ? WindowBounds(out _, out _).Contains(mouse)

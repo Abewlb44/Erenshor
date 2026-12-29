@@ -10,6 +10,78 @@ namespace AscendantRealms
     // auction=1, in a town: what the auction house sells on several chosen tiers, and buying one piece.
     internal static partial class DungeonAuction
     {
+        // The character's own listings: far more than the game's 18, on pages.
+        private static IEnumerable<object> ListingSteps(AuctionHouseUI ui, Stats player, string home, Action<string> log, Action<bool, string> Check)
+        {
+            void Call(string name) => AccessTools.DeclaredMethod(typeof(AuctionHouseUI), name).Invoke(ui, null);
+            var inventory = player.MyInv;
+            ui.OpenPlayerListing();
+            yield return new WaitForSecondsRealtime(.5f);
+            var mine = ui.CurrentSellerData;
+            Check(mine != null && mine.SellerName == player.MyName, "the character's own listings open");
+            var before = mine.ItemsForSale.ToList();
+            mine.ItemsForSale.Clear();
+            var goods = GameData.ItemDB.ItemDB.Where(item => item != null && item.RequiredSlot != Item.SlotType.General && item.RequiredSlot != Item.SlotType.Aura && item.ItemValue > 0 && item.ItemLevel > 0 && !item.NoTradeNoDestroy && !item.Stackable)
+                .GroupBy(item => item.Id).Select(group => group.First()).Take(60).ToArray();
+            var bag = inventory.StoredSlots.First(slot => slot != null && !slot.TrashSlot && !slot.VendorSlot);
+            var (kept, keptCount) = (bag.MyItem, bag.Quantity);
+            int size = AuctionPages.PageSize, wrong = 0;
+            log($"  the window has {ui.Slots.Count} slots, a page shows {size}");
+            for (int i = 0; i < goods.Length; i++)
+            {
+                bag.MyItem = goods[i]; bag.Quantity = 1;
+                GameData.SlotToBeListed = bag;
+                ui.OpenListItem();
+                ui.ListPrice.text = (1000 + i).ToString();
+                ui.CommitItem();
+                if (mine.ItemsForSale.Count != i + 1 || bag.MyItem != inventory.Empty || AuctionPages.Page != i / size) wrong++;
+            }
+            Check(goods.Length == 60 && wrong == 0 && mine.ItemsForSale.Count == 60, $"{mine.ItemsForSale.Count} items listed, {wrong} went wrong");
+            string file = Path.Combine(Application.persistentDataPath, "ESSaveData", mine.SellerName + "-PAHD");
+            var stored = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), "\"itemPrice\"\\s*:\\s*(\\d+)").Cast<System.Text.RegularExpressions.Match>().Select(match => int.Parse(match.Groups[1].Value)).ToArray();
+            Check(stored.SequenceEqual(Enumerable.Range(1000, 60)), $"all are in the save file ({stored.Length})");
+            var seen = new List<int>();
+            for (int page = 0; page < AuctionPages.Pages; page++)
+            {
+                AuctionPages.Turn(page);
+                seen.AddRange(ui.Slots.Where(slot => slot.MyItem != inventory.Empty).Select(slot => slot.GetComponent<PriceOverride>().Price));
+            }
+            Check(AuctionPages.Pages == AuctionPages.PagesFor(60, size) && seen.SequenceEqual(Enumerable.Range(1000, 60)), $"{AuctionPages.Pages} pages show each once");
+            AuctionPages.Turn(1);
+            yield return new WaitForSecondsRealtime(.6f);
+            log($"  page buttons at {AuctionPages.Bar()} of {Screen.width} x {Screen.height}");
+            Check(AuctionPages.Bar().width > 0f, "the page buttons show");
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-auction-pages.png"));
+            yield return new WaitForSecondsRealtime(1f);
+            // Take one back from the second page, by clicking it.
+            int Held(Item item) => inventory.StoredSlots.Count(slot => slot != null && slot.MyItem != null && slot.MyItem.Id == item.Id);
+            var chosen = goods[size + 2];
+            int held = Held(chosen);
+            GameData.ActivateSlotForAuction(ui.Slots[2]);
+            AuctionPages.Turn(2);
+            Check(GameData.SlotActiveForAuction == null, "turning the page lets go of the chosen item");
+            AuctionPages.Turn(1);
+            GameData.ActivateSlotForAuction(ui.Slots[2]);
+            ui.DelistItem();
+            Check(mine.ItemsForSale.Count == 59 && mine.ItemsForSale.All(row => row.itemPrice != 1000 + size + 2) && Held(chosen) == held + 1 && AuctionPages.Page == 1, $"{chosen.ItemName} came back from the second page");
+            if (inventory.StoredSlots.LastOrDefault(slot => slot != null && slot.MyItem != null && slot.MyItem.Id == chosen.Id) is ItemIcon back) { back.MyItem = inventory.Empty; back.UpdateSlotImage(); }
+            // Emptying the last page goes back to the one before it.
+            AuctionPages.Turn(99);
+            int last = AuctionPages.Page;
+            mine.ItemsForSale.RemoveRange(last * size, mine.ItemsForSale.Count - last * size);
+            Call("UpdatePlayerSlots");
+            Check(last > 0 && AuctionPages.Page == last - 1 && ui.Slots[0].MyItem != inventory.Empty, "an emptied last page shows the one before");
+            mine.ItemsForSale.RemoveRange(5, mine.ItemsForSale.Count - 5);
+            Call("UpdatePlayerSlots");
+            Check(AuctionPages.Bar().width == 0f && ui.Slots.Count(slot => slot.MyItem != inventory.Empty) == 5, "few listings need no page buttons");
+            mine.ItemsForSale.Clear();
+            mine.ItemsForSale.AddRange(before);
+            bag.MyItem = kept; bag.Quantity = keptCount; bag.UpdateSlotImage();
+            GameData.SlotToBeListed = null; GameData.SlotActiveForAuction = null;
+            Call("UpdatePlayerSlots");
+            AuctionHouse.SavePlayerAHData(mine);
+        }
+
         internal static IEnumerable<object> Steps(Stats player, string home, Action<string> log, Action<bool, string> Check)
         {
             yield return new WaitForSecondsRealtime(4f);
@@ -104,6 +176,7 @@ namespace AscendantRealms
             yield return new WaitForSecondsRealtime(.6f);
             ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-auction.png"));
             yield return new WaitForSecondsRealtime(1f);
+            foreach (var step in ListingSteps(ui, player, home, log, Check)) yield return step;
             Purchased.Clear(); Flush();
             if (HeroicRewards.SelectedTier != first) heroic.ChangeTier(player, first);
         }

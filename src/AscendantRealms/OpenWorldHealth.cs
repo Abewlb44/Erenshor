@@ -29,7 +29,22 @@ namespace AscendantRealms
             var update = levels == null ? null : AccessTools.DeclaredMethod(levels, "UpdateStatsDirectly");
             if (update == null) throw new InvalidOperationException("The Heroic engine's enemy health was not found.");
             harmony.Patch(update, postfix: new HarmonyMethod(typeof(OpenWorldHealth), nameof(AfterTier)) { priority = Priority.Last });
+            // The engine takes everything with "rock", "ore" or "node" in its name for something to mine: a Rock Fiend or a Corrupted
+            // Oread had no health, damage or name plate of the tier.
+            var node = AccessTools.Method("ErenshorDifficultyMod.NPCClassificationHelpers:IsHarvestNode") ?? provider.Assembly.GetTypes()
+                .Where(type => type.Name == "NPCClassificationHelpers").Select(type => AccessTools.DeclaredMethod(type, "IsHarvestNode")).FirstOrDefault();
+            if (node == null) Debug.LogWarning("[AscendantRealms] The Heroic engine's mining nodes were not found.");
+            else harmony.Patch(node, postfix: new HarmonyMethod(typeof(OpenWorldHealth), nameof(AfterNode)));
+            isNode = node;
             DungeonHealth.Install(harmony);
+        }
+
+        private static System.Reflection.MethodInfo isNode;
+
+        // A node only says that it is one once it has started, so its own part is asked for.
+        private static void AfterNode(NPC __0, ref bool __result)
+        {
+            if (__result && DungeonClear.Combatant(__0) && __0.GetComponent<MiningNode>() == null) __result = false;
         }
 
         // On Normal the engine has just put back the enemy's own health, so this never adds up.
@@ -74,6 +89,13 @@ namespace AscendantRealms
             log($"  {more} with more health, {plain} without");
             bool open = tier == 0 && TravelZones.Find(scene)?.Kind == TravelZones.Category.World;
             check(odd == 0 && (open ? more > 0 : more == 0 && plain > 0), $"{scene} at tier {tier}: {more} enemies have {More:0.0} times their health, {plain} their own, {odd} something else");
+            var words = new[] { "deposit", "node", "ore", "herb", "vein", "pool", "rock", "shrub", "flame well", "forge" };
+            var alike = UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => npc.gameObject.scene.name == scene && npc.NPCName != null
+                && words.Any(word => npc.NPCName.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)).ToArray();
+            bool Node(NPC npc) => (bool)isNode.Invoke(null, new object[] { npc });
+            foreach (var kind in alike.GroupBy(npc => (npc.NPCName, Node(npc), npc.MiningNode, npc.GetComponent<Character>().MyFaction)))
+                log($"  {kind.Count()} {kind.Key.NPCName}: node for the engine {kind.Key.Item2}, a real one {kind.Key.MiningNode}, {kind.Key.MyFaction}, health {kind.First().GetComponent<Stats>().CurrentMaxHP}");
+            check(alike.All(npc => npc.MiningNode ? Node(npc) : !DungeonClear.Combatant(npc) || !Node(npc)), $"the engine tells {alike.Count(npc => npc.MiningNode)} mining nodes from {alike.Count(DungeonClear.Combatant)} enemies with such a name");
             if (tier != 0 && !DungeonHealth.Dungeon(scene)) yield break;
             // Setting the tier again used to take the game's own share away from every enemy that was already there.
             var before = foes.Where(npc => npc != null).Select(npc => (Npc: npc, Health: npc.GetComponent<Stats>().CurrentMaxHP)).ToArray();

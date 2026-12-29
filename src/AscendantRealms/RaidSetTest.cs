@@ -736,13 +736,15 @@ namespace AscendantRealms
                 foreach (var step in Wait(.6f)) yield return step;
                 Fresh();
                 FusionGameplay.BoonClearOrbsForTest();
-                int swing = 0, opening = 0; float slow = 0f; int ward = 0;
+                int swing = 0, opening = 0, third = 0; float slow = 0f; int ward = 0;
                 bool quiet = false;
                 for (int i = 0; i < 4; i++)
                 {
                     FusionGameplay.BoonClearWardForTest();
                     swing = Hit(ring[0], type: GameData.DamageType.Physical, critical: true);
                     if (i == 0) opening = swing;
+                    // The lightning is a share of the hit that calls it, and critical hits differ.
+                    if (i == 2) third = swing;
                     int seen = 0;
                     foreach (var step in Wait(i == 0 ? 3.3f : .6f)) { seen = Math.Max(seen, FusionGameplay.BoonWardForTest); yield return step; }
                     // An ordinary hit does not go on with the cycle.
@@ -751,8 +753,8 @@ namespace AscendantRealms
                     if (i == 3) ward = seen;
                 }
                 var burn = By("Burning Wind"); var storm = By("Storm Wind"); var last = By("Cataclysm");
-                Check(quiet && burn.Count == 3 && Is(burn.Sum(one => one.Amount), opening * .4) && slow == RaidSets.CycleSlow && storm.Count == 3 && storm.All(one => one.Foe != ring[0] && Is(one.Amount, swing * .3, .1)) && ward > 0,
-                    $"Four Winds, {pieces}: from {swing}: burn {Say("Burning Wind")}, slow {slow}, lightning {Say("Storm Wind")}, ward {ward} of {player.CurrentMaxHP}");
+                Check(quiet && burn.Count == 3 && Is(burn.Sum(one => one.Amount), opening * .4) && slow == RaidSets.CycleSlow && storm.Count == 3 && storm.All(one => one.Foe != ring[0] && Is(one.Amount, third * .3, .1)) && ward > 0,
+                    $"Four Winds, {pieces}: from {opening}, {third}, {swing}: burn {Say("Burning Wind")}, slow {slow}, lightning {Say("Storm Wind")}, ward {ward} of {player.CurrentMaxHP}");
                 Check(pieces == 4 ? last.Count == 0 && RaidSets.Twists == 0 : last.Count >= ring.Count && Is(last[0].Amount, swing * .7) && RaidSets.Twists == 1, $"Four Winds, {pieces}: cataclysm {Say("Cataclysm")}");
                 RaidSets.NoCalmForTest = false;
                 if (pieces == 6) continue;

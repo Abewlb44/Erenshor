@@ -48,7 +48,7 @@ namespace AscendantRealms
             // Enemies leave someone alone who cannot be hurt.
             player.Myself.Invulnerable = which is "camp" or "nemesis";
             return which == "packs" ? Packs(scene, tier, player, home, log, Check) : which == "windups" ? Swings(scene, tier, player, home, log, Check)
-                : which == "hits" ? Hits(scene, tier, player, log, Check) : which == "camp" ? Camp(scene, tier, player, home, log, Check) : Feud(scene, tier, player, home, log, Check);
+                : which == "hits" ? Hits(scene, tier, player, log, Check) : which == "patrols" ? PatrolTest.Steps(scene, tier, player, home, log, Check) : which == "camp" ? Camp(scene, tier, player, home, log, Check) : Feud(scene, tier, player, home, log, Check);
         }
 
         // --- Packs --------------------------------------------------------------------------------------------------------------
@@ -59,7 +59,7 @@ namespace AscendantRealms
             yield return Wait(4f);
             Check(TierLayout.Packs == (tier == 0), $"packs only on Normal ({TierLayout.Packs}, tier {tier})");
             if (tier > 0) yield break;
-            var packs = TierLayout.Squads.ToArray();
+            var packs = TierLayout.Squads.Where(squad => !squad.Patrol).ToArray();
             int inPacks = packs.Sum(pack => pack.Slots.Count), all = UnityEngine.Object.FindObjectsOfType<NPC>().Count(DungeonClear.Combatant);
             log($"{TierLayout.Report}; {packs.Length} packs, {inPacks} enemies of about {all}");
             Check(packs.Length >= 3 && inPacks < all * .5f, "some enemies stand in packs, most do not");

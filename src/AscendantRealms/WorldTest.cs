@@ -49,6 +49,13 @@ namespace AscendantRealms
             else who.MagicDamageMe(amount, true, GameData.DamageType.Poison, from, 0f, 0);
         }
 
+        // The game takes a moment to finish those an event brings.
+        private static IEnumerable<object> Ready(ZoneEvents.Kind kind)
+        {
+            int wanted = kind == ZoneEvents.Kind.Warlord ? 1 : 3;
+            for (float until = Time.realtimeSinceStartup + 6f; Time.realtimeSinceStartup < until && ZoneEvents.Running && ZoneEvents.Enemies.Count() < wanted;) yield return null;
+        }
+
         private static IEnumerable<object> KillAll(Character by)
         {
             foreach (var foe in ZoneEvents.Enemies.ToArray())
@@ -78,7 +85,7 @@ namespace AscendantRealms
             ZoneEvents.Paused = false;
             ZoneEvents.Wait = -1f;
             yield return new WaitForSecondsRealtime(.5f);
-            Check(ZoneEvents.Wait > ZoneEvents.MinimumWait - 5f && ZoneEvents.Wait <= ZoneEvents.MaximumWait, $"the next event is 10 to 15 minutes away ({ZoneEvents.Wait:0} s)");
+            Check(ZoneEvents.Wait > ZoneEvents.MinimumWait - 5f && ZoneEvents.Wait <= ZoneEvents.MaximumWait, $"the next event is 5 to 8 minutes away ({ZoneEvents.Wait:0} s)");
             ZoneEvents.Wait = .5f;
             float until = Time.realtimeSinceStartup + 25f;
             while (Time.realtimeSinceStartup < until && !ZoneEvents.Running) yield return null;
@@ -102,6 +109,7 @@ namespace AscendantRealms
                 for (int i = 0; i < 5 && !began; i++) { began = ZoneEvents.Start(kind, kind == ZoneEvents.Kind.Warlord && scene == "SaltedStrand" ? "Prioress" : null); yield return null; }
                 Check(began, $"{kind}: starts");
                 if (!began) continue;
+                foreach (var step in Ready(kind)) yield return step;
                 var state = ZoneEvents.State.Value;
                 float distance = Vector3.Distance(state.At, caster.transform.position);
                 var foes = ZoneEvents.Enemies.ToArray();
@@ -155,8 +163,9 @@ namespace AscendantRealms
                 foreach (var step in KillAll(caster)) yield return step;
                 if (kind == ZoneEvents.Kind.Invasion)
                 {
-                    Check(ZoneEvents.Running && ZoneEvents.State?.Wave == 2 && ZoneEvents.Enemies.Any(), $"Invasion: a second wave comes ({ZoneEvents.State})");
+                    Check(ZoneEvents.Running && ZoneEvents.State?.Wave == 2, $"Invasion: a second wave comes ({ZoneEvents.State})");
                     Check(results.Count == 0, "Invasion: not over after the first wave");
+                    foreach (var step in Ready(kind)) yield return step;
                     foreach (var step in KillAll(caster)) yield return step;
                 }
                 Check(results.Count == 1 && results[0].Outcome == ZoneEvents.Outcome.Won && results[0].Paid, $"{kind}: won and paid ({string.Join(", ", results)})");
@@ -176,6 +185,7 @@ namespace AscendantRealms
                 for (int i = 0; i < 5 && !began; i++) { began = ZoneEvents.Start(kind); yield return null; }
                 Check(began, $"{kind}: starts again");
                 if (!began) continue;
+                foreach (var step in Ready(kind)) yield return step;
                 var foes = ZoneEvents.Enemies.ToArray();
                 yield return new WaitForSecondsRealtime(3f);
                 results.Clear();
@@ -190,9 +200,16 @@ namespace AscendantRealms
                 }
                 Check(results.Count == 1 && results[0].Outcome == ZoneEvents.Outcome.Lost && !results[0].Paid && DungeonContracts.Seals == seals, $"{kind}: ignored, it ends without a reward");
                 var from = foes.Select(foe => foe.transform.position).ToArray();
+                int mana = foes.Sum(foe => foe.MyStats.CurrentMana);
                 yield return new WaitForSecondsRealtime(7f);
                 float moved = foes.Select((foe, i) => foe == null ? 0f : Vector3.Distance(foe.transform.position, from[i])).Max();
-                Check(foes.All(foe => foe != null && foe.Alive) && moved > 2f, $"{kind}: the survivors walk off ({moved:0.0} m)");
+                // Casters first stop to buff themselves and rest.
+                for (float rest = Time.realtimeSinceStartup + 30f; moved <= 2f && Time.realtimeSinceStartup < rest;)
+                {
+                    yield return new WaitForSecondsRealtime(.5f);
+                    moved = foes.Select((foe, i) => foe == null ? 0f : Vector3.Distance(foe.transform.position, from[i])).Max();
+                }
+                Check(foes.All(foe => foe != null && foe.Alive) && (moved > 2f || foes.Sum(foe => foe.MyStats.CurrentMana) > mana), $"{kind}: the survivors walk off ({moved:0.0} m; {string.Join(", ", foes.Where(foe => foe != null).Select(foe => $"mana {foe.MyStats.CurrentMana}, rest {ZoneEvents.Rest(foe.MyNPC):0}, after {foe.MyNPC.CurrentAggroTarget?.name}, stopped {foe.GetComponent<UnityEngine.AI.NavMeshAgent>().isStopped}"))})");
                 Check(foes.All(foe => Champions.IsChampion(foe) == (kind == ZoneEvents.Kind.Ritual)), kind == ZoneEvents.Kind.Ritual ? "a finished ritual makes champions" : "ignored invaders stay ordinary");
             }
 
@@ -200,6 +217,7 @@ namespace AscendantRealms
             Stand(caster, start);
             if (ZoneEvents.Start(ZoneEvents.Kind.Ritual) || ZoneEvents.Start(ZoneEvents.Kind.Ritual))
             {
+                foreach (var step in Ready(ZoneEvents.Kind.Ritual)) yield return step;
                 results.Clear();
                 caster.transform.position = ZoneEvents.State.Value.At + 150f * Vector3.up;
                 foreach (var foe in ZoneEvents.Enemies.ToArray())

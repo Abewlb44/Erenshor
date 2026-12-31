@@ -22,6 +22,7 @@ namespace AscendantRealms
 
         internal const float Chance = .05f, Health = 1.8f, Damage = 1.2f, FrenzyDamage = 1.25f, FrenzyDelay = .6f, FrenzyBelow = .4f,
             ExperienceFactor = 2.5f, WardShare = .25f, WardAbsorb = .8f, VampireHeal = .02f, SplitHealth = .35f, GearChance = .6f, OutdoorGearChance = .3f;
+        internal const int LowestLevel = MinimumLevel;
         private const int MinimumLevel = 3, TwoTraitLevel = 20, GoldFactor = 3, CurseLevel = 8;
         private const float TwoTraitChance = .35f, Size = 1.2f, CurseChance = .5f;
         // The roaming warlord of a zone event is a champion with two traits, far more health and twice a champion's experience.
@@ -355,7 +356,7 @@ namespace AscendantRealms
                 if (distance > 60f) continue;
                 var plate = npc != null ? npc.NamePlateTxt : null;
                 string own = (state.Traits & Trait.Secret) != 0 ? SecretBosses.In(character.gameObject.scene.name)?.Full
-                    : (state.Traits & Trait.World) != 0 ? WorldBoss.FullNameIn(character.gameObject.scene.name) : (state.Traits & Trait.Nemesis) != 0 ? Nemesis.Full : null;
+                    : (state.Traits & Trait.World) != 0 ? WorldBoss.FullNameIn(character.gameObject.scene.name) : (state.Traits & Trait.Nemesis) != 0 ? Nemesis.Full : Patrols.NameOf(character);
                 // The game rewrites the name now and then.
                 if (plate != null && plate.text.IndexOf('\n') < 0)
                     plate.text = $"{own ?? plate.text}\n<size=75%><color=#{ColorUtility.ToHtmlStringRGB(Color.Lerp(ColorOf(state.Traits), Color.white, .25f))}>{Rank(state.Traits)}</color>{(state.Curse == DungeonTrials.Curse.None ? "" : $" <color=#DB8CF2>· {state.Curse}</color>")}</size>";
@@ -441,7 +442,7 @@ namespace AscendantRealms
                 state.Prefab = null;
             }
             if (DungeonLoot.HasTable(defeated.gameObject.scene.name) || loot.ActualDrops == null || loot.ActualDropsQual == null
-                || loot.ActualDrops.Count != loot.ActualDropsQual.Count || (state.Traits & (Leaders | Trait.Secret | Trait.World)) == 0 && UnityEngine.Random.value >= OutdoorGearChance) return;
+                || loot.ActualDrops.Count != loot.ActualDropsQual.Count || (state.Traits & (Leaders | Trait.Secret | Trait.World)) == 0 && UnityEngine.Random.value >= (Patrols.Leads(defeated) ? Patrols.LeaderGear : OutdoorGearChance)) return;
             var slots = DungeonContracts.RewardSlots.Where(slot => slot != Item.SlotType.Aura && slot != Item.SlotType.Charm).ToArray();
             if (slots.Length == 0) return;
             int seed = UnityEngine.Random.Range(1, 100000);

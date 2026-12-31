@@ -136,7 +136,7 @@ namespace AscendantRealms
             if (player?.Myself != null && !GameData.Zoning && !GameData.InCharSelect && TierLayout.Packs && TierLayout.In(active))
             {
                 if (scene != active.handle || tier != 0) { scene = active.handle; tier = 0; TierGates.Forget(); TierSquads.Forget(); }
-                try { TierSquads.Tick(player.Myself, 0); }
+                try { TierSquads.Tick(player.Myself, 0); Patrols.Tick(player.Myself); }
                 catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Packs: " + exception); }
                 return;
             }
@@ -160,7 +160,7 @@ namespace AscendantRealms
                 TierBossMechanics.Announce(NameOf(tier), Color.Lerp(LightOf(tier), Color.white, .3f));
                 UpdateSocialLog.LogAdd($"{NameOf(tier)}. {Describe(tier)}", "yellow");
             }
-            try { TierGates.Tick(player.Myself, tier); TierSquads.Tick(player.Myself, tier); }
+            try { TierGates.Tick(player.Myself, tier); TierSquads.Tick(player.Myself, tier); Patrols.Tick(player.Myself); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Tier world: " + exception); }
         }
 

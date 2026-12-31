@@ -32,6 +32,7 @@ namespace AscendantRealms
                 .ToDictionary(parts => parts[0].Trim(), parts => parts[1].Trim(), StringComparer.OrdinalIgnoreCase);
             // Other tests measure in the areas as they are without the hosts of the tiers.
             TierLayout.PacksPausedForTest = !settings.ContainsKey("openworld");
+            Patrols.Paused = !settings.TryGetValue("openworld", out var walks) || walks != "patrols";
             BossLinks.Paused = true;
             TierWorlds.PausedForTest = !settings.TryGetValue("worlds", out var hosts) || hosts == "3";
             string output = Path.Combine(home, "ascendant-live-test-result.txt");

@@ -62,6 +62,9 @@ namespace AscendantRealms
             internal bool Fighting, Broken, Called;
             internal int Step;
             internal readonly List<Transform> Marks = new List<Transform>();
+            // A patrol: when it came to its stop, and where its leader went.
+            internal float StopSince;
+            internal readonly List<Vector3> Trail = new List<Vector3>();
         }
 
         private sealed class Unit
@@ -101,11 +104,24 @@ namespace AscendantRealms
                 Bands.Remove(gone);
             }
             Bombs.Clear(); Taught.Clear();
+            foreach (var gone in Pace.Keys.Where(npc => npc == null).ToArray()) Pace.Remove(gone);
             broken = 0;
         }
 
-        internal static void Install(Harmony harmony) =>
+        // How fast those of a patrol walk now. The game sets the speed anew at every step it plans.
+        private static readonly Dictionary<NPC, float> Pace = new Dictionary<NPC, float>();
+        private static void AfterNav(NPC __instance)
+        {
+            if (Pace.Count == 0 || !Pace.TryGetValue(__instance, out float pace)) return;
+            if (__instance.CurrentAggroTarget != null) { Pace.Remove(__instance); return; }
+            if (__instance.GetComponent<UnityEngine.AI.NavMeshAgent>() is UnityEngine.AI.NavMeshAgent agent && agent.enabled) agent.speed = pace;
+        }
+
+        internal static void Install(Harmony harmony)
+        {
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(NPC), "UpdateNav"), postfix: new HarmonyMethod(typeof(TierSquads), nameof(AfterNav)));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), "DoDeath", Type.EmptyTypes), prefix: new HarmonyMethod(typeof(TierSquads), nameof(Died)) { priority = Priority.Last });
+        }
 
         // Told as an enemy appears.
         internal static void Join(Character one, TierLayout.Slot slot)
@@ -431,6 +447,8 @@ namespace AscendantRealms
         // The first of a squad walks its round, the others stay beside it.
         private static void Walk(Band band)
         {
+            bool patrol = band.Plan.Patrol;
+            if (patrol) band.Units.Sort((a, b) => band.Plan.Slots.IndexOf(a.Slot).CompareTo(band.Plan.Slots.IndexOf(b.Slot)));
             var lead = band.Units.FirstOrDefault(unit => Able(unit.One) && unit.One.MyNPC != null && unit.One.MyStats.CurrentMaxHP > 0);
             if (lead == null || band.Units.Any(unit => Fights(unit.One))) return;
             foreach (var unit in band.Units)
@@ -446,7 +464,23 @@ namespace AscendantRealms
                 {
                     var goal = band.Plan.Round[band.Step % band.Plan.Round.Count];
                     unit.Mark.position = goal;
-                    if (Vector3.Distance(unit.One.transform.position, goal) < 3.5f && band.Units.All(other => !Able(other.One) || Apart(other.One, unit.One) < 9f)) band.Step++;
+                    if (patrol)
+                    {
+                        if (band.Trail.Count == 0 || Vector3.Distance(band.Trail[band.Trail.Count - 1], unit.One.transform.position) > 2f) { band.Trail.Add(unit.One.transform.position); if (band.Trail.Count > 40) band.Trail.RemoveAt(0); }
+                        if (Vector3.Distance(unit.One.transform.position, goal) > 3.5f) band.StopSince = 0f;
+                        else if (band.StopSince <= 0f) band.StopSince = Time.time;
+                        // It waits for the others, but not forever for one that cannot come.
+                        else if (Time.time - band.StopSince > Patrols.RestMost || Time.time - band.StopSince > 4f && band.Units.All(other => !Able(other.One) || Apart(other.One, unit.One) < Patrols.Trail + 8f)) { band.Step++; band.StopSince = 0f; }
+                    }
+                    else if (Vector3.Distance(unit.One.transform.position, goal) < 3.5f && band.Units.All(other => !Able(other.One) || Apart(other.One, unit.One) < 9f)) band.Step++;
+                }
+                else if (patrol && band.Plan.Slots.Count >= 4 && unit.Slot == band.Plan.Slots[band.Plan.Slots.Count - 1])
+                {
+                    // In the footsteps of the leader, a good way behind.
+                    float behind = Vector3.Distance(lead.One.transform.position, band.Trail.Count > 0 ? band.Trail[band.Trail.Count - 1] : lead.One.transform.position);
+                    int at = band.Trail.Count - 1;
+                    while (at > 0 && behind < Patrols.Trail) { behind += Vector3.Distance(band.Trail[at], band.Trail[at - 1]); at--; }
+                    if (at >= 0 && behind >= Patrols.Trail) unit.Mark.position = band.Trail[at];
                 }
                 else
                 {
@@ -454,9 +488,34 @@ namespace AscendantRealms
                     var beside = lead.One.transform.position + lead.One.transform.rotation * new Vector3(place % 2 == 0 ? 1.8f : -1.8f, 0f, -1.4f * ((place + 1) / 2));
                     unit.Mark.position = TierLayout.Ground(beside, out var spot, 2f) ? spot : lead.One.transform.position;
                 }
+                if (patrol) Keep(band, lead, unit);
                 // Its home goes with it, or the game sends it back in the middle of a fight.
                 ZoneEvents.Settle(unit.One.MyNPC, unit.One.transform.position);
             }
+        }
+
+        // A patrol keeps together: the game lets whoever reaches its place rest for a while, so the others walk toward a place a
+        // little further on, at the pace of the leader, and it goes slower when someone falls behind.
+        private static void Keep(Band band, Unit lead, Unit unit)
+        {
+            var agent = unit.One.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            if (agent == null || !agent.enabled || !agent.isOnNavMesh || unit.One.MyStats.Rooted || unit.One.MyStats.Stunned) return;
+            float pace = Mathf.Max(1.5f, lead.One.MyStats.actualRunSpeed / 3f);
+            bool Last(Unit one) => band.Plan.Slots.Count >= 4 && one.Slot == band.Plan.Slots[band.Plan.Slots.Count - 1];
+            if (unit == lead)
+            {
+                float behind = band.Units.Where(other => other != lead && Able(other.One)).Select(other => Apart(other.One, lead.One) - (Last(other) ? Patrols.Trail : 0f)).DefaultIfEmpty(0f).Max();
+                agent.speed = Pace[unit.One.MyNPC] = pace * (behind > 14f ? .25f : behind > 7f ? .6f : 1f);
+                return;
+            }
+            float away = Apart(unit.One, lead.One) - (Last(unit) ? Patrols.Trail - 3f : 0f);
+            if (Vector3.Distance(unit.One.transform.position, unit.Mark.position) > 2.5f) ZoneEvents.Rest(unit.One.MyNPC) = 0f;
+            agent.speed = Pace[unit.One.MyNPC] = pace * (away > 14f ? 2f : away > 4.5f ? 1.35f : away < -4f ? .4f : 1f);
+            if (Last(unit) || band.StopSince > 0f) return;
+            var ahead = lead.One.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            if (ahead == null || !ahead.enabled || !ahead.hasPath || ahead.velocity.sqrMagnitude < .05f) return;
+            var further = Vector3.ProjectOnPlane(ahead.steeringTarget - lead.One.transform.position, Vector3.up);
+            if (TierLayout.Ground(unit.Mark.position + Vector3.ClampMagnitude(further, 5f), out var spot, 2f)) unit.Mark.position = spot;
         }
 
         // --- What the player sees -----------------------------------------------------------------------------------------------

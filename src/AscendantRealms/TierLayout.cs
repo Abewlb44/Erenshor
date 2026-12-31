@@ -34,7 +34,9 @@ namespace AscendantRealms
         internal sealed class Squad
         {
             internal Vector3 Centre;
-            internal bool Invaders, Moving;
+            internal bool Invaders, Moving, Patrol;
+            // Of the leader of a patrol.
+            internal string Name;
             internal List<Vector3> Round = new List<Vector3>();
             internal readonly List<Slot> Slots = new List<Slot>();
         }
@@ -53,6 +55,7 @@ namespace AscendantRealms
         internal static bool In(Scene place) => scene == place.handle;
         internal static Slot Of(SpawnPoint spawn) => !(spawn is null) && Slots.TryGetValue(spawn, out var slot) ? slot : null;
         internal static bool Extra(SpawnPoint spawn) => Of(spawn)?.Extra == true;
+        internal static bool Patrol(SpawnPoint spawn) => Of(spawn)?.Squad?.Patrol == true;
         // Those with a job never become champions, so the others do more often, and an area has as many as ever.
         internal static float ChampionFactor
         {
@@ -60,8 +63,8 @@ namespace AscendantRealms
             {
                 if (Tier < 1 || Slots.Count == 0) return 1f;
                 int ordinary = 0, jobs = 0;
-                foreach (var squad in Squads) foreach (var slot in squad.Slots) { if (!slot.Extra) ordinary++; if (slot.Role != TierSquads.Role.None) jobs++; }
-                int all = Math.Max(1, Alone + ordinary), free = Alone + Squads.Sum(squad => squad.Slots.Count) - jobs;
+                foreach (var squad in Squads) if (!squad.Patrol) foreach (var slot in squad.Slots) { if (!slot.Extra) ordinary++; if (slot.Role != TierSquads.Role.None) jobs++; }
+                int all = Math.Max(1, Alone + ordinary), free = Alone + Squads.Where(squad => !squad.Patrol).Sum(squad => squad.Slots.Count) - jobs;
                 return Mathf.Clamp(all / (float)Math.Max(1, free), .5f, 4f);
             }
         }
@@ -146,7 +149,7 @@ namespace AscendantRealms
 
         // --- The plan -----------------------------------------------------------------------------------------------------------
 
-        private static NPC Kind(SpawnPoint spawn) => spawn.CommonSpawns != null && spawn.CommonSpawns.Count > 0 && spawn.CommonSpawns[0] != null ? spawn.CommonSpawns[0].GetComponent<NPC>() : null;
+        internal static NPC Kind(SpawnPoint spawn) => spawn.CommonSpawns != null && spawn.CommonSpawns.Count > 0 && spawn.CommonSpawns[0] != null ? spawn.CommonSpawns[0].GetComponent<NPC>() : null;
 
         // An ordinary place for ordinary enemies: nothing in the game waits for exactly this one.
         internal static bool Ordinary(SpawnPoint spawn, string zone)
@@ -245,6 +248,37 @@ namespace AscendantRealms
                 foreach (var spawn in rest) Cast(Slots[spawn] = new Slot { Spawn = spawn, Weak = true, Home = spawn.transform.position, Wander = spawn.RandomWanderRange, Commons = spawn.CommonSpawns });
             Report = $"{all.Count} places, {free.Count} ordinary, {Squads.Count} squads of {string.Join("/", Squads.GroupBy(squad => squad.Slots.Count).OrderBy(group => group.Key).Select(group => $"{group.Key}x{group.Count()}"))}, "
                 + $"{Squads.Count(squad => squad.Moving)} moving, {invaders} invaders, {extras} extra, {rest.Count} alone";
+            Report += Patrols.Plan(place, tier, all, free, random);
+        }
+
+        // A patrol: more enemies of a kind the zone has, that belong to no place of it.
+        internal static void Enlist(Squad squad, SpawnPoint seed, int size, int tier)
+        {
+            var roles = tier > 0 ? TierWorlds.At(tier)?.Roles ?? new TierSquads.Role[0] : new[] { TierWorlds.Loose.Roles[Squads.Count % TierWorlds.Loose.Roles.Length] };
+            // What a swarm made weaker is still there as it was.
+            var kinds = (IEnumerable<GameObject>)(Of(seed)?.Commons ?? seed.CommonSpawns);
+            // One people: not a spider that walks with bears, only because they share a place.
+            var first = kinds.First();
+            string people = first.GetComponent<NPC>().NPCName.Split(' ')[0];
+            kinds = kinds.Where(prefab => prefab == first || prefab.GetComponent<Character>().MyFaction == first.GetComponent<Character>().MyFaction && Math.Abs(prefab.GetComponent<Stats>().Level - first.GetComponent<Stats>().Level) <= 2
+                && (prefab.GetComponent<NPC>().NPCName == first.GetComponent<NPC>().NPCName || people.Length > 3 && prefab.GetComponent<NPC>().NPCName.StartsWith(people, StringComparison.Ordinal))).ToList();
+            for (int i = 0; i < size; i++)
+            {
+                var at = ZoneEvents.Around(squad.Centre, i * 360f / size, 3f);
+                var spawn = UnityEngine.Object.Instantiate(seed.gameObject, at, seed.transform.rotation, seed.transform.parent).GetComponent<SpawnPoint>();
+                spawn.name = "Ascendant patrol";
+                spawn.SpawnPointIgnoresPastData = true;
+                spawn.RareSpawns = new List<GameObject>();
+                spawn.CommonSpawns = new List<GameObject>(kinds);
+                spawn.RandomWanderRange = 0f;
+                spawn.SpawnDelay = Mathf.Max(spawn.SpawnDelay, Patrols.Respawn);
+                var slot = new Slot { Spawn = spawn, Squad = squad, Extra = true, Home = at };
+                // The leader has no job but to lead.
+                if (i > 0 && TierSquads.Share(roles, size - 1, i - 1) is TierSquads.Role role) slot.Role = role;
+                squad.Slots.Add(slot);
+                Slots[spawn] = slot;
+            }
+            Squads.Add(squad);
         }
 
         // Moves the spawn points of a squad together.
@@ -335,7 +369,7 @@ namespace AscendantRealms
         }
 
         // Whatever may appear in the one place gets along with whatever may appear in the other.
-        private static bool Friends(SpawnPoint one, SpawnPoint other) => Sides(one).All(a => Sides(other).All(b => Friends(a, b)));
+        internal static bool Friends(SpawnPoint one, SpawnPoint other) => Sides(one).All(a => Sides(other).All(b => Friends(a, b)));
         private static IEnumerable<Character> Sides(SpawnPoint spawn) => spawn.CommonSpawns.Concat(spawn.RareSpawns ?? Enumerable.Empty<GameObject>())
             .Where(prefab => prefab != null).Select(prefab => prefab.GetComponent<Character>()).Where(one => one != null).Distinct();
         private static bool Friends(Character a, Character b)
@@ -371,6 +405,7 @@ namespace AscendantRealms
             try
             {
                 TierSquads.Join(npc.GetComponent<Character>(), slot);
+                Patrols.Appeared(npc.GetComponent<Character>(), slot);
             }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Tier layout: " + exception); }
         }

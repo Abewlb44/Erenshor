@@ -9,23 +9,26 @@ using UnityEngine.SceneManagement;
 
 namespace AscendantRealms
 {
-    // Zone events: every 10 to 15 minutes spent outdoors, something happens within sight of the player. An invasion gathers in
+    // Zone events: every 5 to 8 minutes spent outdoors, something happens within sight of the player. An invasion gathers in
     // two waves, a warlord roams, or a ritual has to be stopped. Taking part is optional: ignored, it ends by itself.
-    // The enemies are the zone's own. They are called to the place and go home afterwards, so their loot, respawns and the
-    // zone clear work as usual, and a co-op party sees the same enemies. The zone owner runs the event and tells the others.
+    // The enemies are of the zone's own kinds, but come on top of those who live there, and leave again afterwards. In co-op the
+    // zone's own are called instead and go home afterwards: a party sees the same ones. The zone owner runs the event and tells
+    // the others.
     internal static class ZoneEvents
     {
         internal enum Kind { Invasion, Warlord, Ritual }
         internal enum Outcome { Running, Won, Lost, Cancelled }
 
-        internal const float MinimumWait = 600f, MaximumWait = 900f, RewardRange = 90f, GearChance = .4f;
+        internal const float MinimumWait = 300f, MaximumWait = 480f, RewardRange = 90f, GearChance = .25f;
         private const float RetryAfter = 10f, Nearest = 45f, Farthest = 80f, RecruitDistance = 35f;
         private const int WaveSize = 3, Channelers = 3;
 
         private sealed class Member
         {
             internal Character Character;
-            internal bool Dead;
+            // New: made for the event. Pending: the game has not finished making it.
+            internal bool Dead, New, Pending;
+            internal float Since;
             internal List<Transform> Path;
             internal bool Loop;
             internal Vector3 Home;
@@ -65,7 +68,7 @@ namespace AscendantRealms
         internal static bool Running => current != null && current.Outcome == Outcome.Running;
         internal static float Wait { get => wait; set => wait = value; }
         internal static IEnumerable<Character> Enemies => current == null ? Enumerable.Empty<Character>()
-            : current.Members.Where(member => !member.Dead && member.Character != null && member.Character.Alive).Select(member => member.Character);
+            : current.Members.Where(member => !member.Dead && !member.Pending && member.Character != null && member.Character.Alive).Select(member => member.Character);
         internal static (Kind Kind, Vector3 At, int Done, int Total, int Wave, float Left)? State => current == null ? ((Kind, Vector3, int, int, int, float)?)null
             : (current.Kind, current.At, current.Done, current.Total, current.Wave, current.Ends - Time.time);
         internal static event Action<Kind, Outcome, bool> Finished;
@@ -78,6 +81,7 @@ namespace AscendantRealms
         {
             var active = SceneManager.GetActiveScene();
             var player = GameData.PlayerStats;
+            if (visitors.Count > 0) Depart(player?.Myself);
             if (player?.Myself == null || GameData.Zoning || GameData.InCharSelect || !DungeonClear.IsOutdoor(active.name))
             {
                 if (current != null) Reset();
@@ -231,8 +235,10 @@ namespace AscendantRealms
         // Brings an enemy to the event and gives it somewhere to walk, with the game's own patrols.
         private static void Call(NPC npc)
         {
+            bool brings = !CoopInvites.Running && Champions.PrefabOf(npc, out _) != null;
+            if (brings) npc = Bring(npc);
             var character = npc.GetComponent<Character>();
-            var member = new Member { Character = character, Path = PatrolPath(npc), Loop = LoopPatrol(npc), Home = HomePos(npc) != Vector3.zero ? HomePos(npc) : npc.transform.position };
+            var member = new Member { Character = character, New = brings, Pending = brings, Since = Time.time, Path = PatrolPath(npc), Loop = LoopPatrol(npc), Home = HomePos(npc) != Vector3.zero ? HomePos(npc) : npc.transform.position };
             int index = current.Members.Count;
             current.Members.Add(member);
             float angle = index * 360f / WaveSize + UnityEngine.Random.Range(-15f, 15f);
@@ -254,16 +260,61 @@ namespace AscendantRealms
             Settle(npc, current.At);
             Walk(npc, path, true);
             KeystoneVisuals.GroundPulse(arrival, ColorOf(current.Kind), 2f, KeystoneParticles.Motion.Impact);
-            if (current.Kind == Kind.Warlord)
-            {
-                var traits = new[] { Champions.Trait.Vampiric, Champions.Trait.Frenzied, Champions.Trait.Warded };
-                int skipped = UnityEngine.Random.Range(0, traits.Length);
-                Champions.Promote(character, traits.Where((_, i) => i != skipped).Aggregate(Champions.Trait.Warlord, (sum, trait) => sum | trait));
-            }
+            if (!brings) Raise(character);
         }
+
+        private static void Raise(Character character)
+        {
+            if (current.Kind != Kind.Warlord) return;
+            var traits = new[] { Champions.Trait.Vampiric, Champions.Trait.Frenzied, Champions.Trait.Warded };
+            int skipped = UnityEngine.Random.Range(0, traits.Length);
+            Champions.Promote(character, traits.Where((_, i) => i != skipped).Aggregate(Champions.Trait.Warlord, (sum, trait) => sum | trait));
+        }
+
+        // Another one like it, as its spawn point would make it.
+        private static NPC Bring(NPC like)
+        {
+            var prefab = Champions.PrefabOf(like, out _);
+            var made = UnityEngine.Object.Instantiate(prefab, current.At, Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f)).GetComponent<NPC>();
+            made.GetComponent<Stats>().Level += like.GetSpawnPoint().levelMod;
+            made.InitNewNPC(new List<Transform>());
+            NPCTable.LiveNPCs?.Add(made);
+            brought.Add(made);
+            return made;
+        }
+
+        // Everything made for events in this zone, and those who outlived theirs: they walk off, and are gone once nobody is near.
+        private static readonly HashSet<NPC> brought = new HashSet<NPC>();
+        private static readonly List<(NPC Npc, float Since)> visitors = new List<(NPC, float)>();
+        private const float GoneBeyond = 120f, GoneAfter = 90f;
+        private static float departAt;
+        internal static bool Brought(NPC npc) => npc != null && brought.Contains(npc);
+        internal static int VisitorsForTest => visitors.Count;
+
+        private static void Depart(Character me)
+        {
+            if (Time.time < departAt) return;
+            departAt = Time.time + 1f;
+            for (int i = visitors.Count - 1; i >= 0; i--)
+            {
+                var (npc, since) = visitors[i];
+                var one = npc != null ? npc.GetComponent<Character>() : null;
+                if (one == null || !one.Alive) { visitors.RemoveAt(i); continue; }
+                if (npc.CurrentAggroTarget != null || GameData.PlayerControl?.CurrentTarget == one) continue;
+                if (me != null && Vector3.Distance(me.transform.position, npc.transform.position) < GoneBeyond && (Time.time - since < GoneAfter || Champions.IsChampion(one))) continue;
+                visitors.RemoveAt(i);
+                NPCTable.LiveNPCs?.Remove(npc);
+                UnityEngine.Object.Destroy(npc.gameObject);
+            }
+            brought.RemoveWhere(npc => npc == null);
+        }
+
+        // Whoever reaches a place rests there for five seconds. This is what is left of it.
+        internal static readonly AccessTools.FieldRef<NPC, float> Rest = AccessTools.FieldRefAccess<NPC, float>("updatePatrolDel");
 
         internal static void Walk(NPC npc, List<Transform> path, bool loop)
         {
+            Rest(npc) = 0f;
             PatrolPoint(npc) = 0;
             PatrolDirection(npc) = 1;
             LoopPatrol(npc) = loop;
@@ -301,7 +352,21 @@ namespace AscendantRealms
             foreach (var member in ended.Members)
             {
                 var npc = member.Character != null && member.Character.Alive ? member.Character.MyNPC : null;
-                if (npc == null) continue;
+                if (npc == null)
+                {
+                    if (member.New && member.Pending && member.Character != null) UnityEngine.Object.Destroy(member.Character.gameObject);
+                    continue;
+                }
+                if (member.New)
+                {
+                    var me = GameData.PlayerStats?.Myself;
+                    var away = me == null ? Vector3.forward : Vector3.ProjectOnPlane(npc.transform.position - me.transform.position, Vector3.up);
+                    var to = Around(npc.transform.position, Mathf.Atan2(away.x, away.z) * Mathf.Rad2Deg, 45f);
+                    Settle(npc, to);
+                    Walk(npc, new List<Transform> { Marker(to) }, true);
+                    visitors.Add((npc, Time.time));
+                    continue;
+                }
                 bool wanders = Wander(npc) > 0f;
                 Settle(npc, member.Home);
                 if (member.Path != null && member.Path.Count > 0) Walk(npc, member.Path, member.Loop);
@@ -326,6 +391,18 @@ namespace AscendantRealms
             {
                 if (member.Dead) continue;
                 if (member.Character == null) { member.Dead = true; now.Total--; continue; }
+                if (member.Pending)
+                {
+                    var one = member.Character;
+                    if (one.MyNPC != null && one.MyStats != null && one.MyStats.CurrentMaxHP > 0 && one.MyNPC.NamePlate != null)
+                    {
+                        member.Pending = false;
+                        Settle(one.MyNPC, now.At);
+                        Raise(one);
+                    }
+                    else if (Time.time - member.Since > 10f) UnityEngine.Object.Destroy(one.gameObject);
+                    continue;
+                }
                 if (member.Character.Alive) continue;
                 member.Dead = true;
                 now.Done++;

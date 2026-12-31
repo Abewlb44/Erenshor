@@ -154,6 +154,7 @@ namespace AscendantRealms
         // For dungeon runs.
         internal static bool UnclaimedLoot => HasRewards && chest != null;
         internal static bool Started => run?.HasKills == true;
+        internal static int ShownTotalForTest => run?.Size ?? 0;
         internal static int BossKills => run == null ? 0 : ShownBossKills;
         internal static int PercentDone => run?.Percent ?? 0;
         internal static (int Bosses, int Trash) Size => run == null ? (0, 0) : (run.Bosses, run.TrashNeeded);
@@ -193,7 +194,7 @@ namespace AscendantRealms
                     if (choices.Count > 0) Count(choices[0]);
                 }
             foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
-                if (npc.gameObject.scene == scene && Combatant(npc) && Living(npc) && !(SpawnOf(npc) is SpawnPoint owner && owner)) Count(npc);
+                if (npc.gameObject.scene == scene && !ZoneEvents.Brought(npc) && Combatant(npc) && Living(npc) && !(SpawnOf(npc) is SpawnPoint owner && owner)) Count(npc);
             return (enemies, common, named.ToList());
         }
 
@@ -353,7 +354,8 @@ namespace AscendantRealms
             bool world = IsOutdoor(zone);
             foreach (var spawn in SpawnPointManager.SpawnPointsInScene)
             {
-                if (!AvailableSpawn(spawn, scene) || spawn.NightSpawn && (world || !Living(spawn.SpawnedNPC))) continue;
+                // A patrol may be anywhere, and what an event brought leaves again: nobody has to look for them.
+                if (!AvailableSpawn(spawn, scene) || TierLayout.Patrol(spawn) || spawn.NightSpawn && (world || !Living(spawn.SpawnedNPC))) continue;
                 var existing = spawn.SpawnedNPC;
                 if (Combatant(existing) && Boss(existing, zone) && (Living(existing) || existing == firstDefeated))
                 {
@@ -369,7 +371,7 @@ namespace AscendantRealms
             }
             foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
             {
-                if (npc.gameObject.scene != scene || !Combatant(npc) || !(Living(npc) || npc == firstDefeated)) continue;
+                if (npc.gameObject.scene != scene || ZoneEvents.Brought(npc) || !Combatant(npc) || !(Living(npc) || npc == firstDefeated)) continue;
                 if (SpawnOf(npc) is SpawnPoint spawn && spawn && (world || snapshot.Contains(spawn.GetInstanceID()))) continue;
                 snapshot.Register(Key(npc), Boss(npc, zone) ? BossName(npc) : null);
             }

@@ -102,7 +102,7 @@ namespace AscendantRealms
                 int best = 0;
                 for (int i = 0; i < loot.ActualDrops.Count; i++)
                 {
-                    best = Math.Max(best, FusionGameplay.LootBeamRarity(loot, loot.ActualDrops[i], loot.ActualDropsQual[i]));
+                    best = Math.Max(best, FusionGameplay.GlowRarity(loot, loot.ActualDrops[i], loot.ActualDropsQual[i]));
                     if (Array.IndexOf(foes, foe) < 6 && EquipmentFusion.CanFuse(loot.ActualDrops[i]) && EquipmentFusion.RankOf(loot.ActualDropsQual[i]) > 0) eliteFused++;
                 }
                 var beam = UnityEngine.Object.FindObjectsOfType<RareLootBeam>().FirstOrDefault(one => one.Belongs(loot));
@@ -188,7 +188,7 @@ namespace AscendantRealms
             // --- Rarity colours ---
             var names = Enumerable.Range(1, 11).Select(RareLootBeam.NameFor).Distinct().ToArray();
             Check(names.SequenceEqual(new[] { "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Ascendant" }), "six rarities: " + string.Join(", ", names));
-            Check(FusionGameplay.LootBeamRarity(gear, 1) == 0 && FusionGameplay.LootBeamRarity(stack, 1) == 0 && FusionGameplay.LootBeamRarity(stack, 14) == 0, "ordinary items never glow");
+            Check(FusionGameplay.GlowRarity(null, gear, 1) == 0 && FusionGameplay.LootBeamRarity(gear, 1) == 0 && FusionGameplay.LootBeamRarity(stack, 1) == 0 && FusionGameplay.LootBeamRarity(stack, 14) == 0, "ordinary items never glow");
 
             // --- Coloured descriptions ---
             var pieces = DungeonLoot.SamplePieces(Math.Max(1, tier)).Concat(DungeonLoot.AllLevelPieces(scene)).Where(item => item != null).ToArray();

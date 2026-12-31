@@ -86,14 +86,18 @@ namespace AscendantRealms
             relicStage = RelicForTest?.Stage ?? (relic == null ? 0 : RaidVault.StageOf(relic.Scene, relicTier));
         }
         private static bool dirty = true;
+        private static BossTrophies.Power? trophy;
+        internal static BossTrophies.Power? Trophy { get { Refresh(); return trophy; } }
 
         private static void Read()
         {
             var found = new[] { new List<int>(), new List<int>(), new List<int>(), new List<int>() };
             relic = null;
+            trophy = null;
             foreach (var item in wornItems)
             {
                 if (item == null) continue;
+                if (trophy == null && DungeonLoot.IsTrophy(item, out string scene, out string boss, out _)) { trophy = BossTrophies.PowerOf(scene, boss); continue; }
                 if (DungeonLoot.SetPiece(item, out var info, out int tier)) found[(int)info.Set].Add(tier);
                 else if (relic == null && DungeonLoot.IsRaidRelic(item, out info, out tier)) { relic = info; relicTier = tier; }
             }
@@ -180,6 +184,7 @@ namespace AscendantRealms
                     : $"{RaidVault.VowsLeft(info.Scene)} more vows kept against {RaidVows.LastBoss(info.Scene)} awaken it further" + (awake >= cap ? $", on a relic of Tier {RaidVault.TierFor(stage + 1)}." : ".");
                 return $"\n{Tag("Awakened " + stage + " of " + Stages, info)}\n{RelicText(info.Set, stage)}\n{TooltipColors.Tag(next + " Only one raid relic can be worn.", TooltipColors.Muted)}";
             }
+            if (DungeonLoot.IsTrophy(item, out _, out _, out _)) return DungeonLoot.DescribeTrophy(item);
             if (!DungeonLoot.SetPiece(item, out info, out tier)) return "";
             int worn = Pieces(info.Set);
             var lines = new List<string> { Tag($"{info.Name} · {worn} of 6 worn", info) };

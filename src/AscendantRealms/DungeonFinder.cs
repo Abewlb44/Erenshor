@@ -493,7 +493,7 @@ public partial class AscendantRealmsPlugin
     private void DrawBossJournal(TravelZones.Area area)
     {
         journalText ??= new GUIStyle(detail) { wordWrap = true, alignment = TextAnchor.UpperLeft };
-        Text(new Rect(40, 174, 300, 28), "Boss journal", detail, AtlasBoardSkin.Gold);
+        Text(new Rect(40, 174, 380, 28), "Boss journal" + BossTrophies.Count(area.Scene, TierBossMechanics.Bosses(area.Scene)), detail, AtlasBoardSkin.Gold);
         if (GUI.Button(new Rect(430, 174, 30, 26), "‹", theme.Tab)) finderJournalTier = Math.Max(0, finderJournalTier - 1);
         Text(new Rect(466, 174, 196, 28), finderJournalTier == 0 ? "Normal mode" : $"Heroic Tier {finderJournalTier}", detail, AtlasBoardSkin.Light);
         if (GUI.Button(new Rect(668, 174, 30, 26), "›", theme.Tab)) finderJournalTier = Math.Min(10, finderJournalTier + 1);
@@ -507,7 +507,7 @@ public partial class AscendantRealmsPlugin
                 var drops = DungeonLoot.BossDrops(area.Scene, boss, finderJournalTier).Select(item => item.ItemName).Take(12).ToArray();
                 journalLoot[key] = loot = drops.Length == 0 ? "Drops: its usual loot." : "Drops: " + string.Join(", ", drops) + ".";
             }
-            return (Boss: boss, Lines: lines, Loot: loot);
+            return (Boss: boss, Lines: lines, Loot: loot + BossTrophies.Journal(area.Scene, boss, finderJournalTier));
         }).ToArray();
         if (finderJournalTier > 0 && DungeonClear.IsDungeon(area.Scene))
             entries = new[] { (Boss: TierWorlds.NameOf(finderJournalTier), Lines: TierWorlds.Journal(finderJournalTier, area.Scene).Concat(BossLinks.Journal(area.Scene, finderJournalTier)).ToArray(), Loot: $"World deed, once a day here: {DungeonContracts.SealName(TierWorlds.DeedSeals(finderJournalTier), finderJournalTier)} and gold.") }.Concat(entries).ToArray();

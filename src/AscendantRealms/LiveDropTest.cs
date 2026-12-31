@@ -1464,6 +1464,14 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // impact=1, in a dungeon: how much drops, what glows, breaking gear down, trophies and the chest's choice, then stop.
+            if (settings.TryGetValue("impact", out var impactSetting) && impactSetting == "1")
+            {
+                foreach (var step in LootImpactTest.Steps(scene, tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             // levelling=1: levelling gear, champions and the boss moves of this tier, then stop.
             if (settings.TryGetValue("levelling", out var levellingSetting) && levellingSetting == "1")
             {
@@ -1971,7 +1979,8 @@ namespace AscendantRealms
             if (table == null || family < 0) return (0, 0);
             check(table.Families[family].Boss == boss, who + " boss status matches its loot group");
             check(!corpse.Any(item => Gear(item) && !GeneratedId(item.Id)), who + " corpse holds no vanilla gear");
-            var tiered = corpse.Where(item => GeneratedId(item.Id)).ToArray();
+            // A boss may also carry its trophy.
+            var tiered = corpse.Where(item => GeneratedId(item.Id) && !IsTrophyId(item.Id)).ToArray();
             int attuned = 0;
             foreach (var item in tiered)
             {

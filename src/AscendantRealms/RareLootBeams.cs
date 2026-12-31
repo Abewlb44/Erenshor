@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace AscendantRealms
@@ -36,6 +37,47 @@ namespace AscendantRealms
             return From(loot.UltraRareDrop) ? 5 : From(loot.LegendaryDrop) ? 3 : From(loot.RareDrop) && item.RequiredSlot != Item.SlotType.General ? 1 : 0;
         }
 
+        // What a glow is for: a find that is rare for its tier. Ordinary tiered pieces keep the colour of their name but do not glow.
+        internal static int GlowRarity(LootTable loot, Item item, int quality)
+        {
+            if (item == null) return 0;
+            if (TrySpellExperienceScroll(item.Id, out int xp)) return xp < 2 ? 0 : SpellXpBeamRanks[xp];
+            int rank = EquipmentFusion.CanFuse(item) ? Math.Max(0, EquipmentFusion.RankOf(quality)) : 0;
+            if (rank < 3) rank = 0;
+            if (DungeonLoot.IsDungeonGear(item)) return Math.Max(rank, DungeonLoot.Prize(item));
+            int rarity = LootBeamRarity(loot, item, 1);
+            return Math.Max(rank, rarity < 3 ? 0 : rarity);
+        }
+
+        internal const int GreatFind = 7;
+        private AudioClip findSound;
+        // A great find is heard and named as it drops.
+        private static void TellGreatFind(Dictionary<Item, int> drops)
+        {
+            var best = drops.OrderByDescending(pair => pair.Value).First();
+            if (best.Value < GreatFind) return;
+            string kind = DungeonLoot.IsTrophy(best.Key, out _, out _, out _) ? "Boss trophy" : RareLootBeam.NameFor(best.Value) + " find";
+            LastFindForTest = best.Key;
+            TierBossMechanics.Tell($"{kind}: {best.Key.ItemName}", RareLootBeam.ColorFor(best.Value));
+            var game = active;
+            float volume = Mathf.Clamp01(GameData.MasterVol * GameData.SFXVol * .7f);
+            if (game == null || GameData.PlayerAud == null || volume <= .001f) return;
+            if (game.findSound == null)
+            {
+                var samples = new float[(int)(1.5 * SoundSampleRate)];
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    double time = (double)i / SoundSampleRate, fade = Math.Min(1, (1.5 - time) / .2);
+                    samples[i] = (float)(fade * (Bell(time, 392) * .26 + Bell(time - .11, 523.25) * .26 + Bell(time - .22, 659.25) * .28 + Bell(time - .36, 1046.5) * .34));
+                }
+                game.findSound = AudioClip.Create("Great find", samples.Length, 1, SoundSampleRate, false);
+                game.findSound.hideFlags = HideFlags.HideAndDontSave;
+                game.findSound.SetData(samples, 0);
+            }
+            GameData.PlayerAud.PlayOneShot(game.findSound, volume);
+        }
+        internal static Item LastFindForTest;
+
         internal static bool OrdinaryEnemy(Character target) => IsCombatNpc(target);
 
         // Loot from other corpses joined this one: its glow covers those items too.
@@ -48,7 +90,7 @@ namespace AscendantRealms
             var drops = new Dictionary<Item, int>();
             foreach (var (item, quality) in items)
             {
-                int rarity = LootBeamRarity(loot, item, quality);
+                int rarity = GlowRarity(loot, item, quality);
                 if (rarity == 0) continue;
                 drops.TryGetValue(item, out int previous);
                 drops[item] = Math.Max(previous, rarity);
@@ -73,7 +115,7 @@ namespace AscendantRealms
             for (int i = 0; i < loot.ActualDrops.Count; i++)
             {
                 var item = loot.ActualDrops[i];
-                int rarity = LootBeamRarity(loot, item, loot.ActualDropsQual[i]);
+                int rarity = GlowRarity(loot, item, loot.ActualDropsQual[i]);
                 if (rarity == 0) continue;
                 drops.TryGetValue(item, out int previous);
                 drops[item] = Math.Max(previous, rarity);
@@ -82,6 +124,7 @@ namespace AscendantRealms
             var beam = UnityEngine.Object.Instantiate(prefab, defeated.transform.position, prefab.transform.rotation);
             beam.name = "Ascendant Realms rare loot";
             beam.AddComponent<RareLootBeam>().Initialize(drops, loot, defeated);
+            TellGreatFind(drops);
         }
     }
 

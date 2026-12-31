@@ -10,6 +10,7 @@ namespace AscendantRealms
     {
         internal const string RunedGemId = "ar_enchanting_runed_gem";
         internal const string PrismaticGemId = "ar_enchanting_prismatic_gem";
+        internal const string ShardId = "ar_fusion_shard";
         private static readonly Dictionary<string, Item> Gems = new Dictionary<string, Item>(StringComparer.Ordinal);
         private static readonly (string Id, string Name, float Hue, int MinTier, int MinLevel, float Chance)[] AdvancedEssences =
         {
@@ -36,10 +37,10 @@ namespace AscendantRealms
 
         private static int AdvancedIndex(string id) => Array.FindIndex(AdvancedEssences, essence => essence.Id == id);
 
-        internal static bool IsMaterial(string id) => id == EssenceId || id == RunedGemId || id == PrismaticGemId
+        internal static bool IsMaterial(string id) => id == EssenceId || id == RunedGemId || id == PrismaticGemId || id == ShardId
             || AdvancedIndex(id) >= 0;
 
-        internal static string GemName(string id) => id == RunedGemId ? "Runed Gem" : id == PrismaticGemId ? "Prismatic Gem"
+        internal static string GemName(string id) => id == ShardId ? "Fusion Shard" : id == RunedGemId ? "Runed Gem" : id == PrismaticGemId ? "Prismatic Gem"
             : AdvancedEssences[AdvancedIndex(id)].Name;
 
         internal static Item Material(string id)
@@ -49,7 +50,7 @@ namespace AscendantRealms
             if (Gems.TryGetValue(id, out var item) && item != null) return item;
             int advanced = AdvancedIndex(id);
             int tier = advanced >= 0 ? advanced + 6 : id == PrismaticGemId ? 5 : 3;
-            float hue = advanced >= 0 ? AdvancedEssences[advanced].Hue : tier == 5 ? .79f : .58f;
+            float hue = advanced >= 0 ? AdvancedEssences[advanced].Hue : id == ShardId ? .13f : tier == 5 ? .79f : .58f;
             item = ScriptableObject.CreateInstance<Item>();
             item.hideFlags = HideFlags.HideAndDontSave;
             item.name = item.ItemName = GemName(id);
@@ -58,7 +59,7 @@ namespace AscendantRealms
             item.Classes = new List<Class>();
             item.Stackable = true;
             item.PlayerCannotSell = true;
-            item.Lore = $"Used to unlock Tier {Roman(tier)} enchantments."
+            item.Lore = id == ShardId ? "From dungeon gear that was broken down. Use it on the Equipment page of the fusion window in place of matching copies." : $"Used to unlock Tier {Roman(tier)} enchantments."
                 + (advanced >= 0 ? $" Drops from level {AdvancedEssences[advanced].MinLevel}+ enemies on Heroic Tier {AdvancedEssences[advanced].MinTier} or higher." : "");
             Gems[id] = item;
             return item;

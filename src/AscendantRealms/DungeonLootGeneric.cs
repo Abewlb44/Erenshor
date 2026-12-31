@@ -81,11 +81,11 @@ namespace AscendantRealms
             DungeonTable Raid(DungeonTable table) { table.Raid = true; return table; }
         }
 
-        // A raid boss always leaves a tiered piece, the last one two: some of them carry no gear of their own in the game.
-        private static void FillRaidDrops(LootTable loot, DungeonTable table, int family, int tier, List<int> pool)
+        // A boss always leaves a tiered piece, the last one of a raid two: some of them carry no gear of their own in the game.
+        private static void FillBossDrops(LootTable loot, DungeonTable table, int family, int tier, List<int> pool)
         {
             var npc = loot.GetComponent<NPC>();
-            int wanted = RaidScaling.RankOf(npc) == RaidScaling.Rank.Last ? LastBossPieces : RaidPieces;
+            int wanted = !table.Raid ? 1 : RaidScaling.RankOf(npc) == RaidScaling.Rank.Last ? LastBossPieces : RaidPieces;
             for (int have = loot.ActualDrops.Count(item => ItemTier(item) > 0); have < wanted && pool.Count > 0; have++)
             {
                 var kinds = pool.GroupBy(entry => Category(BaseIndex(table, family, tier, entry))).ToArray();

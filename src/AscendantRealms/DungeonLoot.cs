@@ -226,7 +226,7 @@ namespace AscendantRealms
             Array.Find(Tables, table => table.Scene == scene)?.Families.Any(family => family.Boss && family.Name == name) == true;
 
         private static bool GeneratedId(string id) => id != null
-            && (IsLevelId(id) || IsSecretId(id) || IsAreaId(id) || IsRaidRelicId(id) || Array.Exists(Tables, table => id.StartsWith(table.Prefix, StringComparison.Ordinal)));
+            && (IsLevelId(id) || IsSecretId(id) || IsAreaId(id) || IsRaidRelicId(id) || IsTrophyId(id) || Array.Exists(Tables, table => id.StartsWith(table.Prefix, StringComparison.Ordinal)));
 
         // The bosses contracts can send players to hunt, with their dungeon's scene and name.
         // Dungeons without a hand-made table list the bosses this computer has met there.
@@ -240,7 +240,7 @@ namespace AscendantRealms
 
         internal static bool IsDungeonGear(Item item) => item != null && IsGearId(EquipmentEnchantments.OriginalId(item));
 
-        internal static bool IsGearId(string id) => IsLevelId(id) || IsSecretId(id) || IsAreaId(id) || IsRaidRelicId(id) || Decode(id, out _, out _, out _, out _, out _);
+        internal static bool IsGearId(string id) => IsLevelId(id) || IsSecretId(id) || IsAreaId(id) || IsRaidRelicId(id) || IsTrophyId(id) || Decode(id, out _, out _, out _, out _, out _);
 
         internal static bool IsProc(Spell spell) => spell?.Id != null && GeneratedId(spell.Id)
             && spell.Id.EndsWith("_proc", StringComparison.Ordinal);
@@ -384,9 +384,9 @@ namespace AscendantRealms
             }
         }
 
-        internal static float TrashTieredChance(int tier) => tier <= 0 ? 0f : Mathf.Lerp(.20f, .30f, (tier - 1) / 9f);
-        internal const float PreviousTrashTableChance = .10f;
-        // Per kill, for trash that rolled no vanilla gear: a quarter of the gear-promotion chance (5% at T1 to 7.5% at T10).
+        internal static float TrashTieredChance(int tier) => tier <= 0 ? 0f : Mathf.Lerp(.07f, .10f, (tier - 1) / 9f);
+        internal const float PreviousTrashTableChance = .10f, BossSecondRank = .25f;
+        // Per kill, for trash that rolled no vanilla gear: a quarter of the gear-promotion chance (1.75% at T1 to 2.5% at T10).
         internal static float GearlessTrashChance(int tier) => TrashTieredChance(tier) * .25f;
         private const int GearlessTrashKinds = 6;
 
@@ -444,6 +444,7 @@ namespace AscendantRealms
             var bossPool = boss && !catalog ? BossEntries(table, family, tier, sources.Length).ToList() : null;
             bool wyland = table.Scene == IslandTombScene && table.Families[family].Name == "Ghost of Wyland Sercher";
             bool replaced = false;
+            var extra = new List<int>();
             var candidates = limitTrash ? new List<(int Slot, int Entry)>() : null;
 
             void Replace(int slot, int entry, bool previous = false)
@@ -459,7 +460,10 @@ namespace AscendantRealms
             {
                 if (bossPool == null || bossPool.Count == 0) return fallback;
                 // Choose among represented gear types first, so a large jewelry pool cannot hide weapon or armor drops.
-                var categories = bossPool.GroupBy(entry => Category(BaseIndex(table, family, tier, entry))).ToArray();
+                // Usually something the player's class can use.
+                var suited = UnityEngine.Random.value < OwnClassSignatureShare ? bossPool.Where(entry => UsableBy(Drop(table, family, tier, entry), GameData.PlayerStats?.CharacterClass)).ToArray() : bossPool.ToArray();
+                if (suited.Length == 0) suited = bossPool.ToArray();
+                var categories = suited.GroupBy(entry => Category(BaseIndex(table, family, tier, entry))).ToArray();
                 var choices = categories[UnityEngine.Random.Range(0, categories.Length)].ToArray();
                 int result = choices[UnityEngine.Random.Range(0, choices.Length)];
                 bossPool.Remove(result);
@@ -478,7 +482,15 @@ namespace AscendantRealms
                 // Regular drops stay below the attuned range, whatever the size of the native pool.
                 entry = Math.Min(entry, AttunedEntry - 1);
                 if (limitTrash) candidates.Add((i, entry));
+                else if (catalog) Replace(i, PickBossEntry(entry));
+                else if (replaced) { extra.Add(i); }
                 else Replace(i, PickBossEntry(entry));
+            }
+            // A boss leaves one good piece of its own, not one for every item the game would have given.
+            for (int i = extra.Count - 1; i >= 0; i--)
+            {
+                loot.ActualDrops.RemoveAt(extra[i]);
+                loot.ActualDropsQual.RemoveAt(extra[i]);
             }
             if (candidates != null)
             {
@@ -522,11 +534,13 @@ namespace AscendantRealms
                     loot.ActualDropsQual.Add(1);
                 }
             }
-            if (table.Raid && boss && !catalog) FillRaidDrops(loot, table, family, tier, bossPool);
+            if (boss && !catalog) FillBossDrops(loot, table, family, tier, bossPool);
             // Bosses also have a chance at one of their three attuned pieces for this tier.
             if (boss && !catalog && UnityEngine.Random.value < AttunedDropChance)
             {
                 var choices = AttunedEntries(table, family, tier);
+                var suited = UnityEngine.Random.value < OwnClassSignatureShare ? choices.Where(entry => UsableBy(Drop(table, family, tier, entry), GameData.PlayerStats?.CharacterClass)).ToArray() : choices;
+                if (suited.Length > 0) choices = suited;
                 var attuned = Drop(table, family, tier, choices[UnityEngine.Random.Range(0, choices.Length)]);
                 if (attuned != null)
                 {
@@ -544,6 +558,11 @@ namespace AscendantRealms
                 loot.ActualDrops.Add(petPiece);
                 loot.ActualDropsQual.Add(1);
             }
+            // Fewer pieces than before, so each comes a little stronger.
+            if (boss && !catalog)
+                for (int i = 0; i < loot.ActualDrops.Count; i++)
+                    if (IsDungeonGear(loot.ActualDrops[i]) && EquipmentFusion.CanFuse(loot.ActualDrops[i]) && EquipmentFusion.RankOf(loot.ActualDropsQual[i]) < 1)
+                        loot.ActualDropsQual[i] = EquipmentFusion.StandardQuality(UnityEngine.Random.value < BossSecondRank ? 2 : 1);
         }
 
         internal static Item Drop(int family, int tier, int entry) => Drop(Krakengard, family, tier, entry);
@@ -615,6 +634,7 @@ namespace AscendantRealms
             if (IsLevelId(__0)) return (__result = ResolveLevelGear(__instance, __0)) == null;
             if (IsSecretId(__0)) return (__result = ResolveSecret(__instance, __0)) == null;
             if (IsAreaId(__0)) return (__result = ResolveArea(__instance, __0)) == null;
+            if (IsTrophyId(__0)) return (__result = ResolveTrophy(__instance, __0)) == null;
             if (IsRaidRelicId(__0)) return (__result = ResolveRelic(__instance, __0)) == null;
             if (SplitMark(__0, out string plain, out int mark)) return (__result = ResolveMarked(__instance, __0, plain, mark)) == null;
             if (!Decode(__0, out var table, out int family, out int tier, out int entry, out int gear)) return true;
@@ -655,10 +675,10 @@ namespace AscendantRealms
 
         internal static int Rarity(Item item) => item?.Id != null
             && Decode(EquipmentEnchantments.OriginalId(item), out var table, out int family, out int tier, out _, out _)
-            ? tier + (table.Families[family].Boss ? 1 : 0) : Math.Max(Math.Max(LevelGearRarity(item), SecretRarity(item)), item?.Id == null ? 0 : Math.Max(AreaTier(item), RelicTier(item) > 0 ? RelicTier(item) + 2 : 0));
+            ? tier + (table.Families[family].Boss ? 1 : 0) : Math.Max(Math.Max(LevelGearRarity(item), SecretRarity(item)), item?.Id == null ? 0 : Math.Max(Math.Max(AreaTier(item), TrophyTier(item) >= 0 ? Math.Max(5, TrophyTier(item) + 2) : 0), RelicTier(item) > 0 ? RelicTier(item) + 2 : 0));
 
         internal static int ItemTier(Item item) => item?.Id != null
-            && Decode(EquipmentEnchantments.OriginalId(item), out _, out _, out int tier, out _, out _) ? tier : item?.Id != null ? Math.Max(Math.Max(SecretTier(item), AreaTier(item)), RelicTier(item)) : 0;
+            && Decode(EquipmentEnchantments.OriginalId(item), out _, out _, out int tier, out _, out _) ? tier : item?.Id != null ? Math.Max(Math.Max(SecretTier(item), AreaTier(item)), Math.Max(RelicTier(item), TrophyTier(item))) : 0;
 
         // The gear a boss can drop at a Heroic Tier, for the boss journal.
         internal static IEnumerable<Item> BossDrops(string scene, string boss, int tier)

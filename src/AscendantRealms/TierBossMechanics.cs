@@ -767,6 +767,18 @@ namespace AscendantRealms
             ShowBanner($"{boss} begins {name} — {how} to break it!", seconds, Arcane);
         }
 
+        // Only here, not for the others in co-op.
+        internal static void Tell(string message, Color color)
+        {
+            find = message;
+            findColor = color;
+            findUntil = Time.unscaledTime + 4f;
+        }
+        // A find has its own line, so it never takes the place of a boss's warning.
+        private static string find;
+        private static Color findColor;
+        private static float findUntil;
+
         internal static void Announce(string message, Color color)
         {
             ShowBanner(message, 3f, color);
@@ -837,15 +849,23 @@ namespace AscendantRealms
 
         internal static void Draw(GUIStyle style)
         {
+            // Below the panels at the top, however many there are.
+            float top = Mathf.Max(Screen.height * .18f, Mathf.Max(RaidVows.PanelBottom, DungeonRuns.PanelBottom) + 8f);
+            if (find != null && Time.unscaledTime < findUntil) Line(find, findColor, top + 38f, style);
             if (banner == null || Time.unscaledTime > bannerUntil) return;
-            float width = Mathf.Min(760f, Screen.width - 40f);
-            var area = new Rect((Screen.width - width) / 2f, Screen.height * .18f, width, 34f);
             string text = banner;
             if (shownChannel.Name != null && shownChannel.Ends > Time.time) text += $"  ({shownChannel.Ends - Time.time:0.0}s)";
+            Line(text, bannerColor, top, style);
+        }
+
+        private static void Line(string text, Color color, float top, GUIStyle style)
+        {
+            float width = Mathf.Min(760f, Screen.width - 40f);
+            var area = new Rect((Screen.width - width) / 2f, top, width, 34f);
             var old = GUI.contentColor;
             GUI.contentColor = Color.black;
             GUI.Label(new Rect(area.x + 2, area.y + 2, area.width, area.height), text, style);
-            GUI.contentColor = Color.Lerp(bannerColor, Color.white, .3f);
+            GUI.contentColor = Color.Lerp(color, Color.white, .3f);
             GUI.Label(area, text, style);
             GUI.contentColor = old;
         }

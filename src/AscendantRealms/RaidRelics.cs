@@ -107,8 +107,10 @@ namespace AscendantRealms
             // Whichever of the two is put on by this move.
             var on = Worn(___SwapWith) && !Worn(__instance) ? __instance.MyItem : Worn(__instance) && !Worn(___SwapWith) ? ___SwapWith.MyItem : null;
             var place = Worn(___SwapWith) ? ___SwapWith : __instance;
-            if (!IsRaidRelic(on, out _, out _) || GameData.PlayerInv.EquipmentSlots.All(slot => slot == null || slot == place || slot.CosmeticOnly || !IsRaidRelic(slot.MyItem, out _, out _))) return;
-            UpdateSocialLog.LogAdd("Only one raid relic can be worn. Take the other off first.", "yellow");
+            bool relic = IsRaidRelic(on, out _, out _), trophy = IsTrophy(on, out _, out _, out _);
+            if (!relic && !trophy || GameData.PlayerInv.EquipmentSlots.All(slot => slot == null || slot == place || slot.CosmeticOnly
+                || !(relic ? IsRaidRelic(slot.MyItem, out _, out _) : IsTrophy(slot.MyItem, out _, out _, out _)))) return;
+            UpdateSocialLog.LogAdd($"Only one {(relic ? "raid relic" : "boss trophy")} can be worn. Take the other off first.", "yellow");
             __result = false;
         }
     }

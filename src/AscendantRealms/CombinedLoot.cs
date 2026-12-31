@@ -100,7 +100,7 @@ namespace AscendantRealms
                     body.MyNPC.ExpediteRot();
                 }
                 // The best finds come first.
-                items = items.Select((one, i) => (one, i)).OrderByDescending(one => FusionGameplay.LootBeamRarity(__instance, one.one.Item, one.one.Quality))
+                items = items.Select((one, i) => (one, i)).OrderByDescending(one => FusionGameplay.GlowRarity(__instance, one.one.Item, one.one.Quality)).ThenByDescending(one => FusionGameplay.LootBeamRarity(__instance, one.one.Item, one.one.Quality))
                     .ThenBy(one => one.i).Select(one => one.one).ToList();
                 int shown = Math.Min(8, window.LootSlots.Count);
                 Waiting.Clear();

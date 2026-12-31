@@ -130,6 +130,10 @@ namespace AscendantRealms
         // The extra chest piece of the day's twist was already placed for this run.
         private static bool twistPaid;
         private static Vector2 lootScroll;
+        // What the enemies could have dropped besides, and the pieces of gear one of which is kept.
+        private static readonly List<(Item Item, int Quality)> Pool = new List<(Item, int)>(), Choices = new List<(Item, int)>();
+        private static bool choicesMade, died;
+        internal const int ChoiceCount = 3;
         private static readonly List<(Item Item, int Quality)> Rewards = new List<(Item, int)>();
         internal static bool Rerolling { get; private set; }
 
@@ -160,7 +164,7 @@ namespace AscendantRealms
         internal static (int Bosses, int Trash) Size => run == null ? (0, 0) : (run.Bosses, run.TrashNeeded);
         internal static bool Ready(Scene scene) => run != null && sceneHandle == scene.handle && owner == GameData.PlayerStats && owner != null && zoneOwner;
         internal static bool BeginRun() => ResetArea();
-        internal static void EmptyChestForTest() { Rewards.Clear(); run?.ClaimGold(0); }
+        internal static void EmptyChestForTest() { Rewards.Clear(); ForgetChoices(); choicesMade = true; run?.ClaimGold(0); }
 
         // How far the area's clear is, while there is one to do.
         internal static int? PercentHere => Visible && !Paused && !ShownComplete ? ShownPercent : (int?)null;
@@ -243,6 +247,7 @@ namespace AscendantRealms
             if (tier != currentTier)
             {
                 open = false;
+                ShowChoice(null);
                 return;
             }
             if (run == null && Time.unscaledTime >= scanAt)
@@ -262,6 +267,8 @@ namespace AscendantRealms
             }
             if (zoneOwner && Coop && run != null && Time.unscaledTime >= broadcastAt) Broadcast(scene);
             if (Following) FollowHostChest(player);
+            if (player.Myself != null && !player.Myself.Alive && !choicesMade) died = true;
+            ShowChoice(open ? hovered : null);
             if (open && (!NearChest(player) || GameData.InCombat)) open = false;
             if (GameData.InCombat) confirmReset = false;
         }
@@ -411,7 +418,12 @@ namespace AscendantRealms
             // Use the amount on the original corpse, including difficulty bonuses, before rerolling anything.
             run.RecordGold(key, life, creature, loot.MyGold);
             if (run.Kill(key, life, creature, bossName) && (isBoss || UnityEngine.Random.value < TrashRerollChance))
-                Reroll(loot, tier, Rewards);
+            {
+                var rolled = new List<(Item Item, int Quality)>();
+                Reroll(loot, tier, rolled);
+                // Scrolls and materials wait in the chest. Of the gear, the best are among those to choose from.
+                foreach (var entry in rolled) (entry.Item.RequiredSlot == Item.SlotType.General ? Rewards : Pool).Add(entry);
+            }
             if (Following) return;
             if (run.Complete && chest == null && (!exhausted || HasRewards))
             {
@@ -529,8 +541,8 @@ namespace AscendantRealms
         {
             get
             {
-                float width = Mathf.Min(open ? 380 : 292, Screen.width - 24);
-                float height = confirmReset ? 123 : open ? 358 : Paused || ShownComplete || Coop && !zoneOwner && !Following ? 106 : 72;
+                float width = Mathf.Min(open ? 440 : 292, Screen.width - 24);
+                float height = confirmReset ? 123 : open ? Choices.Count > 0 ? 470 : 358 : Paused || ShownComplete || Coop && !zoneOwner && !Following ? 106 : 72;
                 return new Rect((Screen.width - width) / 2f, 54, width, height);
             }
         }
@@ -542,7 +554,7 @@ namespace AscendantRealms
             && Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
 
         private static bool CanOpenChest => ShownComplete && NearChest(owner) && !GameData.InCombat;
-        private static bool HasRewards => Rewards.Count > 0 || run?.GoldRemaining > 0;
+        private static bool HasRewards => Rewards.Count > 0 || Choices.Count > 0 || ShownComplete && !choicesMade && chest != null || run?.GoldRemaining > 0;
         private static bool CanResetRun => run != null && owner != null && owner == GameData.PlayerStats
             && owner.Myself != null && owner.Myself.Alive && !GameData.InCombat && !GameData.Zoning && !GameData.InCharSelect
             && sceneHandle == SceneManager.GetActiveScene().handle && zoneOwner;
@@ -592,6 +604,7 @@ namespace AscendantRealms
             if (chest != null) UnityEngine.Object.Destroy(chest);
             chest = null;
             Rewards.Clear();
+            ForgetChoices();
             lootScroll = Vector2.zero;
             open = revealed = exhausted = confirmReset = twistPaid = false;
             tier = HeroicRewards.ActiveTier;
@@ -609,7 +622,9 @@ namespace AscendantRealms
             if (!Visible) return;
             bool confirming = confirmReset;
             var panel = Panel;
-            if (HoverText.Over(panel)) return;
+            // The window of a piece looked at from here may lie over the chest.
+            if (shown == null && HoverText.Over(panel)) return;
+            if (Event.current.type == EventType.Repaint) hovered = null;
             skin.Panel(panel);
             Rect inner = new Rect(panel.x + 12, panel.y + 7, panel.width - 24, panel.height - 14);
             GUI.BeginGroup(inner);
@@ -691,7 +706,10 @@ namespace AscendantRealms
             GUILayout.BeginArea(bounds);
             try
             {
-                lootScroll = GUILayout.BeginScrollView(lootScroll, GUILayout.Height(bounds.height - 33));
+                // Names have a fixed width and wrap, so a long one never pushes its button out of the window.
+                nameStyle ??= new GUIStyle(GUI.skin.label) { wordWrap = true, alignment = TextAnchor.MiddleLeft };
+                float nameWidth = bounds.width - 150;
+                lootScroll = GUILayout.BeginScrollView(lootScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUILayout.Height(bounds.height - 33));
                 if (run.GoldRemaining > 0)
                 {
                     GUILayout.BeginHorizontal();
@@ -699,22 +717,35 @@ namespace AscendantRealms
                     if (GUILayout.Button("Take", theme.Tab, GUILayout.Width(55), GUILayout.Height(26))) TakeGold();
                     GUILayout.EndHorizontal();
                 }
+                if (Choices.Count > 0)
+                {
+                    GUILayout.Label("Keep one of these. The others become shards.", theme.Column);
+                    for (int i = 0; i < Choices.Count; i++)
+                    {
+                        var (item, quality) = Choices[i];
+                        GUILayout.BeginHorizontal();
+                        Icon(item);
+                        var usual = GUI.contentColor;
+                        GUI.contentColor = RareLootBeam.ColorFor(Math.Max(1, FusionGameplay.LootBeamRarity(item, quality)));
+                        GUILayout.Label($"{item.ItemName}{(EquipmentFusion.CanFuse(item) && EquipmentFusion.RankOf(quality) > 0 ? " " + EquipmentFusion.RankLabel(quality) : "")}\n{SlotName(item)}", nameStyle, GUILayout.Width(nameWidth));
+                        GUI.contentColor = usual;
+                        if (Event.current.type == EventType.Repaint && GUILayoutUtility.GetLastRect().Contains(Event.current.mousePosition)) { hovered = item; hoveredQuality = quality; }
+                        if (GUILayout.Button("Choose", theme.Action, GUILayout.Width(70), GUILayout.Height(28)) && Choose(i)) { GUILayout.EndHorizontal(); break; }
+                        if (Event.current.type == EventType.Repaint) ChooseRoomForTest = bounds.width - 16f - GUILayoutUtility.GetLastRect().xMax;
+                        GUILayout.EndHorizontal();
+                    }
+                }
                 for (int i = 0; i < Rewards.Count; i++)
                 {
                     var entry = Rewards[i];
                     GUILayout.BeginHorizontal();
-                    var iconRect = GUILayoutUtility.GetRect(28, 28, GUILayout.Width(28), GUILayout.Height(28));
-                    if (entry.Item.ItemIcon is Sprite icon && icon != null)
-                    {
-                        var uv = UnityEngine.Sprites.DataUtility.GetOuterUV(icon);
-                        GUI.DrawTextureWithTexCoords(iconRect, icon.texture, new Rect(uv.x, uv.y, uv.z - uv.x, uv.w - uv.y), true);
-                    }
+                    Icon(entry.Item);
                     string rank = EquipmentFusion.CanFuse(entry.Item) && EquipmentFusion.RankOf(entry.Quality) > 0
                         ? " " + EquipmentFusion.RankLabel(entry.Quality) : "";
                     var formerColor = GUI.contentColor;
                     int rarity = DungeonLoot.Rarity(entry.Item);
                     if (rarity > 0) GUI.contentColor = RareLootBeam.ColorFor(rarity);
-                    GUILayout.Label(entry.Item.ItemName + rank, GUILayout.ExpandWidth(true));
+                    GUILayout.Label(entry.Item.ItemName + rank, nameStyle, GUILayout.Width(nameWidth + 15));
                     GUI.contentColor = formerColor;
                     if (GUILayout.Button("Take", theme.Tab, GUILayout.Width(55), GUILayout.Height(26)) && Take(i)) i--;
                     GUILayout.EndHorizontal();
@@ -722,7 +753,7 @@ namespace AscendantRealms
                 if (!HasRewards) GUILayout.Label("The chest is empty.");
                 GUILayout.EndScrollView();
                 GUILayout.BeginHorizontal();
-                if (HasRewards && GUILayout.Button("Loot all", theme.Action, GUILayout.Height(26)))
+                if ((Rewards.Count > 0 || run.GoldRemaining > 0) && GUILayout.Button("Loot all", theme.Action, GUILayout.Height(26)))
                 {
                     TakeGold();
                     for (int i = 0; i < Rewards.Count; i++)
@@ -738,10 +769,95 @@ namespace AscendantRealms
         {
             if (exhausted || !NearChest(owner) || GameData.InCombat || GameData.Zoning || HeroicRewards.ActiveTier != tier) return false;
             open = revealed = true;
+            MakeChoices();
             chest.GetComponent<ClearanceCoffer>()?.Open();
             lootScroll = Vector2.zero;
             return true;
         }
+
+        private static void Icon(Item item)
+        {
+            var at = GUILayoutUtility.GetRect(28, 28, GUILayout.Width(28), GUILayout.Height(28));
+            if (!(item.ItemIcon is Sprite icon) || icon == null) return;
+            var uv = UnityEngine.Sprites.DataUtility.GetOuterUV(icon);
+            GUI.DrawTextureWithTexCoords(at, icon.texture, new Rect(uv.x, uv.y, uv.z - uv.x, uv.w - uv.y), true);
+        }
+
+        private static string SlotName(Item item) => item.RequiredSlot switch
+        {
+            Item.SlotType.Primary => "Main hand", Item.SlotType.Secondary => "Off hand", Item.SlotType.PrimaryOrSecondary => "Either hand",
+            _ => item.RequiredSlot.ToString()
+        };
+
+        private static void ForgetChoices() { Pool.Clear(); Choices.Clear(); choicesMade = died = false; }
+
+        // How good the pieces are: a clear without dying, under twists or of a raid offers better ones, a zone in the open lesser ones.
+        internal static int ChoiceScore(bool died, int twists, bool raid, bool outdoor) => (died ? 0 : 1) + (twists >= 2 ? 1 : 0) + (twists >= 4 ? 1 : 0) + (raid ? 1 : 0) - (outdoor ? 1 : 0);
+        internal static (DungeonContracts.Grade Grade, int Rank) ChoiceGrade(int score) => (score < 0 ? DungeonContracts.Grade.Medium : score == 0 ? DungeonContracts.Grade.Veteran
+            : score < 3 ? DungeonContracts.Grade.Elite : DungeonContracts.Grade.Impossible, Mathf.Clamp(score + 1, 0, 4));
+
+        private static void MakeChoices()
+        {
+            if (choicesMade || owner == null) return;
+            choicesMade = true;
+            string scene = SceneManager.GetActiveScene().name;
+            var (grade, rank) = ChoiceGrade(ChoiceScore(died, DungeonRuns.Count(DungeonTwists.Mask), IsRaid(scene), outdoor));
+            // Something for the class, each for another slot.
+            bool Fits(Item item) => item != null && DungeonLoot.UsableBy(item, owner.CharacterClass) && Choices.All(one => one.Item.Id != item.Id && one.Item.RequiredSlot != item.RequiredSlot);
+            void Offer(Item item, int quality)
+            {
+                if (Choices.Count >= ChoiceCount || !Fits(item)) return;
+                bool ranked = EquipmentFusion.CanFuse(item) && item.RequiredSlot != Item.SlotType.Aura;
+                Choices.Add((item, !ranked ? 1 : EquipmentFusion.RankOf(quality) >= rank ? quality : EquipmentFusion.StandardQuality(rank)));
+            }
+            // The rarest of what the enemies here could have dropped, then what the place is known for.
+            foreach (var (item, quality) in Pool.Select(entry => (entry.Item, entry.Quality, Rare: FusionGameplay.GlowRarity(null, entry.Item, entry.Quality)))
+                .Where(entry => entry.Rare >= 5).OrderByDescending(entry => entry.Rare).Select(entry => (entry.Item, entry.Quality)).ToArray())
+                if (Choices.Count < ChoiceCount - 1) Offer(item, quality);
+            string source = tier >= 1 && DungeonLoot.HasTable(scene) ? LevelSync.GearScene(scene) : scene;
+            foreach (var item in AreaLoot.Pieces(source, 12, tier, owner, Math.Max(1, owner.Level), grade, () => UnityEngine.Random.Range(1, 100000))) Offer(item, 1);
+            Pool.Clear();
+        }
+
+        private static bool Choose(int index)
+        {
+            if (!CanTake() || (uint)index >= (uint)Choices.Count) return false;
+            var (item, quality) = Choices[index];
+            var inventory = GameData.PlayerInv;
+            if (!inventory.AddItemToInv(item, quality)) { UpdateSocialLog.LogAdd("Make room in your bags first.", "yellow"); return false; }
+            Choices.RemoveAt(index);
+            int shards = Choices.Sum(one => Salvage.Worth(one.Item, one.Quality).Shards);
+            Choices.Clear();
+            hovered = null;
+            Salvage.Gain(inventory, shards, 0);
+            UpdateSocialLog.LogAdd($"You keep {item.ItemName}. The other pieces become {shards} fusion shards.", "yellow");
+            return true;
+        }
+
+        // The piece under the mouse, in the game's own window beside the chest.
+        private static GUIStyle nameStyle;
+        internal static float ChooseRoomForTest = -1f;
+        private static Item hovered, shown;
+        private static int hoveredQuality = 1;
+        private static readonly System.Reflection.MethodInfo CloseItem = AccessTools.DeclaredMethod(typeof(ItemInfoWindow), "CloseItemWindow");
+        private static void ShowChoice(Item item)
+        {
+            if (item == shown) return;
+            shown = item;
+            var window = GameData.ItemInfoWindow;
+            if (window == null) return;
+            if (item == null) { CloseItem?.Invoke(window, null); return; }
+            var panel = Panel;
+            window.DisplayItem(item, new Vector2(panel.xMax + 20f, Screen.height - panel.y), hoveredQuality, GameData.PlayerInv);
+        }
+
+        // For the live test.
+        internal static (Item Item, int Quality)[] ChoicesForTest => Choices.ToArray();
+        internal static int RewardGearForTest => Rewards.Count(entry => entry.Item.RequiredSlot != Item.SlotType.General);
+        internal static Vector3? ChestForTest => chest != null ? chest.transform.position : (Vector3?)null;
+        internal static bool OpenForTest() => Open();
+        internal static bool ChooseForTest(int index) => Choose(index);
+        internal static void HoverForTest(int index) { hovered = index < 0 ? null : Choices[index].Item; hoveredQuality = index < 0 ? 1 : Choices[index].Quality; ShowChoice(hovered); }
 
         private static bool Take(int index)
         {
@@ -855,6 +971,7 @@ namespace AscendantRealms
             if (chest != null) UnityEngine.Object.Destroy(chest);
             chest = null;
             Rewards.Clear();
+            ForgetChoices();
             lootScroll = Vector2.zero;
             open = revealed = exhausted = confirmReset = twistPaid = false;
             run = BuildRoster(scene) ?? run;
@@ -880,6 +997,8 @@ namespace AscendantRealms
 
         internal static void Reset()
         {
+            hovered = null;
+            ShowChoice(null);
             shared = null;
             followedSerial = -1;
             followedHost = null;
@@ -890,6 +1009,7 @@ namespace AscendantRealms
             resetRosterAt = 0f;
             open = revealed = exhausted = zoneTransition = outdoor = confirmReset = twistPaid = false;
             Rewards.Clear();
+            ForgetChoices();
             run = null;
         }
     }

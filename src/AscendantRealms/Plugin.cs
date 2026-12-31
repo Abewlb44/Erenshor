@@ -125,6 +125,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      TierTrial.Tick();
      Rebirth.Tick();
      RaidVault.Tick();
+     BossTrophies.Tick();
      RaidSets.Tick();
      EnemyCurses.Tick();
      ZoneEvents.Tick();
@@ -187,6 +188,13 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (page < 0) atlasView.ResetKeystoneRankPreview();
      if (atlasView.showFusion) atlasView.fusionPanel.SelectTab(page);
      atlasView.open = true;
+ }
+
+ internal void ShowFusionPageForTest(int page)
+ {
+     if (page < 0) { open = false; return; }
+     OpenInventoryWorkspace(3);
+     fusionPanel.SelectTab(page);
  }
 
  internal void ShowAltarForTest(ItemIcon slot, EquipmentEnchantments.Kind kind)

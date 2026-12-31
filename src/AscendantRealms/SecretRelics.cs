@@ -60,14 +60,18 @@ namespace AscendantRealms
             var kind = TemplateFor(SecretKind(scene, keepsake));
             if (kind == null) return null;
             var template = kind;
-            if (tier <= 0)
-            {
-                int level = LevelOf(scene);
-                template = currentDatabase.ItemDB.Where(item => Gear(item) && item.ItemIcon != null && item.ItemLevel > 0 && !item.Unique && !item.Relic && SameKind(item, kind))
-                    .OrderBy(item => Math.Abs(item.ItemLevel - level)).ThenBy(item => item.Id, StringComparer.Ordinal).FirstOrDefault() ?? kind;
-            }
+            if (tier <= 0) template = NormalTemplate(kind, scene);
             return ResolveSecret(GameData.ItemDB, FormattableString.Invariant(
                 $"{SecretPrefix}{scene}_{Mathf.Clamp(tier, 0, TierNames.Length)}_{Convert.ToBase64String(Encoding.UTF8.GetBytes(template.Id))}{(keepsake ? KeepsakeMark : "")}"));
+        }
+
+        // The game's own item of this kind nearest the zone's level.
+        private static Item NormalTemplate(Item kind, string scene)
+        {
+            if (kind == null) return null;
+            int level = LevelOf(scene);
+            return currentDatabase.ItemDB.Where(item => Gear(item) && item.ItemIcon != null && item.ItemLevel > 0 && !item.Unique && !item.Relic && SameKind(item, kind))
+                .OrderBy(item => Math.Abs(item.ItemLevel - level)).ThenBy(item => item.Id, StringComparer.Ordinal).FirstOrDefault() ?? kind;
         }
 
         private static Item ResolveSecret(ItemDatabase database, string id)
@@ -94,13 +98,21 @@ namespace AscendantRealms
             item.ItemIcon = KrakengardArt.Fused($"{id}_icon", model.ItemIcon, charm, main, second, place % 2 == 0,
                 new KrakengardRelicProfile(0, Math.Max(1, tier), 0, gear, true), Math.Max(1, tier)) ?? template.ItemIcon;
             item.Lore = $"{zone} · {(tier > 0 ? $"Dungeon Tier {tier} · " : "")}" + (keepsake ? "Zone keepsake\nGiven once, to those who finished its journal" : $"Secret relic\nCarried only by {secret.Full}");
+            DressRelic(item, template, gear, tier, Array.Find(Tables, table => table.Scene == scene)?.BudgetScale ?? .45f + .046f * LevelOf(scene), keepsake ? KeepsakeBudget : 1f);
+            ApplyAffixes(item);
+            return Resolved[id] = item;
+        }
+
+        // Stats, price and who may wear it, the same way for relics, keepsakes and trophies.
+        private const float TrophyAttributes = .55f;
+        private static void DressRelic(Item item, Item template, int gear, int tier, float zoneScale, float share)
+        {
             item.Unique = item.Relic = item.NoTradeNoDestroy = item.PlayerCannotSell = item.SimPlayersCantGet = false;
             item.RareItem = true;
             if (templates.TryGetValue("Vithean Sea Salt Ring", out Item everyone)) item.Classes = everyone.Classes.ToList();
             item.ItemEffectOnClick = item.WornEffect = item.Aura = null;
             item.ItemSkillUse = null;
-            float zoneScale = Array.Find(Tables, table => table.Scene == scene)?.BudgetScale ?? .45f + .046f * LevelOf(scene);
-            float budget = (tier > 0 ? Budget(tier, true) * SecretTierBudget * zoneScale : SecretBudget) * (keepsake ? KeepsakeBudget : 1f);
+            float budget = (tier > 0 ? Budget(tier, true) * SecretTierBudget * zoneScale : SecretBudget) * share;
             int Scale(int value) => value <= 0 ? value : Math.Max(value + 1, Mathf.RoundToInt(value * budget));
             int Resist(int value) => tier > 0 ? ResistBudget(value, tier, true, zoneScale) : Scale(value);
             int defense = Math.Max(0, tier - 2);
@@ -124,8 +136,6 @@ namespace AscendantRealms
             item.PR = Resist(template.PR);
             item.VR = Resist(template.VR);
             item.ItemValue = Mathf.Max(1, Mathf.RoundToInt(template.ItemValue * (tier > 0 ? PriceBudget(tier, true) * zoneScale : SecretBudget * 2f)));
-            ApplyAffixes(item);
-            return Resolved[id] = item;
         }
 
         // Four different affixes, the same for a zone at every tier.

@@ -139,7 +139,7 @@ namespace AscendantRealms
             if (kind == null || player?.Myself == null || Time.time - lastAt < .35f) return;
             if (!GameData.InCombat && !(on != null && on.MyNPC != null && on.MyNPC.CurrentAggroTarget != null)) return;
             var folk = Mine;
-            if (Time.time - lastAt > Between) used.Clear();
+            if (Time.time - lastAt > Span) used.Clear();
             if (used.Count == 0 && landing == null) dealt.Clear();
             lastAt = Time.time;
             UsesForTest++;
@@ -149,10 +149,16 @@ namespace AscendantRealms
             {
                 int steps = combos[i].Steps.Length;
                 if (Time.time < ready[i] || landing != null || used.Count < steps || !used.Skip(used.Count - steps).SequenceEqual(combos[i].Steps)) continue;
-                ready[i] = Time.time + (combos[i].Free ? FreeRest : Rest);
+                ready[i] = Time.time + (combos[i].Free ? FreeRest : Rest) * (BossTrophies.Has(BossTrophies.Power.QuickReturn) ? BossTrophies.ReturnRest : 1f)
+                    + (combos[i].Attack && BossTrophies.Has(BossTrophies.Power.SecondEcho) ? BossTrophies.EchoRest : 0f);
                 landing = combos[i]; landsAt = Time.time + (landing.Attack ? LandsAfter : .1f);
                 target = on != null && on != player.Myself && on.MyNPC != null && !FusionGameplay.Friendly(on, player.Myself) ? on : null;
                 used.Clear();
+                if (BossTrophies.Has(BossTrophies.Power.RollingThunder))
+                {
+                    used.Add(kind.Value);
+                    if (Best(folk) == null) used.Clear();
+                }
                 return;
             }
             // Only what may still become a combo is remembered, and only what was dealt meanwhile counts.
@@ -172,7 +178,7 @@ namespace AscendantRealms
         internal static HashSet<Kind> Next(Folk folk)
         {
             var next = new HashSet<Kind>();
-            if (used.Count == 0 || landing != null || Time.time - lastAt > Between) return next;
+            if (used.Count == 0 || landing != null || Time.time - lastAt > Span) return next;
             var combos = Of(folk);
             for (int i = 0; i < combos.Length; i++)
                 if (Time.time >= ready[i] && used.Count < combos[i].Steps.Length && combos[i].Steps.Take(used.Count).SequenceEqual(used)) next.Add(combos[i].Steps[used.Count]);
@@ -188,9 +194,32 @@ namespace AscendantRealms
             dealt[hit] = (int)Math.Min(2000000000L, (long)sum + lost);
         }
 
+        // A kill of the player's, for the trophy that hastens combos.
+        internal static void ObserveKill(Character defeated)
+        {
+            var me = GameData.PlayerStats?.Myself;
+            if (defeated == null || me == null || defeated.LastHitBy != me || !BossTrophies.Has(BossTrophies.Power.HarvestMoon)) return;
+            for (int i = 0; i < ready.Length; i++) ready[i] -= BossTrophies.MoonSooner;
+        }
+
+        private static float Span => BossTrophies.Has(BossTrophies.Power.LongMemory) ? BossTrophies.MemoryBetween : Between;
+        internal static float ReadyInForTest(int combo) => ready[combo] - Time.time;
+        private static float breathAt;
+        private static (Character Target, int Damage, float At)? echo;
+
         internal static void Tick()
         {
-            if (used.Count > 0 && Time.time - lastAt > Between) used.Clear();
+            if (echo is (Character again, int half, float when) && Time.time >= when)
+            {
+                echo = null;
+                if (again != null && GameData.PlayerStats?.Myself != null && GameData.PlayerStats.Myself.Alive && !GameData.Zoning) Strike(again, half, "Second Echo", BossTrophies.Has(BossTrophies.Power.BreakingWave) ? BossTrophies.WaveReach : Reach, false);
+            }
+            if (Time.time >= breathAt && GameData.PlayerStats is Stats low && low.Myself != null && low.Myself.Alive && low.CurrentHP < low.CurrentMaxHP * BossTrophies.BreathBelow && BossTrophies.Has(BossTrophies.Power.LastBreath))
+            {
+                breathAt = Time.time + BossTrophies.BreathEvery;
+                Array.Clear(ready, 0, ready.Length);
+            }
+            if (used.Count > 0 && Time.time - lastAt > Span) used.Clear();
             if (landing == null || Time.time < landsAt) return;
             var combo = landing;
             landing = null;
@@ -203,8 +232,9 @@ namespace AscendantRealms
             var color = folk == Folk.Paladin ? new Color(1f, .88f, .5f) : folk == Folk.Druid ? new Color(.5f, .9f, .6f) : new Color(.75f, .35f, .9f);
             if (combo.Free)
             {
-                freeFrom = Time.time + .6f; freeUntil = Time.time + FreeFor;
-                if (folk == Folk.Reaver) FusionGameplay.ComboFreeReap(FreeFor);
+                float waits = BossTrophies.Has(BossTrophies.Power.LingeringGift) ? BossTrophies.GiftFor : FreeFor;
+                freeFrom = Time.time + .6f; freeUntil = Time.time + waits;
+                if (folk == Folk.Reaver) FusionGameplay.ComboFreeReap(waits);
                 KeystoneVisuals.GroundPulse(me.transform.position, color, 3f, KeystoneParticles.Motion.Stars);
                 dealt.Clear();
                 return;
@@ -212,7 +242,8 @@ namespace AscendantRealms
             if (!combo.Attack)
             {
                 int amount = Mathf.Max(1, Mathf.RoundToInt(player.CurrentMaxHP * Mend));
-                Heal(player, amount);
+                if (BossTrophies.Has(BossTrophies.Power.UnbrokenVow)) amount = Mathf.RoundToInt(amount * BossTrophies.VowWard);
+                else Heal(player, amount);
                 FusionGameplay.BoonWard(amount, amount, combo.Name);
                 KeystoneVisuals.GroundPulse(me.transform.position, color, 3f, KeystoneParticles.Motion.Stars);
                 dealt.Clear();
@@ -223,16 +254,29 @@ namespace AscendantRealms
             int total = target != null && dealt.TryGetValue(target, out int sum) ? sum : 0;
             dealt.Clear();
             if (total <= 0) return;
+            bool wave = BossTrophies.Has(BossTrophies.Power.BreakingWave), point = BossTrophies.Has(BossTrophies.Power.SinglePoint), feast = BossTrophies.Has(BossTrophies.Power.RedFeast);
+            LastDamage = Mathf.Max(1, Mathf.RoundToInt(total * (wave ? BossTrophies.WaveShare : point ? BossTrophies.PointShare : feast ? BossTrophies.FeastShare : Share)));
+            Strike(target, LastDamage, combo.Name, wave ? BossTrophies.WaveReach : Reach, point);
+            if (BossTrophies.Has(BossTrophies.Power.SecondEcho)) echo = (target, Mathf.Max(1, Mathf.RoundToInt(LastDamage * BossTrophies.EchoShare)), Time.time + BossTrophies.EchoAfter);
+            float rider = feast ? BossTrophies.FeastHeal : Rider;
+            if (folk == Folk.Druid) player.CurrentMana = Math.Min(player.GetCurrentMaxMana(), player.CurrentMana + Mathf.RoundToInt(player.GetCurrentMaxMana() * rider));
+            else Heal(player, Mathf.RoundToInt(player.CurrentMaxHP * rider));
+        }
+
+        internal static int StruckForTest;
+        private static void Strike(Character target, int damage, string name, float reach, bool alone)
+        {
+            var folk = Mine;
             var at = target.transform.position;
-            LastDamage = Mathf.Max(1, Mathf.RoundToInt(total * Share));
-            KeystoneVisuals.Wave(at + Vector3.up * .4f, Reach, color, .35f, .6f);
-            KeystoneVisuals.GroundPulse(at, color, Reach * .7f, folk == Folk.Paladin ? KeystoneParticles.Motion.Stars : folk == Folk.Druid ? KeystoneParticles.Motion.Spores : KeystoneParticles.Motion.Embers);
+            var color = folk == Folk.Paladin ? new Color(1f, .88f, .5f) : folk == Folk.Druid ? new Color(.5f, .9f, .6f) : new Color(.75f, .35f, .9f);
+            KeystoneVisuals.Wave(at + Vector3.up * .4f, alone ? 1.5f : reach, color, .35f, .6f);
+            KeystoneVisuals.GroundPulse(at, color, (alone ? 1.5f : reach) * .7f, folk == Folk.Paladin ? KeystoneParticles.Motion.Stars : folk == Folk.Druid ? KeystoneParticles.Motion.Spores : KeystoneParticles.Motion.Embers);
             var type = folk == Folk.Druid ? GameData.DamageType.Elemental : folk == Folk.Reaver ? GameData.DamageType.Void : GameData.DamageType.Magic;
-            var near = UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => DungeonClear.Combatant(npc) || npc.GetComponent<Character>() == target).Select(npc => npc.GetComponent<Character>())
-                .Where(one => one != null && one.Alive && one.MyStats != null && Vector3.Distance(one.transform.position, at) <= Reach && (one == target || one.MyNPC?.CurrentAggroTarget != null)).ToArray();
-            BossBoons.Quietly(() => { foreach (var one in near) FusionGameplay.BoonHit(one, LastDamage, type, combo.Name); });
-            if (folk == Folk.Druid) player.CurrentMana = Math.Min(player.GetCurrentMaxMana(), player.CurrentMana + Mathf.RoundToInt(player.GetCurrentMaxMana() * Rider));
-            else Heal(player, Mathf.RoundToInt(player.CurrentMaxHP * Rider));
+            var near = alone ? new[] { target } : UnityEngine.Object.FindObjectsOfType<NPC>().Where(npc => DungeonClear.Combatant(npc) || npc.GetComponent<Character>() == target).Select(npc => npc.GetComponent<Character>())
+                .Where(one => one != null && one.Alive && one.MyStats != null && Vector3.Distance(one.transform.position, at) <= reach && (one == target || one.MyNPC?.CurrentAggroTarget != null)).ToArray();
+            StruckForTest = near.Length;
+            if (BossTrophies.Has(BossTrophies.Power.SuddenSilence)) foreach (var one in near) { DangerSpells.Interrupt(one); WindUps.Interrupt(one); }
+            BossBoons.Quietly(() => { foreach (var one in near) if (one != null && one.Alive) FusionGameplay.BoonHit(one, damage, type, name); });
         }
 
         private static void Heal(Stats player, int amount) => player.CurrentHP = Math.Min(player.CurrentMaxHP, player.CurrentHP + amount);
@@ -261,7 +305,7 @@ namespace AscendantRealms
             GUI.Label(new Rect(panel.x + 6f, panel.y, width - 12f, 28f), content, style);
         }
 
-        internal static void ForgetForTest() { used.Clear(); dealt.Clear(); landing = null; lastAt = -99f; Array.Clear(ready, 0, ready.Length); Landed = null; freeUntil = 0f; }
+        internal static void ForgetForTest() { used.Clear(); dealt.Clear(); landing = null; echo = null; breathAt = 0f; lastAt = -99f; Array.Clear(ready, 0, ready.Length); Landed = null; freeUntil = 0f; }
     }
 
     internal sealed partial class FusionGameplay

@@ -108,6 +108,8 @@ namespace AscendantRealms
             if (now != null && target == now.From && (skill.Interrupt || skill.SkillName is "Kick" or "Shield Bash" or "Stunning Strike")) Finish(End.Interrupted);
         }
 
+        internal static void Interrupt(Character target) { if (now != null && target != null && target == now.From) Finish(End.Interrupted); }
+
         internal static void Before(Character target, Character attacker, bool added, ref int damage, ref int baseDamage)
         {
             if (openHits <= 0 || added || damage <= 0 || target == null || target != open || Time.time >= openUntil || attacker == null

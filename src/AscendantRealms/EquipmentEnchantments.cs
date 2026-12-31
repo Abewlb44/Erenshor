@@ -423,10 +423,12 @@ namespace AscendantRealms
 
         internal static int CountEssence(Inventory inventory) => CountMaterial(inventory, EssenceId);
 
-        internal static bool SpendEssence(Inventory inventory, int amount)
+        internal static bool SpendEssence(Inventory inventory, int amount) => SpendMaterial(inventory, EssenceId, amount);
+
+        internal static bool SpendMaterial(Inventory inventory, string id, int amount)
         {
-            if (inventory == null || CountEssence(inventory) < amount) return false;
-            foreach (var slot in MaterialStacks(inventory, EssenceId).ToArray())
+            if (inventory == null || CountMaterial(inventory, id) < amount) return false;
+            foreach (var slot in MaterialStacks(inventory, id).ToArray())
             {
                 int spent = Math.Min(amount, slot.Quantity);
                 amount -= spent;

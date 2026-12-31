@@ -203,6 +203,7 @@ namespace AscendantRealms
             if (IsLevelId(id)) return AffixCache[id] = LevelAffixes(id);
             if (IsSecretId(id)) return AffixCache[id] = SecretAffixes(id);
             if (IsAreaId(id)) return AffixCache[id] = AreaAffixes(id);
+            if (IsTrophyId(id)) return AffixCache[id] = TrophyAffixes(id);
             if (IsRaidRelicId(id)) return AffixCache[id] = RelicAffixes(id);
             if (!Decode(id, out var table, out int family, out int tier, out int entry, out _))
                 return AffixCache[id] = Array.Empty<(Affix, float)>();

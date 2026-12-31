@@ -9,7 +9,7 @@ namespace AscendantRealms
     {
         private const int RowHeight = 38;
         private readonly FusionGameplay fusion;
-        private readonly string[] tabs = { "Spell scrolls", "Keystones", "Equipment", "Enchanting" };
+        private readonly string[] tabs = { "Spell scrolls", "Keystones", "Equipment", "Enchanting", "Break down" };
         private AtlasUiTheme theme;
         private int tab;
         private Vector2 scroll, reviewScroll;
@@ -26,6 +26,8 @@ namespace AscendantRealms
             tab = next;
             scroll = Vector2.zero;
             review = null;
+            shardSlot = null;
+            breaking = null;
             status = null;
         }
 
@@ -44,12 +46,13 @@ namespace AscendantRealms
                 GUI.Label(new Rect(25, 115, 940, 28), "Load a character to merge spells or equipment.");
                 return;
             }
-            int next = theme.Tabs(new Rect(22, 111, 522, 29), tab, tabs, gap: 5);
+            int next = theme.Tabs(new Rect(22, 111, 640, 29), tab, tabs, gap: 5);
             SelectTab(next);
             if (tab == 0) DrawSpells();
             else if (tab == 1) DrawKeystones();
             else if (tab == 2) DrawEquipment();
-            else DrawEnchanting();
+            else if (tab == 3) DrawEnchanting();
+            else DrawBreakDown();
             AtlasBoardSkin.Rule(22, 632, 945);
             GUI.Label(new Rect(25, 638, 945, 27), status ?? fusion?.Status ?? "", theme.Status);
         }
@@ -220,7 +223,7 @@ namespace AscendantRealms
 
         private void DrawEquipment()
         {
-            GUI.Label(new Rect(25, 145, 755, 24), "Merge matching items at the same Fusion Rank. Equipped copies count.");
+            GUI.Label(new Rect(25, 145, 755, 24), $"Merge matching items at the same Fusion Rank, or use fusion shards instead. You have {Salvage.Shards(GameData.PlayerInv):N0} shards.");
             var inventory = GameData.PlayerInv;
             if (inventory == null) return;
             if (review != null)
@@ -251,15 +254,16 @@ namespace AscendantRealms
                 if (hasAffixes)
                     GUI.Label(new Rect(45, y + 18, 484, 19), $"{EquipmentEnchantments.DescribePrimary(primary, tier, false, EquipmentEnchantments.Hands(slot.MyItem))} · {EquipmentEnchantments.DescribeTertiary(spellId, tier, false, hands: EquipmentEnchantments.Hands(slot.MyItem))}");
                 string equipped = option.EquippedCopies > 0 ? $" · {option.EquippedCopies} equipped" : "";
-                GUI.Label(new Rect(532, y + 3, 205, 28), $"{option.Count} / {option.Required}{equipped}");
+                GUI.Label(new Rect(532, y + 3, 158, 28), $"{option.Count} / {option.Required}{equipped}");
                 bool enabled = GUI.enabled;
                 GUI.enabled = enabled && option.Count >= option.Required;
-                if (GUI.Button(new Rect(756, y + 5, 151, 25), "Review merge"))
+                if (GUI.Button(new Rect(694, y + 5, 106, 25), "Review merge"))
                 {
                     review = EquipmentFusion.Review(inventory, slot);
                     status = review == null ? "There aren’t enough copies at the same rank." : null;
                 }
                 GUI.enabled = enabled;
+                DrawShardButton(slot, y, inventory);
             }
             GUI.EndScrollView();
         }

@@ -47,6 +47,7 @@ namespace AscendantRealms
             BossBoons.HoldForTest();
             // Enemies leave someone alone who cannot be hurt.
             player.Myself.Invulnerable = which is "camp" or "nemesis";
+            if (which == "danger") return DangerTest.Steps(scene, tier, player, home, log, Check);
             return which == "packs" ? Packs(scene, tier, player, home, log, Check) : which == "windups" ? Swings(scene, tier, player, home, log, Check)
                 : which == "hits" ? Hits(scene, tier, player, log, Check) : which == "patrols" ? PatrolTest.Steps(scene, tier, player, home, log, Check) : which == "camp" ? Camp(scene, tier, player, home, log, Check) : Feud(scene, tier, player, home, log, Check);
         }
@@ -62,7 +63,7 @@ namespace AscendantRealms
             var packs = TierLayout.Squads.Where(squad => !squad.Patrol).ToArray();
             int inPacks = packs.Sum(pack => pack.Slots.Count), all = UnityEngine.Object.FindObjectsOfType<NPC>().Count(DungeonClear.Combatant);
             log($"{TierLayout.Report}; {packs.Length} packs, {inPacks} enemies of about {all}");
-            Check(packs.Length >= 3 && inPacks < all * .5f, "some enemies stand in packs, most do not");
+            Check(packs.Length >= 3 && inPacks < all * (DungeonClear.IsDungeon(scene) ? .65f : .5f), "some enemies stand in packs, most do not");
             Check(packs.All(pack => pack.Slots.Count >= 2 && pack.Slots.Count <= 3), "packs of two or three");
             Check(packs.All(pack => pack.Slots.Count(slot => slot.Role != TierSquads.Role.None) == 1), "one of each pack has a job");
             Check(new[] { TierSquads.Role.Mender, TierSquads.Role.Shieldbearer, TierSquads.Role.Caller }.All(role => packs.Any(pack => pack.Slots.Any(slot => slot.Role == role))), "healers, guards and callers");
@@ -108,6 +109,23 @@ namespace AscendantRealms
                 Calm();
                 yield return Wait(.5f);
             }
+            // The pack of the last one may be all there is: then one that ran is stopped itself.
+            if (ran && brought && !stopped)
+                foreach (var caller in callers.Where(one => one != null && one.Alive))
+                {
+                    Calm();
+                    yield return Wait(1f);
+                    Stand(me, caller.transform.position + 5f * Vector3.back, caller.transform.position);
+                    caller.MyNPC.ForceAggroOn(me);
+                    yield return Wait(.6f);
+                    TierSquads.HurryForTest(caller);
+                    for (float until = Now + 3f; Now < until && !TierSquads.Busy(caller);) { Mend(player); yield return null; }
+                    if (!TierSquads.Busy(caller)) continue;
+                    for (float hold = Now + .8f; Now < hold;) { caller.MyStats.Stunned = true; Mend(player); yield return null; }
+                    stopped = !TierSquads.Busy(caller);
+                    log($"  stunned on the way, second try: still running {TierSquads.Busy(caller)}");
+                    break;
+                }
             Check(ran, "a caller runs");
             Check(brought, "and brings another pack");
             Check(stopped, "a stunned caller stops running");

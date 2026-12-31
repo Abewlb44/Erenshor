@@ -40,7 +40,7 @@ namespace AscendantRealms
             if (scene != active.handle) { scene = active.handle; now = null; open = null; Next.Clear(); }
             if (me == null || GameData.Zoning || GameData.InCharSelect || !me.Alive) { now = null; return; }
             if (now != null) { Swinging(player, me); return; }
-            if (Paused || Time.time < tickAt) return;
+            if (Paused || DangerSpells.Busy || Time.time < tickAt) return;
             tickAt = Time.time + .25f;
             if (DungeonClear.IsRaid(active.name) || !Champions.Owner) return;
             foreach (var gone in Next.Keys.Where(one => one == null || !one.Alive || one.MyNPC == null || one.MyNPC.CurrentAggroTarget == null).ToArray()) Next.Remove(gone);

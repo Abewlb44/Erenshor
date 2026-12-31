@@ -360,7 +360,9 @@ namespace AscendantRealms
 
         private static bool TryTierInterrupt(Character caster, Character target)
         {
-            if (!Engaged(target, caster) || target.BossXp >= 1f || target.MyStats.Unstunnable) return false;
+            if (!Engaged(target, caster)) return false;
+            if (DangerSpells.Interrupt(target)) return true;
+            if (target.BossXp >= 1f || target.MyStats.Unstunnable) return false;
             var cast = target.GetComponent<CastSpell>();
             if (cast == null || !cast.isCasting()) return false;
             cast.InterruptCast();

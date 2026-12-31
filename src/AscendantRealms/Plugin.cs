@@ -132,6 +132,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      BossLinks.Tick();
      Nemesis.Tick();
      WindUps.Tick();
+     DangerSpells.Tick();
      ClassCombos.Tick();
      WorldBoss.Tick();
      BossBook.Tick();

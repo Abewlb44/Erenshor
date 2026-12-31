@@ -18,7 +18,7 @@ namespace AscendantRealms
             CallAfter = 10f, CallReach = 70f, AimEvery = 8f, AimTime = 2.5f, AimClose = 5f, AimFar = 35f, BombDelay = 1.2f, BombReach = 5f, BombShare = .35f, BombBoss = .03f,
             TwinBelow = .3f, TwinTaken = .1f, CaptainDamage = 1.25f, CaptainReach = 18f, RoutSeconds = 10f, RoutDealt = .6f, RoutTaken = 1.25f;
         internal const int AimPercent = 16, BombPercent = 14, CallMost = 4;
-        // On Normal, outdoors: a softer shield, less healing, and a caller that has to run to the others.
+        // On Normal: a softer shield, less healing, and a caller that has to run to the others.
         internal const float PackShieldTaken = .6f, PackMendShare = .15f, RunAfter = 5f, RunMost = 14f, RunReach = 70f, RunNear = 8f;
         internal const int PackCallMost = 2;
         internal static bool Gentle => TierLayout.Packs && !TierTrial.Going;
@@ -138,6 +138,13 @@ namespace AscendantRealms
 
         internal static Role RoleOf(Character one) => !(one is null) && Units.TryGetValue(one, out var unit) ? unit.Role : Role.None;
         internal static IEnumerable<Character> SquadOf(Character one) => !(one is null) && Units.TryGetValue(one, out var unit) ? unit.Band.Units.Select(other => other.One) : Enumerable.Empty<Character>();
+        // One without a job, in a squad where nobody casts.
+        internal static bool Hexes(Character one)
+        {
+            if (one is null || !Units.TryGetValue(one, out var unit) || unit.Role != Role.None || unit.Slot.Squad.Patrol) return false;
+            foreach (var other in unit.Band.Units) if (other.Role != Role.Mender && other.One != null && DangerSpells.Spells(other.One.MyNPC)) return false;
+            return unit.Slot == unit.Slot.Squad.Slots.FirstOrDefault(slot => slot.Role == Role.None);
+        }
         internal static bool Weak(Character one) => !(one is null) && Units.TryGetValue(one, out var unit) && unit.Slot.Weak;
         internal static void GiveForTest(Character one, Role role) { if (Units.TryGetValue(one, out var unit)) { unit.Role = role; unit.ActAt = unit.Until = 0f; unit.Told = true; } }
         internal static void HurryForTest(Character one) { if (Units.TryGetValue(one, out var unit)) { unit.ActAt = Time.time; unit.Band.Since = Time.time - 60f; unit.Band.Called = false; } }
@@ -404,13 +411,16 @@ namespace AscendantRealms
 
         private static float Dealt(Unit unit)
         {
-            float factor = (unit.Slot.Weak ? TierLayout.SwarmDamage : 1f) * Crowd(unit.Band.Units.Count(other => Fights(other.One)));
+            float factor = (unit.Slot.Weak ? TierLayout.SwarmDamage : 1f) * (Gentle && !unit.Slot.Squad.Patrol && DungeonClear.IsDungeon(unit.One.gameObject.scene.name) ? Pack(unit.Band.Units.Count(other => Fights(other.One))) : Crowd(unit.Band.Units.Count(other => Fights(other.One))));
             if (Time.time < unit.Band.RoutUntil) return factor * RoutDealt;
             return unit.Role != Role.Captain && unit.Band.Units.Any(other => other.Role == Role.Captain && Able(other.One) && Apart(other.One, unit.One) <= CaptainReach) ? factor * CaptainDamage : factor;
         }
 
         // Two hit as they always did. Each one more adds a third of itself, so that a whole squad can be fought alone.
         internal static float Crowd(int fighting) => fighting <= 2 ? 1f : (2f + (fighting - 2) * .35f) / fighting;
+
+        // In a dungeon on Normal they used to be met one by one, so a pack is no more than one and a half of them.
+        internal static float Pack(int fighting) => fighting <= 1 ? 1f : (1f + (fighting - 1) * .25f) / fighting;
 
         private static void Died(Character __instance)
         {
@@ -524,13 +534,15 @@ namespace AscendantRealms
         {
             foreach (var unit in band.Units)
             {
-                if (!Able(unit.One) || unit.Role == Role.None && !TierGates.Keeps(unit.One)) continue;
+                if (!Able(unit.One)) continue;
                 float away = Apart(unit.One, me);
                 if (away > 45f) continue;
+                bool hexes = unit.Role == Role.None && DungeonClear.IsDungeon(unit.One.gameObject.scene.name) && !CoopInvites.Running && Hexes(unit.One) && !Champions.IsChampion(unit.One);
+                if (unit.Role == Role.None && !hexes && !TierGates.Keeps(unit.One)) continue;
                 var plate = unit.One.MyNPC != null ? unit.One.MyNPC.NamePlateTxt : null;
-                string title = unit.Role == Role.None ? "" : unit.Role == Role.Twin ? "Twin" : unit.Role.ToString();
+                string title = unit.Role == Role.None ? hexes ? "Hexer" : "" : unit.Role == Role.Twin ? "Twin" : unit.Role.ToString();
                 if (TierGates.Keeps(unit.One)) title = title.Length == 0 ? "Gatekeeper" : "Gatekeeper · " + title;
-                if (plate != null && plate.text.IndexOf('\n') < 0) plate.text = $"{plate.text}\n<size=75%><color=#{ColorUtility.ToHtmlStringRGB(Color.Lerp(ColorOf(unit.Role), Color.white, .25f))}>{title}</color></size>";
+                if (plate != null && plate.text.IndexOf('\n') < 0) plate.text = $"{plate.text}\n<size=75%><color=#{ColorUtility.ToHtmlStringRGB(Color.Lerp(hexes ? new Color(.85f, .3f, 1f) : ColorOf(unit.Role), Color.white, .25f))}>{title}</color></size>";
                 if (unit.Told || unit.Role == Role.None || away > 28f || !band.Fighting) continue;
                 unit.Told = true;
                 if (Taught.Add(unit.Role)) UpdateSocialLog.LogAdd($"{Title(unit.Role)}. {Describe(unit.Role)}", "yellow");

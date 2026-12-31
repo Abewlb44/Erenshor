@@ -119,6 +119,7 @@ namespace AscendantRealms
         {
             if (!__result || __0 == null || GameData.PlayerControl == null || __instance.gameObject != GameData.PlayerControl.gameObject) return;
             WindUps.SkillUsed(__0, __1);
+            DangerSpells.SkillUsed(__0, __1);
             if (Mine != Folk.None) Use(FusionGameplay.ComboKind(__0, Mine), __1);
         }
 

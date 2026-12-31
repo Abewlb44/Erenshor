@@ -33,7 +33,7 @@ namespace AscendantRealms
             // Other tests measure in the areas as they are without the hosts of the tiers.
             TierLayout.PacksPausedForTest = !settings.ContainsKey("openworld");
             Patrols.Paused = !settings.TryGetValue("openworld", out var walks) || walks != "patrols";
-            BossLinks.Paused = true;
+            BossLinks.Paused = DangerSpells.Paused = true;
             TierWorlds.PausedForTest = !settings.TryGetValue("worlds", out var hosts) || hosts == "3";
             string output = Path.Combine(home, "ascendant-live-test-result.txt");
             File.WriteAllText(output, $"Live drop test · {DateTime.Now:u}{Environment.NewLine}");

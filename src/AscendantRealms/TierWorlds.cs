@@ -85,6 +85,12 @@ namespace AscendantRealms
             Roles = new[] { TierSquads.Role.Mender, TierSquads.Role.Shieldbearer, TierSquads.Role.Caller }, Family = new (string, int)[0]
         };
 
+        // Its dungeons are fought pack by pack.
+        internal static readonly World Halls = new World
+        {
+            Name = "", Host = "", Ground = "", Light = Color.white, Spread = Spread.Squads, Size = 3, Share = .5f, Moving = .15f, Roles = Loose.Roles, Family = Loose.Family
+        };
+
         internal const int DeedNeeded = 12;
         // The live test chooses when the hosts are here.
         internal static bool PausedForTest;

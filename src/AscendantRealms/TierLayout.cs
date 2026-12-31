@@ -46,12 +46,12 @@ namespace AscendantRealms
         private static readonly Dictionary<string, GameObject> Prefabs = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private static int scene;
         internal static int Tier { get; private set; }
-        // On Normal, outdoors, a part of the enemies stand in small packs. Nobody else moves in.
+        // On Normal, a part of the enemies stand in small packs, and more of them in dungeons. Nobody else moves in.
         internal static bool Packs { get; private set; }
         internal static bool PacksPausedForTest;
         internal const int PackLevel = 4;
         private const float PackGather = 30f;
-        private static bool PacksWanted(Scene place) => !PacksPausedForTest && HeroicRewards.ActiveTier < 1 && !CoopInvites.Running && DungeonClear.IsOutdoor(place.name);
+        private static bool PacksWanted(Scene place) => !PacksPausedForTest && HeroicRewards.ActiveTier < 1 && !CoopInvites.Running && (DungeonClear.IsOutdoor(place.name) || DungeonClear.IsDungeon(place.name) && !DungeonClear.IsRaid(place.name));
         internal static bool In(Scene place) => scene == place.handle;
         internal static Slot Of(SpawnPoint spawn) => !(spawn is null) && Slots.TryGetValue(spawn, out var slot) ? slot : null;
         internal static bool Extra(SpawnPoint spawn) => Of(spawn)?.Extra == true;
@@ -142,7 +142,7 @@ namespace AscendantRealms
         {
             Tier = tier; Packs = tier < 1;
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            try { Arrange(place, TierWorlds.At(tier) ?? TierWorlds.Loose, tier); }
+            try { Arrange(place, TierWorlds.At(tier) ?? (DungeonClear.IsDungeon(place.name) ? TierWorlds.Halls : TierWorlds.Loose), tier); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Tier layout: " + exception); }
             Report += $" in {watch.ElapsedMilliseconds} ms";
         }

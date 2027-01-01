@@ -53,7 +53,7 @@ namespace AscendantRealms
             var one = npc.GetComponent<Character>();
             // Many dungeons have no casters: there one of each squad knows such a power.
             if (!Spells(npc) && !TierSquads.Hexes(one) || !DungeonClear.Combatant(npc) || DungeonClear.Boss(npc, zone)) return false;
-            return Able(one) && !one.Invulnerable && !Champions.IsChampion(one) && !Champions.IsSecret(one) && !Champions.IsWorld(one) && !TierTrial.Owns(npc)
+            return Able(one) && !one.Invulnerable && !Champions.IsChampion(one) && !Champions.IsSecret(one) && !Champions.IsWorld(one) && !TierTrial.Owns(npc) && !VillainStory.Owns(npc)
                 && TierSquads.RoleOf(one) != TierSquads.Role.Mender && TierSquads.RoleOf(one) != TierSquads.Role.Captain;
         }
 

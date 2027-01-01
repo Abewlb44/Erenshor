@@ -78,6 +78,10 @@ namespace AscendantRealms
             ["Seraxis"] = new Kit(A("Starfall", Move.Scatter), A("Falling Star", Move.Soak), A("Star Collapse", Move.Nova)),
             ["Morvekh"] = new Kit(A("Plague Pool", Move.Pool), A("Infection", Move.Mark), A("Plague Breath", Move.Nova)),
             ["Iskaldra"] = new Kit(A("Hail of Ice", Move.Scatter), A("Freezing Ring", Move.Donut), A("Blizzard", Move.Nova)),
+            // The story: what the Lampless King took from others, and what is left of him.
+            [StoryText.King] = new Kit(A("Snuff Out", Move.Slam), A("Drink the Light", Move.Drain), A("No More Mornings", Move.Donut)),
+            [StoryText.Crownless] = new Kit(A("Falling Lamps", Move.Scatter), A("Carry It With Me", Move.Soak), A("Last Light", Move.Nova)),
+            ["Nyx, the Longest Night"] = new Kit(A("Midnight", Move.Nova), A("Night Without End", Move.Mark), A("Dusk Closes In", Move.Donut)),
             ["Ghost of Wyland Sercher"] = new Kit(A("Chill Touch", Move.Slam), A("Possess the Living", Move.Drain), A("Wyland's Last Watch", Move.Soak)),
         };
 
@@ -305,7 +309,7 @@ namespace AscendantRealms
         {
             var player = GameData.PlayerStats;
             var scene = SceneManager.GetActiveScene();
-            if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name) && !Champions.GreatHere && !TierTrial.Going)
+            if (player == null || GameData.Zoning || GameData.InCharSelect || !Tiered(scene.name) && !Champions.GreatHere && !TierTrial.Going && !VillainStory.Here)
             {
                 if (Fights.Count > 0 || Telegraphs.Count > 0 || Pools.Count > 0 || channel != null) Reset();
                 return;
@@ -327,7 +331,7 @@ namespace AscendantRealms
             {
                 scanAt = Time.unscaledTime + 2f;
                 bosses = UnityEngine.Object.FindObjectsOfType<NPC>()
-                    .Where(npc => npc != null && npc.gameObject.scene == scene && (TierTrial.IsLord(npc) || DungeonClear.Combatant(npc)
+                    .Where(npc => npc != null && npc.gameObject.scene == scene && (TierTrial.IsLord(npc) || VillainStory.Owns(npc) || DungeonClear.Combatant(npc)
                         && (DungeonClear.Boss(npc, scene.name) || Champions.OwnName(npc.GetComponent<Character>()) != null)))
                     .Select(npc => npc.GetComponent<Character>()).Where(character => character != null).ToList();
             }
@@ -340,7 +344,7 @@ namespace AscendantRealms
                 }
                 if (!Fights.TryGetValue(boss, out var fight))
                     Fights[boss] = fight = new Fight { NextFirst = Time.time + 6f, NextSecond = Time.time + 14f, NextFinal = Time.time + 4f };
-                RunFight(boss, fight, tier);
+                if (!TierTrial.Kneeling(boss)) RunFight(boss, fight, tier);
             }
             UpdateChannel(player);
         }

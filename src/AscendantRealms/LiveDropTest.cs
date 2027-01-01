@@ -1610,6 +1610,14 @@ namespace AscendantRealms
                 yield break;
             }
 
+            // story=1: in a dungeon its page and envoy, outdoors a meeting with the King, on Tier 10 the last fight, then stop.
+            if (settings.ContainsKey("story"))
+            {
+                foreach (var step in StoryTest.Steps(scene, tier, player, home, log, Check)) yield return step;
+                log($"RESULT: {pass} passed, {fail} failed");
+                yield break;
+            }
+
             // worlds=1, in a dungeon on a Heroic Tier: the host of the tier: its layout, passages and squads (worlds=2: layout and passages only), then stop.
             if (settings.ContainsKey("worlds"))
             {

@@ -244,6 +244,7 @@ namespace AscendantRealms
         // A kill near the player, seen by this game or told by the co-op zone owner.
         internal static void Kill(string scene, string name, bool boss, int marks)
         {
+            VillainStory.Kill(scene, boss);
             if (path == null || !Listed(TravelZones.Find(scene))) return;
             int tier = HeroicRewards.ActiveTier;
             bool first = (marks & SecretKill) != 0 && !Found(scene);

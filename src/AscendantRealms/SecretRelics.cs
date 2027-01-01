@@ -15,6 +15,10 @@ namespace AscendantRealms
         private const float SecretBudget = 1.4f, SecretTierBudget = 1.1f, KeepsakeBudget = 1.15f;
         // A zone journal's keepsake is made like the zone's relic, but is another kind of item, stronger, and has a fifth affix.
         private const string KeepsakeMark = "_k";
+        // What the story ends with is made the same way, but belongs to no zone.
+        private const string StoryPlace = "KingsLamp";
+        private const int StoryLevel = 35;
+        internal static Item KingsLamp(int tier) => MakeSecretRelic(StoryPlace, tier, false);
         private static bool IsKeepsake(string id) => id.EndsWith(KeepsakeMark, StringComparison.Ordinal);
         // Ring, neck, back, waist, bracer and feet.
         private static readonly int[] SecretKinds = { 12, 13, 14, 15, 11, 8 };
@@ -27,7 +31,7 @@ namespace AscendantRealms
             if (!IsSecretId(id)) return false;
             if (IsKeepsake(id)) id = id.Substring(0, id.Length - KeepsakeMark.Length);
             var parts = id.Substring(SecretPrefix.Length).Split('_');
-            if (parts.Length != 3 || SecretBosses.In(parts[0]) == null || !Read(parts[1], 0, TierNames.Length, out tier)) return false;
+            if (parts.Length != 3 || parts[0] != StoryPlace && SecretBosses.In(parts[0]) == null || !Read(parts[1], 0, TierNames.Length, out tier)) return false;
             try { templateId = Encoding.UTF8.GetString(Convert.FromBase64String(parts[2])); }
             catch (FormatException) { return false; }
             scene = parts[0];
@@ -35,8 +39,8 @@ namespace AscendantRealms
         }
 
         // The place decides what kind of item it is, so later additions go to the end: relics already found must not change.
-        private static int SecretPlace(string scene) => SecretBosses.Scenes.OrderBy(name => DungeonClear.IsRaid(name)).ThenBy(name => name, StringComparer.Ordinal).ToList().IndexOf(scene);
-        private static int SecretKind(string scene, bool keepsake) => SecretKinds[(SecretPlace(scene) + (keepsake ? 3 : 0)) % SecretKinds.Length];
+        private static int SecretPlace(string scene) => scene == StoryPlace ? 41 : SecretBosses.Scenes.OrderBy(name => DungeonClear.IsRaid(name)).ThenBy(name => name, StringComparer.Ordinal).ToList().IndexOf(scene);
+        private static int SecretKind(string scene, bool keepsake) => scene == StoryPlace ? 13 : SecretKinds[(SecretPlace(scene) + (keepsake ? 3 : 0)) % SecretKinds.Length];
 
         private static readonly Dictionary<(string Scene, int Tier), Item> secretRelics = new Dictionary<(string, int), Item>();
 
@@ -56,7 +60,7 @@ namespace AscendantRealms
 
         private static Item MakeSecretRelic(string scene, int tier, bool keepsake)
         {
-            if (SecretBosses.In(scene) == null || !LoadTemplates(GameData.ItemDB)) return null;
+            if (scene != StoryPlace && SecretBosses.In(scene) == null || !LoadTemplates(GameData.ItemDB)) return null;
             var kind = TemplateFor(SecretKind(scene, keepsake));
             if (kind == null) return null;
             var template = kind;
@@ -81,13 +85,13 @@ namespace AscendantRealms
             var template = database.ItemDB.FirstOrDefault(entry => entry != null && entry.Id == templateId);
             if (!Gear(template)) return null;
             var secret = SecretBosses.In(scene);
-            bool keepsake = IsKeepsake(id);
+            bool keepsake = IsKeepsake(id), story = scene == StoryPlace;
             int gear = SecretKind(scene, keepsake), place = SecretPlace(scene) + (keepsake ? 17 : 0);
             string zone = TravelZones.Find(scene)?.Name ?? scene;
             var item = UnityEngine.Object.Instantiate(template);
             item.Id = id;
             item.hideFlags = HideFlags.HideAndDontSave;
-            item.name = item.ItemName = keepsake ? $"Keepsake of {zone}" : $"{secret.Relic} {Bases[gear].Name}";
+            item.name = item.ItemName = story ? "The Lamplighter's Last Lamp" : keepsake ? $"Keepsake of {zone}" : $"{secret.Relic} {Bases[gear].Name}";
             float hue = Mathf.Repeat(place * .381966f, 1f);
             Color main = Color.HSVToRGB(hue, .75f, .95f), second = Color.HSVToRGB(Mathf.Repeat(hue + .45f, 1f), .6f, .9f);
             var charmPool = Charms();
@@ -97,8 +101,8 @@ namespace AscendantRealms
             item.EquipmentToActivate = model.EquipmentToActivate;
             item.ItemIcon = KrakengardArt.Fused($"{id}_icon", model.ItemIcon, charm, main, second, place % 2 == 0,
                 new KrakengardRelicProfile(0, Math.Max(1, tier), 0, gear, true), Math.Max(1, tier)) ?? template.ItemIcon;
-            item.Lore = $"{zone} · {(tier > 0 ? $"Dungeon Tier {tier} · " : "")}" + (keepsake ? "Zone keepsake\nGiven once, to those who finished its journal" : $"Secret relic\nCarried only by {secret.Full}");
-            DressRelic(item, template, gear, tier, Array.Find(Tables, table => table.Scene == scene)?.BudgetScale ?? .45f + .046f * LevelOf(scene), keepsake ? KeepsakeBudget : 1f);
+            item.Lore = story ? "Aldermere\nIt was carried through nine worlds without a flame. It burns now." : $"{zone} · {(tier > 0 ? $"Dungeon Tier {tier} · " : "")}" + (keepsake ? "Zone keepsake\nGiven once, to those who finished its journal" : $"Secret relic\nCarried only by {secret.Full}");
+            DressRelic(item, template, gear, tier, Array.Find(Tables, table => table.Scene == scene)?.BudgetScale ?? .45f + .046f * (story ? StoryLevel : LevelOf(scene)), keepsake || story ? KeepsakeBudget : 1f);
             ApplyAffixes(item);
             return Resolved[id] = item;
         }

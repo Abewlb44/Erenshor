@@ -30,6 +30,7 @@ namespace AscendantRealms
         private static GameObject beam;
         internal static bool Paused;
 
+        internal static bool Here => !(body is null) && body != null;
         internal static bool Known => grudge != null;
         internal static int Beaten => grudge?.Beaten ?? 0;
         internal static string Full => grudge == null ? null : $"{grudge.Kind} {Titles[grudge.Title % Titles.Length]}";
@@ -82,7 +83,7 @@ namespace AscendantRealms
                 // Due, it stays due: below zero would mean that no time has been chosen yet.
                 wait = Mathf.Max(0f, wait - passed);
                 HeldForTest = $"wait {wait:0}, combat {GameData.InCombat}, world boss {WorldBoss.Here}, event {ZoneEvents.Running}, trial {TierTrial.Going}, stronghold {EnemyCamps.Now}";
-                if (wait > 0f || GameData.InCombat || WorldBoss.Here || ZoneEvents.Running || TierTrial.Going || EnemyCamps.Now is EnemyCamps.Phase.Second or EnemyCamps.Phase.Captain) return;
+                if (wait > 0f || GameData.InCombat || WorldBoss.Here || ZoneEvents.Running || TierTrial.Going || VillainStory.Here || EnemyCamps.Now is EnemyCamps.Phase.Second or EnemyCamps.Phase.Captain) return;
                 if (!Appear(player)) { wait = 15f; HeldForTest = "no room here"; }
             }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Nemesis: " + exception); Gone(); wait = 300f; }

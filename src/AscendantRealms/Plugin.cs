@@ -47,6 +47,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install boss mechanics. " + exception); }
      try { Champions.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install champion enemies. " + exception); }
+     try { VillainStory.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogError("[AscendantRealms] The story could not be installed. " + exception); }
      try { WorldBoss.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install world bosses. " + exception); }
      try { DungeonTwists.Install(atlasInput); }
@@ -143,6 +145,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      IconExport.Tick();
      DungeonContracts.Tick();
      TierLadder.Tick();
+     VillainStory.Tick();
      LevelSync.Tick();
      DungeonLoot.TickPreview();
      DungeonLoot.TickDropTest();

@@ -141,7 +141,9 @@ namespace AscendantRealms
                 foreach (var npc in NPCTable.LiveNPCs)
                 {
                     var self = npc == null ? null : npc.GetComponent<Character>();
-                    if (self == null || !Fights(self) || !DungeonClear.Combatant(npc)) continue;
+                    if (self == null || !Fights(self)) continue;
+                    if (VillainStory.Owns(npc)) { bosses[self] = VillainStory.Light; continue; }
+                    if (!DungeonClear.Combatant(npc)) continue;
                     var traits = Champions.TraitsOf(self);
                     if ((traits & (Champions.Trait.World | Champions.Trait.Secret | Champions.Trait.Nemesis | Champions.Trait.Captain)) != 0) bosses[self] = Champions.TintOf(self);
                     else if (DungeonClear.Boss(npc, zone)) bosses[self] = BossLinks.Owns(self) ? BossLinks.Tint : BossColor;

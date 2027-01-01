@@ -360,8 +360,8 @@ namespace AscendantRealms
                 foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPC>())
                 {
                     var foe = npc.GetComponent<Character>();
-                    if (!Able(foe) || foe.Invulnerable || !DungeonClear.Combatant(npc) && !TierTrial.Owns(npc) || Vector3.Distance(foe.transform.position, bomb.At) > BombReach) continue;
-                    bool great = DungeonClear.Boss(npc, npc.gameObject.scene.name) || Champions.IsSecret(foe) || Champions.IsWorld(foe) || Champions.IsChampion(foe) || TierGates.Keeps(foe) || TierTrial.IsLord(npc);
+                    if (!Able(foe) || foe.Invulnerable || !DungeonClear.Combatant(npc) && !TierTrial.Owns(npc) && !VillainStory.Owns(npc) || Vector3.Distance(foe.transform.position, bomb.At) > BombReach) continue;
+                    bool great = DungeonClear.Boss(npc, npc.gameObject.scene.name) || Champions.IsSecret(foe) || Champions.IsWorld(foe) || Champions.IsChampion(foe) || TierGates.Keeps(foe) || TierTrial.IsLord(npc) || VillainStory.Owns(npc);
                     // Never a way to wake what does not fight yet.
                     if (!Fights(foe)) continue;
                     Strike(foe, Mathf.Max(1, Mathf.RoundToInt(foe.MyStats.CurrentMaxHP * (great ? BombBoss : BombShare))), "Bomber's blast");

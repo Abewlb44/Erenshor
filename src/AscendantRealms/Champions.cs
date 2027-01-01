@@ -92,7 +92,7 @@ namespace AscendantRealms
         internal static bool Owner => owner;
         internal const float DamageFactor = Damage;
         // The enemies of a tier's trial are worth as little.
-        internal static bool IsSplit(NPC npc) => npc != null && (Splits.Count > 0 && Splits.Contains(npc) || TierTrial.Owns(npc));
+        internal static bool IsSplit(NPC npc) => npc != null && (Splits.Count > 0 && Splits.Contains(npc) || TierTrial.Owns(npc) || VillainStory.Owns(npc));
         internal static bool IsChampion(Character character) => character != null && Living.ContainsKey(character);
         internal static bool IsSecret(Character character) => character != null && Living.TryGetValue(character, out var state) && (state.Traits & Trait.Secret) != 0;
         internal static bool IsWorld(Character character) => character != null && Living.TryGetValue(character, out var state) && (state.Traits & Trait.World) != 0;

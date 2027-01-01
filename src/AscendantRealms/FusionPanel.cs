@@ -26,7 +26,7 @@ namespace AscendantRealms
             tab = next;
             scroll = Vector2.zero;
             review = null;
-            shardSlot = null;
+            shardChoice = default;
             breaking = null;
             status = null;
         }
@@ -223,7 +223,7 @@ namespace AscendantRealms
 
         private void DrawEquipment()
         {
-            GUI.Label(new Rect(25, 145, 755, 24), $"Merge matching items at the same Fusion Rank, or use fusion shards instead. You have {Salvage.Shards(GameData.PlayerInv):N0} shards.");
+            DrawShards(GameData.PlayerInv, 755, "Merge matching copies, or use shards of the item's own rarity. Break down dungeon gear to get them.");
             var inventory = GameData.PlayerInv;
             if (inventory == null) return;
             if (review != null)
@@ -238,7 +238,7 @@ namespace AscendantRealms
                 status = review == null ? "No upgrades available with the unenchanted copies you have." : null;
             }
             var options = EquipmentFusion.Options(inventory);
-            Columns(("Item / Fusion Rank", 65), ("Unenchanted copies", 552));
+            Columns(("Item / Fusion Rank", 65), ("Unenchanted copies", 552), ("Shards instead", 826));
             if (options.Length == 0) GUI.Label(new Rect(25, 212, 930, 24), "No eligible equipment in your backpack or equipped slots.");
             scroll = BeginList(options.Length);
             for (int i = 0; i < options.Length; i++)

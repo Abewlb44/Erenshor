@@ -414,6 +414,19 @@ namespace AscendantRealms
             }
         }
 
+        // A vendor and the auction remember the slot that was clicked, not the item in it. After sorting, that slot holds something else.
+        private static void LetGo()
+        {
+            if (GameData.SlotActiveForVendor != null && !GameData.SlotActiveForVendor.VendorSlot)
+            {
+                GameData.DeactivateSlotForVendor();
+                GameData.SlotActiveForVendor = null;
+            }
+            if (GameData.SlotToBeListed == null) return;
+            GameData.SlotToBeListed = null;
+            if (GameData.AHUI != null) GameData.AHUI.CloseListItem();
+        }
+
         private void SortAll()
         {
             if (GameData.MouseSlot?.dragging == true || GameData.ItemOnCursor != null)
@@ -421,11 +434,7 @@ namespace AscendantRealms
                 Report("Put down the item on your cursor before sorting.");
                 return;
             }
-            if (GameData.VendorWindowOpen || GameData.AuctionWindowOpen)
-            {
-                Report("Close the vendor or auction window before sorting.");
-                return;
-            }
+            LetGo();
 
             // Native item hotkeys point to slots, so their contents stay in place.
             var boundSlots = BoundSlots();
@@ -457,7 +466,7 @@ namespace AscendantRealms
             Report("Backpack and bags sorted.");
         }
 
-        private static HashSet<ItemIcon> BoundSlots()
+        internal static HashSet<ItemIcon> BoundSlots()
         {
             var slots = new HashSet<ItemIcon>();
             var hotkeys = GameData.GM?.HKManager?.AllHotkeys;

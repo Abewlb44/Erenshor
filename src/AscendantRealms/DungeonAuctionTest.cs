@@ -34,6 +34,8 @@ namespace AscendantRealms
                 ui.OpenListItem();
                 ui.ListPrice.text = (1000 + i).ToString();
                 ui.CommitItem();
+                // The game saves every time, and Windows may still hold the last file.
+                yield return new WaitForSecondsRealtime(.08f);
                 if (mine.ItemsForSale.Count != i + 1 || bag.MyItem != inventory.Empty || AuctionPages.Page != i / size) wrong++;
             }
             Check(goods.Length == 60 && wrong == 0 && mine.ItemsForSale.Count == 60, $"{mine.ItemsForSale.Count} items listed, {wrong} went wrong");
@@ -79,6 +81,148 @@ namespace AscendantRealms
             bag.MyItem = kept; bag.Quantity = keptCount; bag.UpdateSlotImage();
             GameData.SlotToBeListed = null; GameData.SlotActiveForAuction = null;
             Call("UpdatePlayerSlots");
+            AuctionHouse.SavePlayerAHData(mine);
+        }
+
+        // Several copies at once, what a fused piece sells for, and sorting the bags beside an open window.
+        private static IEnumerable<object> CopySteps(AuctionHouseUI ui, Stats player, string home, Action<string> log, Action<bool, string> Check)
+        {
+            var bags = player.MyInv;
+            var mine = ui.CurrentSellerData;
+            var before = mine.ItemsForSale.ToList();
+            mine.ItemsForSale.Clear();
+            var free = bags.StoredSlots.Where(slot => slot != null && !slot.TrashSlot && !slot.VendorSlot && slot.assignedHotkey == null && !bags.EquipmentSlots.Contains(slot)).ToArray();
+            var kept = free.Select(slot => (slot.MyItem, slot.Quantity)).ToArray();
+            void Put(ItemIcon slot, Item item, int quality) { slot.MyItem = item; slot.Quantity = quality; slot.UpdateSlotImage(); }
+            void Empty() { foreach (var slot in free) Put(slot, bags.Empty, 1); }
+            int Held(Item item) => free.Count(slot => slot.MyItem == item);
+            var goods = GameData.ItemDB.ItemDB.Where(item => DungeonLoot.VanillaGear(item) && EquipmentFusion.CanFuse(item) && item.ItemValue > 500 && item.ItemLevel > 0 && !item.NoTradeNoDestroy).Take(8).ToArray();
+            var piece = goods[0];
+            int plus3 = EquipmentFusion.StandardQuality(3);
+            Empty();
+            for (int i = 0; i < 5; i++) Put(free[i * 2], piece, 1);
+            Put(free[1], piece, plus3); Put(free[3], goods[1], 1);
+            GameData.ActivateSlotForAuction(free[0]);
+            yield return new WaitForSecondsRealtime(.5f);
+            int plainPrice = int.Parse(ui.ListPrice.text);
+            Check(ui.ListWindow.activeInHierarchy && AuctionCopies.Bar().width > 0f && AuctionCopies.Others(free[0]).Count == 4, $"the copies show at {AuctionCopies.Bar()}, 1 of {1 + AuctionCopies.Others(free[0]).Count}");
+            AuctionCopies.Wanted = 99;
+            Check(AuctionCopies.Wanted == 5, "no more than are in the bags");
+            AuctionCopies.Wanted = 4;
+            yield return new WaitForSecondsRealtime(.3f);
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-auction-copies.png"));
+            yield return new WaitForSecondsRealtime(1f);
+            ui.ListPrice.text = "not a number";
+            ui.CommitItem();
+            Check(mine.ItemsForSale.Count == 0 && Held(piece) == 6, "a wrong price lists nothing");
+            ui.ListPrice.text = "1234";
+            ui.CommitItem();
+            Check(mine.ItemsForSale.Count == 4 && mine.ItemsForSale.All(row => row.itemID == piece.Id && row.itemQual == 1 && row.itemPrice == 1234) && Held(piece) == 2 && free[1].Quantity == plus3, $"{mine.ItemsForSale.Count} listed at once, one and the +3 stay");
+            string file = Path.Combine(Application.persistentDataPath, "ESSaveData", mine.SellerName + "-PAHD");
+            Check(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), "\"itemPrice\"\\s*:\\s*1234").Count == 4, "all four are saved");
+            GameData.ActivateSlotForAuction(free.First(slot => slot.MyItem == piece && slot.Quantity == 1));
+            yield return null;
+            Check(AuctionCopies.Wanted == 1 && AuctionCopies.Bar().width == 0f, "a single one needs no choice");
+            ui.CommitItem();
+            Check(mine.ItemsForSale.Count == 5, "and is listed as ever");
+            foreach (var slot in ui.Slots.Take(1)) { GameData.ActivateSlotForAuction(slot); ui.DelistItem(); }
+            Check(mine.ItemsForSale.Count == 4 && Held(piece) == 2, "one can be taken back");
+
+            // --- Fused pieces sell for more ---
+            int economy = GameData.GEcMngr.GetGEc();
+            var asked = new List<int>();
+            foreach (int rank in new[] { 0, 1, 3, 5, 10 })
+            {
+                Put(free[1], piece, EquipmentFusion.StandardQuality(rank));
+                GameData.ActivateSlotForAuction(free[1]);
+                asked.Add(int.Parse(ui.ListPrice.text));
+            }
+            log($"  {piece.ItemName}, value {piece.ItemValue:N0}: suggested +0 +1 +3 +5 +10: {string.Join(", ", asked.Select(one => one.ToString("N0")))}; nobody pays more than {economy / 80:N0} now");
+            Check(asked[0] == plainPrice && Enumerable.Range(1, 4).All(i => asked[i] > asked[i - 1] || asked[i] == economy / 80 - 1), "every fusion level asks more");
+            ui.CloseListItem();
+            var sale = AccessTools.DeclaredMethod(typeof(AuctionHouse), "PlayerSale");
+            long stored = mine.StoredGold;
+            bool Sells(int quality, int price)
+            {
+                mine.ItemsForSale.Clear();
+                mine.ItemsForSale.Add(new AHItemSaveData(piece.Id, quality, price));
+                var gold = mine.StoredGold;
+                sale.Invoke(null, new object[] { mine.SellerName });
+                bool sold = mine.ItemsForSale.Count == 0;
+                if (sold && mine.StoredGold != gold + price) log("  the gold of the sale is wrong");
+                mine.StoredGold = gold;
+                return sold;
+            }
+            if (!AuctionHouse.PlayerData.Contains(mine)) log("  the seller shown is not in the list other players buy from");
+            int fused = asked[2];
+            Check(Sells(1, plainPrice) && Sells(plus3, fused), $"others buy it at {plainPrice:N0}, and a +3 at {fused:N0}");
+            Check(!Sells(1, piece.ItemValue * 6) && !Sells(plus3, (int)(piece.ItemValue * 6 * 3.4f)), "but not for more than it is worth");
+            if (fused < economy / 80 - 1) Check(!Sells(1, fused), "nobody pays the price of a +3 for a plain one");
+
+            // --- Sorting beside an open window ---
+            var sort = UnityEngine.Object.FindObjectsOfType<UnityEngine.UI.Button>(true).First(button => button.name == "Sort All");
+            string Order() => string.Join(",", free.Where(slot => slot.MyItem != bags.Empty).Select(slot => slot.MyItem.ItemName));
+            bool OnTop()
+            {
+                var at = ExtraHotbars.ScreenRect((RectTransform)sort.transform).center;
+                var hits = new List<UnityEngine.EventSystems.RaycastResult>();
+                UnityEngine.EventSystems.EventSystem.current.RaycastAll(new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current) { position = new Vector2(at.x, Screen.height - at.y) }, hits);
+                if (hits.Count > 0) log($"  over Sort All: {hits[0].gameObject.name}");
+                return sort.gameObject.activeInHierarchy && hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(sort.transform);
+            }
+            void Mix() { Empty(); for (int i = 0; i < goods.Length; i++) Put(free[i * 2 + 1], goods.OrderByDescending(item => item.ItemName, StringComparer.OrdinalIgnoreCase).ElementAt(i), 1); }
+            string sorted = string.Join(",", goods.Select(item => item.ItemName).OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
+            Mix();
+            bags.ForceOpenInv();
+            GameData.ActivateSlotForAuction(free[1]);
+            yield return new WaitForSecondsRealtime(.3f);
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-auction-sort.png"));
+            yield return new WaitForSecondsRealtime(1f);
+            var chooser = AuctionCopies.Bar();
+            Check(chooser.width == 0f, "no chooser for a single copy");
+            Check(GameData.AuctionWindowOpen && OnTop(), "Sort All can be clicked beside the auction");
+            sort.onClick.Invoke();
+            Check(Order() == sorted && GameData.SlotToBeListed == null && !ui.ListWindow.activeSelf, "the bags are sorted with the auction open, and nothing is left chosen");
+            int rows = mine.ItemsForSale.Count;
+            ui.CommitItem();
+            Check(mine.ItemsForSale.Count == rows && free.Count(slot => slot.MyItem != bags.Empty) == goods.Length, "so nothing else can be listed by mistake");
+            ui.CloseWindow();
+            yield return new WaitForSecondsRealtime(.5f);
+            var trader = UnityEngine.Object.FindObjectsOfType<VendorInventory>().FirstOrDefault(one => one.ItemsForSale != null && one.ItemsForSale.Count > 0);
+            if (trader == null) log("  no vendor here");
+            else
+            {
+                Mix();
+                // The window closes again when its vendor is far away.
+                var body = player.GetComponent<CharacterController>();
+                if (body != null) body.enabled = false;
+                player.transform.position = trader.transform.position + trader.transform.forward * 1.5f;
+                if (body != null) body.enabled = true;
+                yield return new WaitForSecondsRealtime(.5f);
+                GameData.VendorWindow.LoadWindow(trader.ItemsForSale, trader);
+                yield return new WaitForSecondsRealtime(.6f);
+                GameData.ActivateSlotForVendor(free[1]);
+                Check(GameData.VendorWindowOpen && GameData.SlotActiveForVendor == free[1] && OnTop(), $"Sort All can be clicked while selling to {trader.name}");
+                sort.onClick.Invoke();
+                Check(Order() == sorted && GameData.SlotActiveForVendor == null, "the bags are sorted with the vendor open, and nothing is left chosen");
+                int had = bags.Gold;
+                AccessTools.DeclaredMethod(typeof(VendorWindow), "Transaction").Invoke(GameData.VendorWindow, null);
+                Check(bags.Gold == had && free.Count(slot => slot.MyItem != bags.Empty) == goods.Length, "the sell button then sells nothing");
+                var sell = free.First(slot => slot.MyItem != bags.Empty);
+                var sold1 = sell.MyItem;
+                GameData.ActivateSlotForVendor(sell);
+                yield return null;
+                Check(GameData.VendorWindow.WindowParent.activeInHierarchy, "the vendor window stays open");
+                ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-vendor-sort.png"));
+                yield return new WaitForSecondsRealtime(1f);
+                AccessTools.DeclaredMethod(typeof(VendorWindow), "Transaction").Invoke(GameData.VendorWindow, null);
+                Check(bags.Gold > had && sell.MyItem != sold1, $"and selling {sold1.ItemName} still works");
+                bags.Gold = had;
+                GameData.VendorWindow.CloseWindow();
+            }
+            for (int i = 0; i < free.Length; i++) Put(free[i], kept[i].MyItem, kept[i].Quantity);
+            mine.ItemsForSale.Clear();
+            mine.ItemsForSale.AddRange(before);
             AuctionHouse.SavePlayerAHData(mine);
         }
 
@@ -177,6 +321,7 @@ namespace AscendantRealms
             ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-auction.png"));
             yield return new WaitForSecondsRealtime(1f);
             foreach (var step in ListingSteps(ui, player, home, log, Check)) yield return step;
+            foreach (var step in CopySteps(ui, player, home, log, Check)) yield return step;
             Purchased.Clear(); Flush();
             if (HeroicRewards.SelectedTier != first) heroic.ChangeTier(player, first);
         }

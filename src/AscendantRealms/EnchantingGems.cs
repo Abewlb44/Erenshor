@@ -10,7 +10,12 @@ namespace AscendantRealms
     {
         internal const string RunedGemId = "ar_enchanting_runed_gem";
         internal const string PrismaticGemId = "ar_enchanting_prismatic_gem";
+        // One kind for every rarity of equipment. The first, plain one is from before there were kinds: it still works on anything.
         internal const string ShardId = "ar_fusion_shard";
+        private static readonly string[] ShardIds = { "ar_shard_normal", "ar_shard_uncommon", "ar_shard_rare", "ar_shard_epic", "ar_shard_legendary", "ar_shard_mythic", "ar_shard_ascendant" };
+        internal static int ShardKinds => ShardIds.Length;
+        internal static string ShardOf(int kind) => ShardIds[kind];
+        internal static string ShardName(int kind) => kind == 0 ? "Normal" : RareLootBeam.NameFor(kind * 2);
         private static readonly Dictionary<string, Item> Gems = new Dictionary<string, Item>(StringComparer.Ordinal);
         private static readonly (string Id, string Name, float Hue, int MinTier, int MinLevel, float Chance)[] AdvancedEssences =
         {
@@ -38,9 +43,9 @@ namespace AscendantRealms
         private static int AdvancedIndex(string id) => Array.FindIndex(AdvancedEssences, essence => essence.Id == id);
 
         internal static bool IsMaterial(string id) => id == EssenceId || id == RunedGemId || id == PrismaticGemId || id == ShardId
-            || AdvancedIndex(id) >= 0;
+            || AdvancedIndex(id) >= 0 || Array.IndexOf(ShardIds, id) >= 0;
 
-        internal static string GemName(string id) => id == ShardId ? "Fusion Shard" : id == RunedGemId ? "Runed Gem" : id == PrismaticGemId ? "Prismatic Gem"
+        internal static string GemName(string id) => id == ShardId ? "Old Fusion Shard" : Array.IndexOf(ShardIds, id) is int kind && kind >= 0 ? $"{ShardName(kind)} Shard" : id == RunedGemId ? "Runed Gem" : id == PrismaticGemId ? "Prismatic Gem"
             : AdvancedEssences[AdvancedIndex(id)].Name;
 
         internal static Item Material(string id)
@@ -51,21 +56,26 @@ namespace AscendantRealms
             int advanced = AdvancedIndex(id);
             int tier = advanced >= 0 ? advanced + 6 : id == PrismaticGemId ? 5 : 3;
             float hue = advanced >= 0 ? AdvancedEssences[advanced].Hue : id == ShardId ? .13f : tier == 5 ? .79f : .58f;
+            int shard = Array.IndexOf(ShardIds, id);
+            float saturation = .95f;
+            if (shard == 0) saturation = .08f;
+            else if (shard > 0) Color.RGBToHSV(RareLootBeam.ColorFor(shard * 2), out hue, out saturation, out _);
             item = ScriptableObject.CreateInstance<Item>();
             item.hideFlags = HideFlags.HideAndDontSave;
             item.name = item.ItemName = GemName(id);
             item.Id = id;
-            item.ItemIcon = LoadGemIcon(item.ItemName, hue);
+            item.ItemIcon = LoadGemIcon(item.ItemName, hue, saturation);
             item.Classes = new List<Class>();
             item.Stackable = true;
             item.PlayerCannotSell = true;
-            item.Lore = id == ShardId ? "From dungeon gear that was broken down. Use it on the Equipment page of the fusion window in place of matching copies." : $"Used to unlock Tier {Roman(tier)} enchantments."
+            item.Lore = id == ShardId ? "From before shards had kinds. Use it on the Equipment page of the fusion window, on equipment of any rarity."
+                : shard >= 0 ? $"From {ShardName(shard)} dungeon gear that was broken down. Use it on the Equipment page of the fusion window to fuse {(shard == 0 ? "the game's own equipment and gear of Normal difficulty" : ShardName(shard) + " equipment")}, and nothing else." : $"Used to unlock Tier {Roman(tier)} enchantments."
                 + (advanced >= 0 ? $" Drops from level {AdvancedEssences[advanced].MinLevel}+ enemies on Heroic Tier {AdvancedEssences[advanced].MinTier} or higher." : "");
             Gems[id] = item;
             return item;
         }
 
-        private static Sprite LoadGemIcon(string name, float hue)
+        private static Sprite LoadGemIcon(string name, float hue, float strength = .95f)
         {
             // Reuse the essence crystal silhouette in separate rarity colors.
             using (var stream = typeof(EquipmentEnchantments).Assembly.GetManifestResourceStream("AscendantRealms.EnchantingEssence.png"))
@@ -89,7 +99,7 @@ namespace AscendantRealms
                 {
                     if (pixels[i].a == 0) continue;
                     Color.RGBToHSV(pixels[i], out _, out float saturation, out float value);
-                    var tint = Color.HSVToRGB(hue, saturation * .95f, value);
+                    var tint = Color.HSVToRGB(hue, saturation * strength, value);
                     tint.a = pixels[i].a / 255f;
                     pixels[i] = tint;
                 }

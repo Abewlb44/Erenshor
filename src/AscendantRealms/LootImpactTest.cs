@@ -40,12 +40,13 @@ namespace AscendantRealms
             // --- Drops ---
             var roll = AccessTools.Method(typeof(LootTable), "InitLootTable");
             var tables = UnityEngine.Object.FindObjectsOfType<LootTable>().Where(loot => loot.GetComponent<NPC>() is NPC npc && npc.gameObject.scene.name == scene && DungeonClear.Combatant(npc) && DungeonLoot.InLootGroup(loot)).ToArray();
-            float run = 0f, glowsWere = 0f, glowsNow = 0f;
+            var run = new float[EquipmentEnchantments.ShardKinds];
+            float glowsWere = 0f, glowsNow = 0f;
             var scrolls = AccessTools.Method(typeof(FusionGameplay), "TryDropKeystoneScroll");
             var game = AccessTools.Field(typeof(FusionGameplay), "active").GetValue(null);
             foreach (bool boss in new[] { false, true })
             {
-                int shards = 0;
+                var shards = new int[EquipmentEnchantments.ShardKinds];
                 var were = new Dictionary<string, int>(); var now = new Dictionary<string, int>();
                 int kills = 0, glowing = 0, gear = 0, vanilla = 0, most = 0, least = 99, usable = 0, special = 0, glow = 0;
                 foreach (var loot in tables.Where(loot => DungeonClear.Boss(loot.GetComponent<NPC>(), scene) == boss))
@@ -58,7 +59,7 @@ namespace AscendantRealms
                         kills++; gear += pieces.Length;
                         vanilla += loot.ActualDrops.Count(DungeonLoot.VanillaGear);
                         for (int i = 0; i < loot.ActualDrops.Count; i++)
-                            if (DungeonLoot.IsDungeonGear(loot.ActualDrops[i]) && DungeonLoot.Prize(loot.ActualDrops[i]) == 0) shards += Salvage.Worth(loot.ActualDrops[i], i < loot.ActualDropsQual.Count ? loot.ActualDropsQual[i] : 1).Shards;
+                            if (DungeonLoot.IsDungeonGear(loot.ActualDrops[i])) shards[Salvage.KindOf(loot.ActualDrops[i])] += Salvage.Worth(loot.ActualDrops[i], i < loot.ActualDropsQual.Count ? loot.ActualDropsQual[i] : 1).Shards;
                         most = Math.Max(most, pieces.Length); least = Math.Min(least, pieces.Length);
                         usable += pieces.Count(item => DungeonLoot.UsableBy(item, player.CharacterClass));
                         special += pieces.Count(item => DungeonLoot.Prize(item) > 0);
@@ -86,8 +87,8 @@ namespace AscendantRealms
                 string Kinds(Dictionary<string, int> of) => string.Join(", ", of.OrderByDescending(one => one.Value).Select(one => $"{one.Key} {one.Value * share:0.00}"));
                 log($"    per clear: {glow * share:0.0} worth a colour ({Kinds(were)}); {glowing * share:0.00} glow ({Kinds(now)})");
                 if (boss) { log($"  glowing corpses in one full clear: {glowsNow:0.0}, before {glowsWere:0.0}"); Check(glowsNow < (DungeonClear.IsRaid(scene) ? DungeonClear.Size.Bosses + .5f : 2.5f), "only a couple of glows in a clear, and about one for each boss of a raid"); }
-                run += shards / (float)Math.Max(1, kills) * (boss ? DungeonClear.Size.Bosses : DungeonClear.Size.Trash);
-                if (boss) log($"  shards from the ordinary pieces of one full clear, {DungeonClear.Size.Bosses} bosses and {DungeonClear.Size.Trash} others: {run:0}");
+                for (int kind = 0; kind < shards.Length; kind++) run[kind] += shards[kind] * share;
+                if (boss) log($"  shards if everything of one full clear is broken down, {DungeonClear.Size.Bosses} bosses and {DungeonClear.Size.Trash} others: {string.Join(", ", run.Select((count, kind) => $"{count:0.0} {EquipmentEnchantments.ShardName(kind)}"))}");
                 if (kills == 0 || tier == 0) continue;
                 if (boss && DungeonClear.IsRaid(scene))
                 {
@@ -337,20 +338,41 @@ namespace AscendantRealms
                 plugin.ShowFusionPageForTest(-1);
             }
             var chosen = listed.Where(slot => slot.MyItem != trophy).Select(slot => (slot, slot.MyItem, slot.Quantity)).ToArray();
-            int expected = chosen.Sum(one => Salvage.Worth(one.MyItem, one.Quantity).Shards);
+            var expected = Salvage.ByKind(chosen.Select(one => (one.MyItem, one.Quantity)));
             bool done = Salvage.Break(bags, chosen, out string message);
-            Check(done && Salvage.Shards(bags) == expected && Salvage.Candidates(bags).Count() == 1, message);
-            Check(!Salvage.Break(bags, chosen, out _) && Salvage.Shards(bags) == expected, "the same pieces cannot be broken down twice");
+            bool Exact() => Enumerable.Range(0, EquipmentEnchantments.ShardKinds).All(kind => Salvage.Owned(bags, kind) == expected.Where(one => one.Kind == kind).Sum(one => one.Count));
+            Check(done && Exact() && Salvage.Candidates(bags).Count() == 1, message);
+            Check(!Salvage.Break(bags, chosen, out _) && Exact(), "the same pieces cannot be broken down twice");
+            Check(tier == 0 ? expected.All(one => one.Kind == 0) : expected.All(one => one.Kind == RareLootBeam.GradeOf(tier) || one.Kind == RareLootBeam.GradeOf(tier + 1)), $"Tier {tier} gear gives {Salvage.Text(expected)}");
             GameData.InCombat = false;
             var kept = Salvage.Candidates(bags).First();
             log("  shards to each rank: " + string.Join(", ", Enumerable.Range(0, 10).Select(rank => Salvage.Cost(trophy, EquipmentFusion.StandardQuality(rank)))));
-            int cost = Salvage.Cost(kept.MyItem, kept.Quantity);
-            Salvage.Gain(bags, Math.Max(0, cost - Salvage.Shards(bags) - 1), 0);
-            int have = Salvage.Shards(bags);
-            if (have < cost) Check(!Salvage.Upgrade(bags, kept, out message) && kept.Quantity == 1 && Salvage.Shards(bags) == have, "too few: " + message);
-            Salvage.Gain(bags, cost, 0);
-            have = Salvage.Shards(bags);
-            Check(Salvage.Upgrade(bags, kept, out message) && EquipmentFusion.RankOf(kept.Quantity) == 1 && Salvage.Shards(bags) == have - cost, message);
+            var costs = Enumerable.Range(0, 10).Select(rank => Salvage.Cost(trophy, EquipmentFusion.StandardQuality(rank))).ToArray();
+            Check(costs.Skip(3).Select((cost1, i) => cost1 / (float)costs[i + 2]).All(step => step > 1.65f && step < 1.9f), $"every rank costs about 1.8 times the last, {costs.Sum()} in all");
+            Check(Enumerable.Range(1, 10).All(rank => Salvage.Worth(trophy, EquipmentFusion.StandardQuality(rank)).Shards < costs.Take(rank).Sum() + Salvage.Worth(trophy, 1).Shards), "breaking down never gives back more than fusing took");
+            Check(Salvage.KindOf(trophy) == (tier == 0 ? 0 : RareLootBeam.GradeOf(tier + 1)) && (tier == 0 || run[Salvage.KindOf(trophy)] > 5f), $"a trophy takes {EquipmentEnchantments.ShardName(Salvage.KindOf(trophy))} shards, which drop here");
+            // Only its own kind works, and the old shards on anything.
+            void ClearShards() { foreach (var bag in bags.StoredSlots.Where(one => one?.MyItem != null && EquipmentEnchantments.IsMaterial(one.MyItem.Id))) { bag.MyItem = bags.Empty; bag.Quantity = 1; bag.UpdateSlotImage(); } }
+            int own1 = Salvage.KindOf(kept.MyItem), cost = Salvage.Cost(kept.MyItem, kept.Quantity);
+            ClearShards();
+            Salvage.Gain(bags, Enumerable.Range(0, EquipmentEnchantments.ShardKinds).Where(kind => kind != own1).Select(kind => (kind, 500)), 0);
+            Check(!Salvage.Upgrade(bags, kept, out message) && kept.Quantity == 1 && Salvage.Owned(bags, own1 == 0 ? 1 : 0) == 500, "500 of every other kind: " + message);
+            Salvage.Gain(bags, new[] { (own1, cost - 1) }, 0);
+            Check(!Salvage.Upgrade(bags, kept, out message) && kept.Quantity == 1, "one too few: " + message);
+            Salvage.Gain(bags, new[] { (own1, 1) }, 0);
+            plugin.ShowFusionPageForTest(2);
+            yield return Wait(1f);
+            Shot(home, "shards");
+            Check(FusionPanel.ShardsEndForTest <= 0f, $"all seven kinds fit beside the button ({FusionPanel.ShardsEndForTest:0})");
+            yield return Wait(.6f);
+            plugin.ShowFusionPageForTest(-1);
+            Check(Salvage.Upgrade(bags, kept, out message) && EquipmentFusion.RankOf(kept.Quantity) == 1 && Salvage.Owned(bags, own1) == 0 && Salvage.Owned(bags, own1 == 0 ? 1 : 0) == 500, message);
+            ClearShards();
+            int next = Salvage.Cost(kept.MyItem, kept.Quantity);
+            Salvage.Gain(bags, new[] { (own1, 2) }, 0);
+            bags.AddItemToInv(EquipmentEnchantments.Material(EquipmentEnchantments.ShardId), next);
+            Check(Salvage.Upgrade(bags, kept, out message) && Salvage.Owned(bags, own1) == 0 && Salvage.Old(bags) == 2, "two of its own, the rest old shards: " + message);
+            Check(Enumerable.Range(0, EquipmentEnchantments.ShardKinds).Select(kind => EquipmentEnchantments.Material(EquipmentEnchantments.ShardOf(kind))).All(item => item != null && item.ItemIcon != null && item.Stackable && GameData.ItemDB.GetItemByID(item.Id) == item), "every kind has an item that loads from a save");
             Empty();
 
             // --- A great find ---
@@ -423,7 +445,7 @@ namespace AscendantRealms
             DungeonClear.HoverForTest(-1);
             if (offers.Length > 1)
             {
-                int others = offers.Where((_, i) => i != 1).Sum(one => Salvage.Worth(one.Item, one.Quality).Shards);
+                var others = Salvage.ByKind(offers.Where((_, i) => i != 1));
                 bool took = false;
                 for (float until = Time.realtimeSinceStartup + 8f; !took && Time.realtimeSinceStartup < until;)
                 {
@@ -433,9 +455,9 @@ namespace AscendantRealms
                     took = DungeonClear.ChooseForTest(1);
                     yield return null;
                 }
-                log($"  the two others give {others} shards");
-                Check(took && DungeonClear.ChoicesForTest.Length == 0 && bags.StoredSlots.Any(slot => slot != null && slot.MyItem == offers[1].Item && slot.Quantity == offers[1].Quality) && Salvage.Shards(bags) == others,
-                    $"one is kept, the others give {others} shards ({Salvage.Shards(bags)})");
+                log($"  the two others give {Salvage.Text(others)}");
+                Check(took && DungeonClear.ChoicesForTest.Length == 0 && bags.StoredSlots.Any(slot => slot != null && slot.MyItem == offers[1].Item && slot.Quantity == offers[1].Quality) && others.All(one => Salvage.Owned(bags, one.Kind) == one.Count),
+                    $"one is kept, the others give {Salvage.Text(others)}");
                 Check(!DungeonClear.ChooseForTest(0), "and that is all");
             }
 

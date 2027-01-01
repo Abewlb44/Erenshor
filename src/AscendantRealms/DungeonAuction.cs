@@ -39,6 +39,8 @@ namespace AscendantRealms
 
         internal static void Install(Harmony harmony)
         {
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(AuctionHouse), "PlayerSale"), transpiler: new HarmonyMethod(typeof(DungeonAuction), nameof(PayForFusion)));
+            AuctionCopies.Install(harmony);
             HarmonyMethod Hook(string name) => new HarmonyMethod(typeof(DungeonAuction), name);
             harmony.Patch(AccessTools.DeclaredMethod(typeof(AuctionHouse), "GetItemList"),
                 prefix: Hook(nameof(PrepareListings)), transpiler: Hook(nameof(PriceListings)));
@@ -263,6 +265,22 @@ namespace AscendantRealms
             }
         }
 
+        // Other players buy what is listed for less than six times its value. A fused piece may ask as much more as it costs to buy one.
+        private static IEnumerable<CodeInstruction> PayForFusion(IEnumerable<CodeInstruction> instructions)
+        {
+            var code = instructions.ToList();
+            int at = Enumerable.Range(0, code.Count - 1).Where(i => code[i].LoadsConstant(6) && code[i + 1].opcode == OpCodes.Mul).DefaultIfEmpty(-1).Single();
+            if (at < 0) throw new InvalidOperationException("What other players pay at the auction could not be located.");
+            code.InsertRange(at + 2, new[] { new CodeInstruction(OpCodes.Ldloc_1), new CodeInstruction(OpCodes.Ldloc_2), new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(DungeonAuction), nameof(MostPaid))) });
+            return code;
+        }
+
+        private static int MostPaid(int most, AuctionHouseSave seller, int index)
+        {
+            var row = seller.ItemsForSale[index];
+            return (int)Math.Min(int.MaxValue, (double)most * FusionPrice(GameData.ItemDB.GetItemByID(row.itemID), row.itemQual));
+        }
+
         internal static int SuggestedPrice(int value, int economy)
         {
             if (value <= 0 || economy / 80 <= 1) return 0;
@@ -273,10 +291,11 @@ namespace AscendantRealms
         {
             var item = GameData.SlotToBeListed?.MyItem;
             if (item == null || item.RequiredSlot == Item.SlotType.General || ___ListPrice == null || GameData.GEcMngr == null) return;
-            int price = SuggestedPrice(item.ItemValue, GameData.GEcMngr.GetGEc());
+            int quality = GameData.SlotToBeListed.Quantity;
+            int price = SuggestedPrice((int)Math.Min(int.MaxValue, (double)item.ItemValue * FusionPrice(item, quality)), GameData.GEcMngr.GetGEc());
             if (price <= 0) return;
             ___ListPrice.text = price.ToString(CultureInfo.InvariantCulture);
-            if (___Error != null) ___Error.text = $"Suggested price · {price:N0} gold";
+            if (___Error != null) ___Error.text = $"Suggested price{(EquipmentFusion.CanFuse(item) && EquipmentFusion.RankOf(quality) > 0 ? $" at +{EquipmentFusion.RankOf(quality)}" : "")} · {price:N0} gold";
         }
     }
 }

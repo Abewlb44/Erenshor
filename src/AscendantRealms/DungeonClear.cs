@@ -826,11 +826,11 @@ namespace AscendantRealms
             var inventory = GameData.PlayerInv;
             if (!inventory.AddItemToInv(item, quality)) { UpdateSocialLog.LogAdd("Make room in your bags first.", "yellow"); return false; }
             Choices.RemoveAt(index);
-            int shards = Choices.Sum(one => Salvage.Worth(one.Item, one.Quality).Shards);
+            var shards = Salvage.ByKind(Choices);
             Choices.Clear();
             hovered = null;
             Salvage.Gain(inventory, shards, 0);
-            UpdateSocialLog.LogAdd($"You keep {item.ItemName}. The other pieces become {shards} fusion shards.", "yellow");
+            UpdateSocialLog.LogAdd($"You keep {item.ItemName}. The other pieces become {Salvage.Text(shards)}.", "yellow");
             return true;
         }
 

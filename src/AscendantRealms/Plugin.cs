@@ -193,6 +193,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      atlasView.open = true;
  }
 
+ internal FusionPanel FusionPanelForTest => fusionPanel;
+
  internal void ShowFusionPageForTest(int page)
  {
      if (page < 0) { open = false; return; }
@@ -263,6 +265,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
              CoopTrade.Draw(skin, theme);
              AuctionPages.Draw(skin, theme);
              AuctionCopies.Draw(skin, theme);
+             LootBreakdown.Draw(skin, theme);
              ExtraHotbars.Draw();
          }
          if (!open || atlas == null)
@@ -300,7 +303,7 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      if (!open && ContractTracker.Covers(position)) return true;
      if (!open && CoopInvites.Covers(position)) return true;
      if (!open && CoopTrade.Covers(position)) return true;
-     if (!open && (AuctionPages.Covers(position) || AuctionCopies.Covers(position))) return true;
+     if (!open && (AuctionPages.Covers(position) || AuctionCopies.Covers(position) || LootBreakdown.Covers(position))) return true;
      if (!open && ExtraHotbars.Covers(position)) return true;
      var mouse = new Vector2(position.x, Screen.height - position.y);
      return open && atlas != null ? WindowBounds(out _, out _).Contains(mouse)

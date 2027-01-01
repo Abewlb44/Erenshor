@@ -492,7 +492,7 @@ namespace AscendantRealms
             var iconRect = GUILayoutUtility.GetRect(24, 24, GUILayout.Width(24), GUILayout.Height(24));
             DrawSprite(iconRect, item?.ItemIcon);
             string name = item == null ? $"Unknown item ({fallbackId})" : item.ItemName;
-            string count = item == null ? "" : item.Stackable ? (amount > 1 ? $" ×{amount}" : "") : amount > 1 ? $" (quality {amount})" : "";
+            string count = item == null ? "" : item.Stackable ? (amount > 1 ? $" ×{amount}" : "") : amount > 1 ? $" {(EquipmentFusion.CanFuse(item) ? FusionProgress.Label(amount) : $"(quality {amount})")}" : "";
             var old = GUI.contentColor;
             if (dim) GUI.contentColor = new Color(1, 1, 1, .45f);
             GUILayout.Label(name + count, GUILayout.ExpandWidth(true), GUILayout.Height(24));

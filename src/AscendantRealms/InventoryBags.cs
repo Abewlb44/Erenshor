@@ -485,7 +485,7 @@ namespace AscendantRealms
                     ? new[] { (item, group.Sum(entry => Math.Max(1, entry.Quantity))) } : group.AsEnumerable();
             }).OrderBy(entry => entry.Item.ItemName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(entry => entry.Item.Id, StringComparer.Ordinal)
-                .ThenByDescending(entry => entry.Quantity);
+                .ThenByDescending(entry => entry.Item.Stackable ? entry.Quantity : EquipmentFusion.RankOf(entry.Quantity)).ThenByDescending(entry => entry.Quantity);
 
         private void AddSortPlan(List<(ItemIcon Slot, Item Item, int Quantity)> plan, ItemIcon[] targets,
             (Item Item, int Quantity)[] items)

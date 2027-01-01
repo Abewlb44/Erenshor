@@ -33,7 +33,7 @@ namespace AscendantRealms
                     throw new InvalidOperationException("The legacy raw rank should not count as a matching copy before repair.");
                 inventory.UpdatePlayerInventory();
                 var option = EquipmentFusion.Options(inventory).Single(entry => entry.Slot.MyItem.Id == ring.Id);
-                if (option.Worn || option.Count != 1 || option.Required != 1)
+                if (option.Worn || option.Count != 1)
                     throw new InvalidOperationException("The fusion list did not show both backpack copies together.");
                 var single = EquipmentFusion.Review(inventory, option.Slot);
                 if (single == null || !single.Commit(inventory))

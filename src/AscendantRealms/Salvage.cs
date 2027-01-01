@@ -26,7 +26,8 @@ namespace AscendantRealms
             int rank = Math.Max(0, EquipmentFusion.RankOf(quality));
             // Part of what its ranks would have cost comes back.
             int spent = Enumerable.Range(0, rank).Sum(RankCost);
-            return (DungeonLoot.Scrap(item) + Math.Max(2 * rank, Mathf.RoundToInt(spent * Returned)), 1 + DungeonLoot.ItemTier(item) / 3);
+            int started = rank < EquipmentFusion.MaxRank ? Mathf.FloorToInt(RankCost(rank) * FusionProgress.Share(quality) * Returned) : 0;
+            return (DungeonLoot.Scrap(item) + Math.Max(2 * rank, Mathf.RoundToInt(spent * Returned)) + started, 1 + DungeonLoot.ItemTier(item) / 3);
         }
 
         internal static (int Kind, int Count)[] ByKind(IEnumerable<(Item Item, int Quality)> pieces) => pieces.GroupBy(piece => KindOf(piece.Item))
@@ -34,11 +35,12 @@ namespace AscendantRealms
 
         internal static string Text((int Kind, int Count)[] shards) => string.Join(", ", shards.Select(one => $"{one.Count:N0} {EquipmentEnchantments.ShardName(one.Kind)}")) + (shards.Sum(one => one.Count) == 1 ? " shard" : " shards");
 
-        // Shards for the next rank instead of copies, or 0 when there is no next rank.
+        // Shards for what the next rank still needs instead of copies, or 0 when there is no next rank.
         internal static int Cost(Item item, int quality)
         {
             int rank = EquipmentFusion.RankOf(quality);
-            return item == null || !EquipmentFusion.CanFuse(item) || EquipmentFusion.NextQuality(quality) < 0 || rank < 0 ? 0 : RankCost(rank);
+            return item == null || !EquipmentFusion.CanFuse(item) || EquipmentFusion.NextQuality(quality) < 0 || rank < 0 ? 0
+                : Math.Max(1, Mathf.CeilToInt(RankCost(rank) * (1f - FusionProgress.Share(quality)) - .001f));
         }
 
         internal static int Owned(Inventory inventory, int kind) => EquipmentEnchantments.CountMaterial(inventory, EquipmentEnchantments.ShardOf(kind));
@@ -54,10 +56,12 @@ namespace AscendantRealms
         // Only what the mod's own enemies and chests give, never what is worn. The game's own gear can be sold.
         internal static IEnumerable<ItemIcon> Candidates(Inventory inventory) => inventory == null ? Enumerable.Empty<ItemIcon>()
             : inventory.StoredSlots.Where(slot => slot != null && !slot.TrashSlot && slot != GameData.ItemOnCursor && slot.MyItem != null && slot.MyItem != inventory.Empty
-                && !inventory.EquipmentSlots.Contains(slot) && !slot.MyItem.NoTradeNoDestroy && DungeonLoot.IsDungeonGear(slot.MyItem) && EquipmentFusion.CanFuse(slot.MyItem)).Distinct();
+                && !inventory.EquipmentSlots.Contains(slot) && CanBreak(slot.MyItem)).Distinct();
+        internal static bool CanBreak(Item item) => item != null && !item.NoTradeNoDestroy && DungeonLoot.IsDungeonGear(item) && EquipmentFusion.CanFuse(item);
 
         // What "all ordinary pieces" takes: nothing special, fused or enchanted.
-        internal static bool Ordinary(ItemIcon slot) => DungeonLoot.Prize(slot.MyItem) == 0 && EquipmentFusion.RankOf(slot.Quantity) <= 1 && !EquipmentEnchantments.IsEnchanted(slot.MyItem);
+        internal static bool Ordinary(ItemIcon slot) => Ordinary(slot.MyItem, slot.Quantity);
+        internal static bool Ordinary(Item item, int quality) => DungeonLoot.Prize(item) == 0 && EquipmentFusion.RankOf(quality) <= 1 && !EquipmentEnchantments.IsEnchanted(item);
 
         internal static bool Break(Inventory inventory, IEnumerable<(ItemIcon Slot, Item Item, int Quality)> chosen, out string message)
         {
@@ -66,12 +70,18 @@ namespace AscendantRealms
             if (inventory == null || inventory != GameData.PlayerInv || !FusionTestSession.IsActive(GameData.PlayerStats) || pieces.Length == 0) return false;
             var allowed = new HashSet<ItemIcon>(Candidates(inventory));
             if (pieces.Any(piece => !allowed.Contains(piece.Slot) || piece.Slot.MyItem != piece.Item || piece.Slot.Quantity != piece.Quality)) return false;
-            var shards = ByKind(pieces.Select(piece => (piece.Item, piece.Quality)));
-            int essence = pieces.Sum(piece => Worth(piece.Item, piece.Quality).Essence);
             foreach (var piece in pieces) { piece.Slot.MyItem = inventory.Empty; piece.Slot.Quantity = 1; piece.Slot.UpdateSlotImage(); }
-            Gain(inventory, shards, essence);
-            message = $"Broke down {pieces.Length} {(pieces.Length == 1 ? "piece" : "pieces")}: {Text(shards)} and {essence} essence.";
+            message = Turn(inventory, pieces.Select(piece => (piece.Item, piece.Quality)).ToArray());
             return true;
+        }
+
+        // Gives what the pieces are worth and says so. They must be gone already.
+        internal static string Turn(Inventory inventory, (Item Item, int Quality)[] pieces)
+        {
+            var shards = ByKind(pieces);
+            int essence = pieces.Sum(piece => Worth(piece.Item, piece.Quality).Essence);
+            Gain(inventory, shards, essence);
+            return $"Broke down {pieces.Length} {(pieces.Length == 1 ? "piece" : "pieces")}: {Text(shards)} and {essence} essence.";
         }
 
         internal static void Gain(Inventory inventory, IEnumerable<(int Kind, int Count)> shards, int essence)
@@ -109,6 +119,11 @@ namespace AscendantRealms
     {
         private (ItemIcon Slot, Item Item, int Quality) shardChoice;
         private (ItemIcon Slot, Item Item, int Quality)[] breaking;
+        // What is ticked on the Break down page. A piece that was moved or changed since is no longer ticked.
+        private readonly HashSet<(ItemIcon Slot, Item Item, int Quality)> ticks = new HashSet<(ItemIcon, Item, int)>();
+        private static (ItemIcon, Item, int) Tick(ItemIcon slot) => (slot, slot.MyItem, slot.Quantity);
+        internal int TickedForTest => ticks.Count;
+        internal void TickForTest(IEnumerable<ItemIcon> slots) { foreach (var slot in slots) ticks.Add(Tick(slot)); }
 
         private static GUIStyle countStyle;
         // What is owned of every kind, in its colour, or what the page is for while there is nothing.
@@ -163,21 +178,28 @@ namespace AscendantRealms
             if (breaking != null)
             {
                 var worth = breaking.Select(piece => Salvage.Worth(piece.Item, piece.Quality)).ToArray();
+                int dear = breaking.Count(piece => !Salvage.Ordinary(piece.Item, piece.Quality));
                 GUI.Label(new Rect(25, 184, 900, 26), breaking.Length == 1 ? $"Break down {breaking[0].Item.ItemName} {EquipmentFusion.RankLabel(breaking[0].Quality)}?"
-                    : $"Break down {breaking.Length} ordinary pieces? Special, enchanted and fused gear above +1 is kept.", theme.RowName);
+                    : $"Break down {breaking.Length} pieces? " + (dear == 0 ? "All of them are ordinary." : dear == 1 ? "One of them is special, enchanted or fused above +1." : $"{dear} of them are special, enchanted or fused above +1."), theme.RowName);
                 GUI.Label(new Rect(25, 210, 900, 26), $"You receive {Salvage.Text(Salvage.ByKind(breaking.Select(piece => (piece.Item, piece.Quality))))} and {worth.Sum(one => one.Essence)} essence. This cannot be undone.");
                 if (GUI.Button(new Rect(25, 246, 185, 29), "Break down", theme.Action)) { Salvage.Break(inventory, breaking, out status); breaking = null; }
                 else if (GUI.Button(new Rect(222, 246, 94, 29), "Cancel")) breaking = null;
                 return;
             }
+            ticks.IntersectWith(slots.Select(Tick));
             GUI.enabled = enabled && plain.Length > 0;
-            if (GUI.Button(new Rect(738, 146, 192, 25), $"All ordinary pieces ({plain.Length})", theme.Action))
+            if (GUI.Button(new Rect(738, 113, 192, 25), $"Tick ordinary ({plain.Length})", theme.Tab))
             {
-                breaking = plain.Select(slot => (slot, slot.MyItem, slot.Quantity)).ToArray();
+                if (plain.All(slot => ticks.Contains(Tick(slot)))) ticks.ExceptWith(plain.Select(Tick)); else ticks.UnionWith(plain.Select(Tick));
+            }
+            GUI.enabled = enabled && ticks.Count > 0;
+            if (GUI.Button(new Rect(738, 146, 192, 25), $"Break down ticked ({ticks.Count})", theme.Action))
+            {
+                breaking = slots.Select(Tick).Where(ticks.Contains).ToArray();
                 status = null;
             }
             GUI.enabled = enabled;
-            Columns(("Item in your bags", 65), ("Gives", 552));
+            Columns(("Item in your bags", 95), ("Gives", 552));
             if (slots.Length == 0) GUI.Label(new Rect(25, 212, 930, 24), "No dungeon gear in your bags. Worn pieces are not listed, and the game's own gear can be sold instead.");
             scroll = BeginList(slots.Length);
             for (int i = 0; i < slots.Length; i++)
@@ -185,11 +207,13 @@ namespace AscendantRealms
                 var slot = slots[i];
                 float y = i * RowHeight;
                 PaintRow(y, i, 934);
-                DrawIcon(slot.MyItem.ItemIcon, new Rect(8, y + 3, 29, 29));
+                bool ticked = ticks.Contains(Tick(slot));
+                if (LootBreakdown.TickBox(new Rect(8, y + 8, 20, 20), ticked, theme)) { if (ticked) ticks.Remove(Tick(slot)); else ticks.Add(Tick(slot)); }
+                DrawIcon(slot.MyItem.ItemIcon, new Rect(38, y + 3, 29, 29));
                 var former = GUI.contentColor;
                 int prize = DungeonLoot.Prize(slot.MyItem), tier = DungeonLoot.ItemTier(slot.MyItem);
                 if (prize > 0) GUI.contentColor = RareLootBeam.ColorFor(prize);
-                GUI.Label(new Rect(45, y + 3, 484, 28), $"{slot.MyItem.ItemName}  {EquipmentFusion.RankLabel(slot.Quantity)}{(tier > 0 ? $" · Tier {tier}" : "")}{(EquipmentEnchantments.IsEnchanted(slot.MyItem) ? " · Enchanted" : "")}", theme.RowName);
+                GUI.Label(new Rect(75, y + 3, 454, 28), $"{slot.MyItem.ItemName}  {FusionProgress.Label(slot.Quantity)}{(tier > 0 ? $" · Tier {tier}" : "")}{(EquipmentEnchantments.IsEnchanted(slot.MyItem) ? " · Enchanted" : "")}", theme.RowName);
                 GUI.contentColor = former;
                 var (shards, essence) = Salvage.Worth(slot.MyItem, slot.Quantity);
                 GUI.Label(new Rect(532, y + 3, 215, 28), $"{shards} {EquipmentEnchantments.ShardName(Salvage.KindOf(slot.MyItem))}, {essence} essence");

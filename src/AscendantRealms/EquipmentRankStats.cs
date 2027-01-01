@@ -41,9 +41,10 @@ namespace AscendantRealms
             __result = Math.Max(standard ? __result + growth : Math.Max(__result, __0 + growth), __0 + rank);
         }
 
-        private static bool ApplyAdvancedItemQuality(Item __instance, int __0, int __1,
+        private static bool ApplyAdvancedItemQuality(Item __instance, int __0, ref int __1,
             MethodBase __originalMethod, ref int __result)
         {
+            __1 = FusionProgress.Plain(__1);
             int rank = EquipmentFusion.RankOf(__1);
             string method = __originalMethod.Name;
             if (rank <= 5 || __instance.Stackable || __instance.RequiredSlot == 0 || (int)__instance.RequiredSlot == 16) return true;

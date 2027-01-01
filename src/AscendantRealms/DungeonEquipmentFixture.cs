@@ -95,7 +95,7 @@ namespace AscendantRealms
                 for (int rank = 1; rank <= EquipmentFusion.MaxRank; rank++)
                 {
                     int before = inv.MHDmg;
-                    foreach (var donor in donors.Take(EquipmentFusion.CopiesRequired(inv.MH.Quantity)))
+                    foreach (var donor in donors.Take(1))
                         (donor.MyItem, donor.Quantity) = (sword, inv.MH.Quantity);
                     var fusion = EquipmentFusion.Review(inv, inv.MH);
                     if (fusion == null || !fusion.Commit(inv) || EquipmentFusion.RankOf(inv.MH.Quantity) != rank || inv.MHDmg <= before)

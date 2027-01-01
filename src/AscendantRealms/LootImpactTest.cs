@@ -374,6 +374,8 @@ namespace AscendantRealms
             Check(Salvage.Upgrade(bags, kept, out message) && Salvage.Owned(bags, own1) == 0 && Salvage.Old(bags) == 2, "two of its own, the rest old shards: " + message);
             Check(Enumerable.Range(0, EquipmentEnchantments.ShardKinds).Select(kind => EquipmentEnchantments.Material(EquipmentEnchantments.ShardOf(kind))).All(item => item != null && item.ItemIcon != null && item.Stackable && GameData.ItemDB.GetItemByID(item.Id) == item), "every kind has an item that loads from a save");
             Empty();
+            foreach (var step in FusionProgressTest.Steps(plugin, plugin.FusionPanelForTest, home, trophy, log, Check)) yield return step;
+            Empty();
 
             // --- A great find ---
             BossTrophies.ForgetForTest();

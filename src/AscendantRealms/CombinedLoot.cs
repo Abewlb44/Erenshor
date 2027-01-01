@@ -38,11 +38,27 @@ namespace AscendantRealms
             {
                 var slot = __instance.LootSlots[i];
                 if (slot == null || !Real(slot.MyItem) || __instance.LootTitles[i] == null) continue;
+                OneLine(__instance, __instance.LootTitles[i]);
                 int rarity = FusionGameplay.LootBeamRarity(Source(__instance), slot.MyItem, slot.Quantity);
                 if (rarity > 0) __instance.LootTitles[i].color = RareLootBeam.ColorFor(rarity);
                 int rank = EquipmentFusion.CanFuse(slot.MyItem) ? EquipmentFusion.RankOf(slot.Quantity) : 0;
                 if (rank > 0) __instance.LootTitles[i].text = $"{slot.MyItem.ItemName} +{rank}";
             }
+        }
+
+        // Long names would wrap over the next one: they get the whole width up to the tick boxes, and smaller letters if that is not enough.
+        private static void OneLine(LootWindow window, TMPro.TMP_Text title)
+        {
+            if (!title.enableWordWrapping || window.WindowParent == null) return;
+            var corners = new Vector3[4];
+            ((RectTransform)window.WindowParent.transform).GetWorldCorners(corners);
+            float right = title.rectTransform.InverseTransformPoint(corners[2]).x, most = title.fontSize;
+            title.margin = new Vector4(title.margin.x, title.margin.y, Mathf.Min(title.margin.z, title.rectTransform.rect.xMax - right + 44f), title.margin.w);
+            title.enableWordWrapping = false;
+            title.overflowMode = TMPro.TextOverflowModes.Ellipsis;
+            title.fontSizeMax = most;
+            title.fontSizeMin = most * .6f;
+            title.enableAutoSizing = true;
         }
 
         private static bool Real(Item item) => item != null && item != GameData.PlayerInv.Empty;
@@ -161,6 +177,22 @@ namespace AscendantRealms
             }
             Waiting.Clear();
             Waiting.AddRange(left);
+        }
+
+        // For breaking gear down in the window: the ordinary pieces that are not shown yet.
+        internal static (Item Item, int Quality)[] OrdinaryWaiting() => main == null ? new (Item, int)[0] : Waiting.Where(one => Salvage.CanBreak(one.Item) && Salvage.Ordinary(one.Item, one.Quality)).ToArray();
+
+        internal static (Item Item, int Quality)[] TakeOrdinary()
+        {
+            var taken = OrdinaryWaiting();
+            if (taken.Length > 0) Waiting.RemoveAll(one => Salvage.CanBreak(one.Item) && Salvage.Ordinary(one.Item, one.Quality));
+            return taken;
+        }
+
+        internal static void Changed(LootWindow window)
+        {
+            if (Showing(window)) { FillEmptySlots(window); Label(main); }
+            window.UpdateLootTitles();
         }
 
         private static void BeforeClose(LootWindow __instance, out List<(Item Item, int Quality)> __state)

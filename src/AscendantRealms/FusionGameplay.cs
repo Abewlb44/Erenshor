@@ -112,6 +112,8 @@ namespace AscendantRealms
                 gameplay.harmony.Patch(AccessTools.DeclaredMethod(typeof(Stats), "MitigatePhysical",
                     new[] { typeof(int), typeof(float), typeof(Stats) }), transpiler: PatchMethod(nameof(PatchPhysicalArmor)));
                 gameplay.InstallGearCombatHooks();
+                FusionProgress.Install(gameplay.harmony);
+                SteadySave.Install(gameplay.harmony);
                 gameplay.InstallEquipmentRankStats();
                 CharmRanks.Install(gameplay.harmony);
                 gameplay.InstallDamageCaps();

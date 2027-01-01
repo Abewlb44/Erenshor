@@ -69,12 +69,12 @@ namespace AscendantRealms
                 ___ItemName.ForceMeshUpdate();
                 bool fullTitleNeeded = ___ItemName.isTextTruncated;
                 bool dungeonGear = DungeonLoot.IsDungeonGear(__0);
-                bool equippedEffects = HasEquipmentEffects(__0);
+                bool equippedEffects = HasEquipmentEffects(__0) || FusionProgress.TooltipLine(__0).Length > 0;
                 if ((dungeonGear || equippedEffects || fullTitleNeeded) && ___ParentWindow.transform is RectTransform detailWindow)
                 {
                     var details = itemDescriptions.GetValue(__instance,
                         _ => new TooltipDescription(detailWindow, ___Lore, ___ItemName, ___Lore));
-                    string lore = dungeonGear || equippedEffects ? DungeonTooltipLore(__0, __2) : ___Lore.text;
+                    string lore = dungeonGear || equippedEffects ? WithFusionProgress(__0, DungeonTooltipLore(__0, __2)) : ___Lore.text;
                     if (dungeonGear || equippedEffects) lore = TooltipColors.Paint(lore);
                     if (fullTitleNeeded) lore = ___ItemName.text + (string.IsNullOrEmpty(lore) ? "" : "\n\n" + lore);
                     details.Show(__instance, ___RootCanvasRect, RarityHeading(__0, __2, dungeonGear ? "Dungeon gear" : equippedEffects ? "Equipment effects" : "Item details"), lore);
@@ -93,7 +93,7 @@ namespace AscendantRealms
             ___ItemName.ForceMeshUpdate();
             bool clippedTitle = ___ItemName.isTextTruncated;
 
-            string nativeLore = DungeonTooltipLore(__0, __2, ___Lore.text.Replace(EquipmentEnchantments.AffixLore(kind, tier, primary, spellId, EquipmentEnchantments.Hands(__0)), "").Trim());
+            string nativeLore = WithFusionProgress(__0, DungeonTooltipLore(__0, __2, ___Lore.text.Replace(EquipmentEnchantments.AffixLore(kind, tier, primary, spellId, EquipmentEnchantments.Hands(__0)), "").Trim()));
             int rank = EquipmentFusion.RankOf(__2);
             string rankLabel = clippedTitle && rank > 0 ? $"  Item +{rank}" : "";
             string affixes = AffixStatLines(__0, __2, kind, tier, primary, spellId, ___ActiveStat);
@@ -102,6 +102,8 @@ namespace AscendantRealms
                 affixes + (nativeLore.Length == 0 ? "" : "\n\n" + TooltipColors.Paint(nativeLore)));
             TintTitle(__0, __2, ___ItemName);
         }
+
+        private static string WithFusionProgress(Item item, string lore) => FusionProgress.TooltipLine(item) is string line && line.Length > 0 ? (line + "\n" + lore).Trim() : lore;
 
         // Gear with a rarity shows its name, and the name of its rarity, in the same colour as its loot glow.
         private static string RarityHeading(Item item, int quality, string heading)

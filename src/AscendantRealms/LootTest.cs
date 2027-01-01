@@ -159,6 +159,7 @@ namespace AscendantRealms
             Check(!window.WindowParent.activeSelf && Held(stack) == 10 && ranks.SequenceEqual(new[] { 1, 2, 3, 4, 5 }), $"Loot All takes everything at once ({Held(stack)} of 10, gear +{string.Join(" +", ranks)})");
             Check(kept.ActualDrops.All(item => item == null || item == bags.Empty), "and the corpse is empty");
 
+
             // Full bags: nothing is lost.
             foreach (var bag in bags.StoredSlots.Where(one => one != null)) { bag.MyItem = second; bag.Quantity = 1; }
             var fresh = foes.Skip(5).Where(foe => foe != null && !foe.Alive).Take(3).ToArray();
@@ -184,6 +185,44 @@ namespace AscendantRealms
             log($"  full bags: {bags.StoredSlots.Count(slot => slot != null && slot.MyItem == gear)} in bags of {bags.StoredSlots.Count}, corpses {string.Join(", ", fresh.Select(foe => foe == null ? "gone" : foe.GetComponent<LootTable>().ActualDrops.Count.ToString()))}, waiting {CombinedLoot.WaitingItems}, open {window.WindowParent.activeSelf}");
             Check(opened == 15 && left == 15, $"with full bags all of it stays on the corpse ({left} of {opened})");
             foreach (var bag in bags.StoredSlots.Where(one => one != null)) { bag.MyItem = bags.Empty; bag.Quantity = 1; }
+
+            // --- Broken down in the window ---
+            var body = fresh[0].GetComponent<LootTable>();
+            var breakable = DungeonLoot.SamplePieces(Math.Max(1, tier)).Where(item => Salvage.CanBreak(item) && Salvage.Ordinary(item, 1)).Distinct().Take(3).ToArray();
+            foreach (var bag in bags.StoredSlots.Where(one => one != null && !one.TrashSlot)) { bag.MyItem = bags.Empty; bag.Quantity = 1; }
+            body.qualUps.Clear();
+            body.ActualDrops = new List<Item> { breakable[0], breakable[1], stack, second }.Concat(Enumerable.Repeat(breakable[2], 8)).Concat(new[] { stack }).ToList();
+            body.ActualDropsQual = body.ActualDrops.Select((item, i) => i == 0 ? EquipmentFusion.StandardQuality(4) : 1).ToList();
+            body.LoadLootTable();
+            yield return new WaitForSecondsRealtime(.4f);
+            int all = Shown() + CombinedLoot.WaitingItems;
+            LootBreakdown.Tick(Enumerable.Range(0, 8).First(i => window.LootSlots[i].MyItem == stack || window.LootSlots[i].MyItem == second || !Salvage.CanBreak(window.LootSlots[i].MyItem) || i == 7));
+            log($"  {all} items, {LootBreakdown.TickedCount} ticked");
+            LootBreakdown.TickOrdinary();
+            int ticked = LootBreakdown.TickedCount;
+            Check(all == 13 && ticked == 9, $"Tick ordinary marks the 9 plain pieces, also those not shown yet, and not the +4 ({ticked})");
+            yield return new WaitForSecondsRealtime(.3f);
+            ScreenCapture.CaptureScreenshot(Path.Combine(home, "ascendant-loot-breakdown.png"));
+            yield return new WaitForSecondsRealtime(.6f);
+            Check(window.LootTitles.Take(8).All(title => !title.enableWordWrapping && !title.isTextTruncated && title.textInfo.lineCount == 1), "every name fits on its own line");
+            var barRect = LootBreakdown.Bar();
+            Check(barRect.width > 0f && LootBreakdown.Covers(new Vector2(barRect.center.x, Screen.height - barRect.center.y)), "the buttons are on the screen and clicks on them do not reach the game");
+            var expect = Salvage.ByKind(Enumerable.Repeat((breakable[1], 1), 1).Concat(Enumerable.Repeat((breakable[2], 1), 8)));
+            bool broke = LootBreakdown.BreakTicked(out string told);
+            yield return new WaitForSecondsRealtime(.3f);
+            Check(broke && expect.All(one => Salvage.Owned(bags, one.Kind) == one.Count), told);
+            Check(Shown() + CombinedLoot.WaitingItems == 4 && window.WindowParent.activeSelf && window.LootSlots.Any(slot => slot.MyItem == breakable[0] && slot.Quantity == EquipmentFusion.StandardQuality(4)), "the other 4 items are still in the window, the +4 among them");
+            Check(!LootBreakdown.BreakTicked(out _) && LootBreakdown.TickedCount == 0, "nothing stays ticked");
+            LootBreakdown.Tick(Enumerable.Range(0, 8).First(i => window.LootSlots[i].MyItem == breakable[0]));
+            Check(LootBreakdown.TickedCount == 1 && LootBreakdown.BreakTicked(out told) && Shown() == 3, "a single +4 can be ticked by hand: " + told);
+            window.CloseWindow();
+            yield return new WaitForSecondsRealtime(.2f);
+            Check(body.ActualDrops.Count == 3 && LootBreakdown.Bar().width == 0f, $"what was broken down does not come back to the corpse ({body.ActualDrops.Count} left)");
+            body.ActualDrops = new List<Item> { breakable[1] }; body.ActualDropsQual = new List<int> { 1 }; body.qualUps.Clear();
+            body.LoadLootTable();
+            yield return new WaitForSecondsRealtime(.3f);
+            LootBreakdown.TickOrdinary();
+            Check(LootBreakdown.BreakTicked(out _) && !window.WindowParent.activeSelf, "the window closes once it is empty");
 
             // --- Rarity colours ---
             var names = Enumerable.Range(1, 11).Select(RareLootBeam.NameFor).Distinct().ToArray();

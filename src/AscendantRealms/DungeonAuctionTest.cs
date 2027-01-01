@@ -98,6 +98,21 @@ namespace AscendantRealms
             int Held(Item item) => free.Count(slot => slot.MyItem == item);
             var goods = GameData.ItemDB.ItemDB.Where(item => DungeonLoot.VanillaGear(item) && EquipmentFusion.CanFuse(item) && item.ItemValue > 500 && item.ItemLevel > 0 && !item.NoTradeNoDestroy).Take(8).ToArray();
             var piece = goods[0];
+            // A save file that Windows still holds is waited for.
+            string held = Path.Combine(home, "steady-save-test.txt"), fresh = held + ".tmp";
+            File.WriteAllText(held, "old"); File.WriteAllText(fresh, "new");
+            var hold = new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.None);
+            var letGo = new System.Threading.Thread(() => { System.Threading.Thread.Sleep(150); hold.Dispose(); });
+            letGo.Start();
+            bool refused = false;
+            try { File.Replace(fresh, held, null); } catch (IOException) { refused = true; }
+            SteadySave.Replace(fresh, held, null);
+            letGo.Join();
+            Check(refused && File.ReadAllText(held) == "new" && !File.Exists(fresh), "a save file that is held for a moment is still replaced");
+            File.Delete(held);
+            bool reported = false;
+            try { SteadySave.Replace(fresh, held, null); } catch (IOException) { reported = true; }
+            Check(reported, "a save that really fails is still reported");
             int plus3 = EquipmentFusion.StandardQuality(3);
             Empty();
             for (int i = 0; i < 5; i++) Put(free[i * 2], piece, 1);

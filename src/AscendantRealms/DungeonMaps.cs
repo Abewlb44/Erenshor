@@ -381,7 +381,7 @@ public sealed partial class AscendantRealmsPlugin
     internal void ShowMapsForTest(bool show)
     {
         ShowFinderForTest(show ? AscendantRealms.TravelZones.Find("Krakengard") : null);
-        finderMaps = show;
+        finderMaps = show; finderBeasts = false;
     }
 
     private void DrawDungeonMaps(Stats player)

@@ -62,6 +62,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install boss boons. " + exception); }
      try { ClassCombos.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install class combos. " + exception); }
+     try { SpellForms.Install(atlasInput); }
+     catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install spell choices. " + exception); }
      try { LevelSync.Install(atlasInput); }
      catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Could not install level sync. " + exception); }
      try { SavedSpellsKeeper.Install(atlasInput); }
@@ -137,6 +139,8 @@ public partial class AscendantRealmsPlugin:LunarisPlugin {
      WindUps.Tick();
      DangerSpells.Tick();
      ClassCombos.Tick();
+     SpellForms.Tick();
+     Bestiary.Tick();
      WorldBoss.Tick();
      BossBook.Tick();
      AreaLoot.Tick();

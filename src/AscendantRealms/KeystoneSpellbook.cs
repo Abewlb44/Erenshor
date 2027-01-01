@@ -608,6 +608,8 @@ namespace AscendantRealms
             try { ZoneEvents.ObserveKill(defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Zone event progress: " + exception); }
             ClassCombos.ObserveKill(defeated);
+            try { Bestiary.ObserveKill(defeated, loot); }
+            catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Bestiary: " + exception); }
             try { Nemesis.ObserveKill(defeated); }
             catch (Exception exception) { Debug.LogWarning("[AscendantRealms] Nemesis: " + exception); }
             try { RaidVows.ObserveKill(defeated); }

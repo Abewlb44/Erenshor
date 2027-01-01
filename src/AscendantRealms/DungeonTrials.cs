@@ -454,7 +454,7 @@ public partial class AscendantRealmsPlugin
     {
         ShowFinderForTest(null);
         open = showDungeonFinder = finderTrials = show;
-        finderMaps = false;
+        finderMaps = finderBeasts = false;
     }
 
     // The dungeon contracts: the three of the day on the left, the week's gauntlet on the right.

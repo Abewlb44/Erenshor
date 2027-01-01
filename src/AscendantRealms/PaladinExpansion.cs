@@ -118,7 +118,7 @@ namespace AscendantRealms
             float critical = RollKeystoneDamageCritical(caster, periodic);
             if (critical > 1f) critical += bonusCritical;
             int dealt = Hit(caster, enemy, Mathf.RoundToInt(amount * critical), canOpen: true,
-                type: element, spellName: name, periodic: periodic, masteryScaled: false,
+                type: element, spellName: name, periodic: periodic, masteryScaled: false, formKey: key,
                 damageLabelOverride: element == GameData.DamageType.Magic && (IsHolyRework(art) || art == PaladinArt.SealOfDawn || art == HallowedEdgeArt || IsTwinLightsArt(art) || IsAegisBreakerArt(art)) ? "Holy" : null);
             ConsiderKeystoneResonance(resonance, caster, enemy, dealt, element);
             if (dealt <= 0) return 0;
@@ -170,9 +170,11 @@ namespace AscendantRealms
             int before = ally.MyStats.CurrentHP;
             var caster = GameData.PlayerStats.Myself;
             float critical = HealingCriticals.Roll(caster, nativeHealingAscension: true);
-            if (!Heal(ally, Mathf.RoundToInt(amount * critical))) return false;
-            int restored = ally.MyStats.CurrentHP - before;
             string key = PaladinKey(art), name = PaladinArtName(art);
+            healFormKey = key;
+            try { if (!Heal(ally, Mathf.RoundToInt(amount * critical))) return false; }
+            finally { healFormKey = null; }
+            int restored = ally.MyStats.CurrentHP - before;
             RecordSpellHealing(key, restored, periodic);
             RecordMeter(key, name, restored, true);
             ReportSpellResult(name, periodic ? $"healing echo restores {restored} HP to {ally.MyStats.MyName}."

@@ -571,7 +571,10 @@ namespace AscendantRealms
                     effect.Owner.MyStats, healingPercent);
                 scaled = FusionGameplay.HolyHealingReceived(recipient, scaled);
                 if (!effect.Effect.Lifetap)
+                {
                     scaled = Mathf.RoundToInt(scaled * HealingCriticals.Roll(effect.Owner, nativeHealingAscension: false));
+                    scaled = SpellForms.Healed(FusionGameplay.FormTickKey(effect, effect.Owner), recipient.Myself, scaled);
+                }
                 int healed = Math.Min(scaled, recipient.CurrentMaxHP - recipient.CurrentHP);
                 FusionGameplay.PeriodicEffect(effect, effect.Owner, recipient, healed, healing: true);
                 FusionGameplay.RecordPeriodicMastery(effect, effect.Owner, healed);
@@ -612,7 +615,10 @@ namespace AscendantRealms
             var source = DamageTickCaster(effect);
             int before = recipient.CurrentHP;
             WorldBoss.Ticking = effect.Owner != null ? effect.Owner : effect.CreditDPS != null ? effect.CreditDPS : source;
-            int result = target.DamageMe(amount, fromPlayer, element, credit, offhand, critical, hate);
+            var form = SpellForms.Enter(FusionGameplay.FormTickKey(effect, source), true);
+            int result;
+            try { result = target.DamageMe(amount, fromPlayer, element, credit, offhand, critical, hate); }
+            finally { SpellForms.Leave(form); }
             WorldBoss.Ticking = null;
             int dealt = before - Math.Max(0, recipient.CurrentHP);
             FusionGameplay.IgniteFromNativeTick(effect, source, target, dealt);
@@ -636,9 +642,11 @@ namespace AscendantRealms
             }
             int before = recipient.CurrentHP;
             WorldBoss.Ticking = effect.Owner != null ? effect.Owner : effect.CreditDPS != null ? effect.CreditDPS : source;
+            amount = SpellForms.Bleed(target, source, amount, FusionGameplay.FormTickKey(effect, source), out var formed);
             int result = target.BleedDamageMe(amount, fromPlayer, credit);
             WorldBoss.Ticking = null;
             int dealt = before - Math.Max(0, recipient.CurrentHP);
+            formed?.Invoke(dealt);
             if (dealt > 0 && recipient.CurrentHP <= 0)
                 FusionGameplay.ObserveBlightLethalHit(target);
             FusionGameplay.IgniteFromNativeTick(effect, source, target, dealt);

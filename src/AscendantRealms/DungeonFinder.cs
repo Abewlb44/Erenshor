@@ -185,7 +185,7 @@ namespace AscendantRealms
 
 public partial class AscendantRealmsPlugin
 {
-    private static readonly string[] FinderTabs = { "Dungeons", "Raids", "Journal", "Contracts", "Maps" };
+    private static readonly string[] FinderTabs = { "Dungeons", "Raids", "Journal", "Contracts", "Maps", "Bestiary" };
     private readonly DungeonFinder dungeonFinder = new DungeonFinder();
     internal static bool ReturnFromRun(DungeonFinder.Place back, out string message)
     {
@@ -217,7 +217,7 @@ public partial class AscendantRealmsPlugin
     {
         open = showDungeonFinder = area != null;
         showStatSheet = false;
-        finderJournal = finderZones = finderRuns = finderTrials = finderMaps = false;
+        finderJournal = finderZones = finderRuns = finderTrials = finderMaps = finderBeasts = false;
         finderRaids = area != null && DungeonClear.IsRaid(area.Scene);
         finderSelected = area;
     }
@@ -297,11 +297,17 @@ public partial class AscendantRealmsPlugin
 
         DrawFinderDifficulty(player);
 
-        int tab = theme.Tabs(new Rect(41, 126, 400, 30), finderMaps ? 4 : finderTrials ? 3 : finderZones ? 2 : finderRaids ? 1 : 0, FinderTabs);
+        int tab = theme.Tabs(new Rect(41, 126, 486, 30), finderBeasts ? 5 : finderMaps ? 4 : finderTrials ? 3 : finderZones ? 2 : finderRaids ? 1 : 0, FinderTabs);
         bool raids = tab == 1;
         finderZones = tab == 2;
         if (finderTrials != (tab == 3)) { finderTrials = tab == 3; trialMessage = null; }
         if (finderMaps != (tab == 4)) { finderMaps = tab == 4; mapMessage = null; }
+        finderBeasts = tab == 5;
+        if (finderBeasts)
+        {
+            DrawBestiary();
+            return;
+        }
         if (finderMaps)
         {
             DrawDungeonMaps(player);
@@ -312,8 +318,8 @@ public partial class AscendantRealmsPlugin
             DrawDungeonTrials(player);
             return;
         }
-        string query = GUI.TextField(new Rect(550, 127, 151, 27), finderSearch, 72);
-        Text(new Rect(454, 126, 96, 30), "Find an area", detail, AtlasBoardSkin.Muted);
+        string query = GUI.TextField(new Rect(541, 127, 160, 27), finderSearch, 72);
+        if (query.Length == 0) Text(new Rect(549, 132, 146, 24), "Find an area", detail, AtlasBoardSkin.Muted);
         if (finderRaids != raids || query != finderSearch)
         {
             finderRaids = raids;

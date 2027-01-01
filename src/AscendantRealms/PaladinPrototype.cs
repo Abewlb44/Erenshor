@@ -750,7 +750,7 @@ namespace AscendantRealms
             int before = stats.CurrentHP;
             if (before >= stats.CurrentMaxHP) return;
             float critical = HealingCriticals.Roll(player.Myself, nativeHealingAscension: true);
-            stats.HealMe(Mathf.RoundToInt(amount * critical));
+            stats.HealMe(SpellForms.Healed(key, recipient, Mathf.RoundToInt(amount * critical)));
             int healed = Math.Max(0, stats.CurrentHP - before);
             if (healed <= 0) return;
             RecordSpellHealing(key, healed, false);

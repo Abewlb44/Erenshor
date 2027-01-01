@@ -42,7 +42,7 @@ namespace AscendantRealms
                 && item.Classes.Contains(GameData.ClassDB.Paladin) && item.WeaponProcOnHit == null && item.ItemLevel <= 35)
             .OrderByDescending(item => item.AC).ThenBy(item => item.Id, StringComparer.Ordinal).First();
 
-        private static void ArmForTest(Stats player, bool twoHanded)
+        internal static void ArmForTest(Stats player, bool twoHanded)
         {
             var slots = GameData.PlayerInv.EquipmentSlots;
             var main = slots.First(slot => slot != null && EquipmentSlotType(slot) == Item.SlotType.Primary);

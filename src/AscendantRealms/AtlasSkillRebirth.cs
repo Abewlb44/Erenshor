@@ -16,8 +16,10 @@ public partial class AscendantRealmsPlugin
         GUI.BeginGroup(area);
         try
         {
-            PanelHeading("Skill Rebirth", area.width);
+            PanelHeading(showSpellForms ? "Spell choices" : "Skill Rebirth", area.width);
             var player = GameData.PlayerStats;
+            showSpellForms = theme.Tabs(new Rect(884, 10, 260, 28), showSpellForms ? 1 : 0, RebirthPages) == 1;
+            if (showSpellForms) { DrawSpellForms(player); return; }
             int scrolls = FusionGameplay.RebirthScrollCount(GameData.PlayerInv);
             Text(new Rect(22, 46, 850, 27), $"Reset mastery to level 0. Bank {SpellMasteryBook.RebirthRetention}% of this run’s gains. Summons bank flat damage and {SpellMasteryBook.CompanionStatRetention}% of original stats.",
                 detail, AtlasBoardSkin.Light);

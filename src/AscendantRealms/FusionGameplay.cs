@@ -2066,7 +2066,7 @@ namespace AscendantRealms
             float critical = amount > 0 && origin.HasValue && !fromDamage && !rescuePulse
                 ? HealingCriticals.Roll(caster, nativeHealingAscension: !periodic) : 1f;
             if (critical > 1f) amount = Mathf.RoundToInt(amount * critical);
-            if (!fromDamage) amount = HolyHealingReceived(ally.MyStats, amount);
+            if (!fromDamage) amount = SpellForms.Healed(masteryKey ?? healFormKey, ally, HolyHealingReceived(ally.MyStats, amount));
             amount = Math.Min(amount, cap);
             if (amount <= 0) return false;
             int missing = Math.Max(0, ally.MyStats.CurrentMaxHP - before);
@@ -2087,6 +2087,9 @@ namespace AscendantRealms
             return true;
         }
 
+        // For heals that keep their own accounts.
+        private static string healFormKey;
+
         private static int RestoreMana(Stats stats, int amount, string spellName = null)
         {
             int before = stats.CurrentMana;
@@ -2100,7 +2103,7 @@ namespace AscendantRealms
         private int Hit(Character source, Character target, int amount, bool canOpen = false,
             GameData.DamageType type = GameData.DamageType.Physical, string spellName = null, bool periodic = false,
             bool masteryScaled = true, float companionBonus = 0f, bool pierceArmor = false, bool grantDirectMastery = true,
-            bool requireLineOfSight = true, Spell spellSource = null, string damageLabelOverride = null)
+            bool requireLineOfSight = true, Spell spellSource = null, string damageLabelOverride = null, string formKey = null)
         {
             var owner = source.Master == GameData.PlayerStats?.Myself ? source.Master : null;
             var engagement = owner ?? source;
@@ -2155,6 +2158,7 @@ namespace AscendantRealms
             int petDamage = owner == null ? 0 : RollingDamage(source);
             var previousPierceTarget = stonebreakPierceTarget;
             bool wasPeriodic = periodicKeystoneHit;
+            var form = SpellForms.Enter(owner != null ? null : formKey ?? (spellSource != null ? MasteryKey(spellSource) : keystoneRankSource.HasValue ? mastery : null), periodic);
             addedDamage = true;
             periodicKeystoneHit = periodic;
             BossBoons.Critical = critical > 1f;
@@ -2177,6 +2181,7 @@ namespace AscendantRealms
                 stonebreakPierceTarget = previousPierceTarget;
                 periodicKeystoneHit = wasPeriodic;
                 addedDamage = false;
+                SpellForms.Leave(form);
             }
             int dealt = Math.Max(0, health - Math.Max(0, target.MyStats.CurrentHP));
             if (dealt > 0 && !periodic && mercyJudgment.Target == target)

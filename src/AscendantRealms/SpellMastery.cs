@@ -207,6 +207,7 @@ namespace AscendantRealms
             if (game.currentMastery == null || game.spellExperienceScrollPending) return;
             int experience = game.ClaimMasteryExperience(caster, key);
             if (experience == 0) return;
+            int reached = game.MasteryLevel(key);
             if (game.currentMastery.AwardPrecise(key, experience))
             {
                 if (DungeonWornEffects.IsMasteryKey(key))
@@ -214,7 +215,10 @@ namespace AscendantRealms
                 game.masteryChimePending = true;
                 string spell = MasterySpellName(key);
                 if (!string.IsNullOrEmpty(spell))
+                {
                     LogSpellProgress($"{spell} reached mastery level {game.MasteryLevel(key)}.");
+                    SpellForms.Levelled(key, spell, reached, game.MasteryLevel(key));
+                }
             }
             game.changedSpellbookExperience.Add(key);
         }
@@ -502,6 +506,7 @@ namespace AscendantRealms
                 effects.Add("Earn XP each time the debuff lands on an enemy. Each mastery level adds −1 armor; every 5 levels add −1 attack.");
             }
             effects.AddRange(MasteryBreakdownLabels(spell, MasteryBreakdown(spell, player)));
+            effects.AddRange(SpellForms.Lines(key));
             if (summon)
             {
                 var prefab = keystone ? SummonPrefab(node == 18) : spell.PetToSummon;
@@ -651,6 +656,7 @@ namespace AscendantRealms
                     ? $"Builds {ResourceName(resource)} on a successful cast · {NativeGeneratorInterval:0}s shared per resource"
                     : $"Builds {ResourceName(resource)} once unlocked in the Atlas";
             foreach (string line in MasteryBreakdownLabels(spell, MasteryBreakdown(spell, player))) yield return line;
+            foreach (string line in SpellForms.Lines(key)) yield return line;
         }
     }
 }

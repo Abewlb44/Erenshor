@@ -11,6 +11,18 @@ namespace AscendantRealms
     // the clear chest.
     internal static class LootImpactTest
     {
+        private static string GlowKind(Item item, int quality)
+        {
+            int prize = DungeonLoot.IsDungeonGear(item) ? DungeonLoot.Prize(item) : 0;
+            if (prize >= 9) return "relic";
+            if (prize >= 7) return DungeonLoot.BossMark(item) >= 0 ? "boss set" : "signature";
+            if (prize >= 5) return "attuned or companion";
+            if (prize > 0) return "level gear";
+            if (DungeonLoot.IsDungeonGear(item)) return "+" + EquipmentFusion.RankOf(quality);
+            if (FusionGameplay.IsKeystoneScroll(item)) return "keystone scroll";
+            return FusionGameplay.TryStatScroll(item.Id, out _) ? "stat scroll" : FusionGameplay.TrySpellExperienceScroll(item.Id, out int xp) ? "spell scroll " + xp : item.RequiredSlot == Item.SlotType.General ? item.ItemName : "vanilla gear";
+        }
+
         private static WaitForSecondsRealtime Wait(float seconds) => new WaitForSecondsRealtime(seconds);
         private static void Shot(string home, string name) => ScreenCapture.CaptureScreenshot(Path.Combine(home, $"ascendant-impact-{name}.png"));
 
@@ -28,11 +40,14 @@ namespace AscendantRealms
             // --- Drops ---
             var roll = AccessTools.Method(typeof(LootTable), "InitLootTable");
             var tables = UnityEngine.Object.FindObjectsOfType<LootTable>().Where(loot => loot.GetComponent<NPC>() is NPC npc && npc.gameObject.scene.name == scene && DungeonClear.Combatant(npc) && DungeonLoot.InLootGroup(loot)).ToArray();
-            float run = 0f;
+            float run = 0f, glowsWere = 0f, glowsNow = 0f;
+            var scrolls = AccessTools.Method(typeof(FusionGameplay), "TryDropKeystoneScroll");
+            var game = AccessTools.Field(typeof(FusionGameplay), "active").GetValue(null);
             foreach (bool boss in new[] { false, true })
             {
                 int shards = 0;
-                int kills = 0, gear = 0, vanilla = 0, most = 0, least = 99, usable = 0, special = 0, glow = 0;
+                var were = new Dictionary<string, int>(); var now = new Dictionary<string, int>();
+                int kills = 0, glowing = 0, gear = 0, vanilla = 0, most = 0, least = 99, usable = 0, special = 0, glow = 0;
                 foreach (var loot in tables.Where(loot => DungeonClear.Boss(loot.GetComponent<NPC>(), scene) == boss))
                     for (int turn = 0; turn < (boss ? 60 : 12); turn++)
                     {
@@ -47,9 +62,30 @@ namespace AscendantRealms
                         most = Math.Max(most, pieces.Length); least = Math.Min(least, pieces.Length);
                         usable += pieces.Count(item => DungeonLoot.UsableBy(item, player.CharacterClass));
                         special += pieces.Count(item => DungeonLoot.Prize(item) > 0);
-                        for (int i = 0; i < loot.ActualDrops.Count; i++) if (FusionGameplay.GlowRarity(loot, loot.ActualDrops[i], loot.ActualDropsQual[i]) > 0) { glow++; break; }
+                        // And the scrolls and materials that come with the kill, as when it falls.
+                        scrolls.Invoke(game, new object[] { loot, loot.GetComponent<Character>(), me });
+                        bool wasLit = false, isLit = false;
+                        for (int i = 0; i < loot.ActualDrops.Count; i++)
+                        {
+                            var item = loot.ActualDrops[i];
+                            int quality = loot.ActualDropsQual[i];
+                            if (FusionGameplay.GlowRarity(loot, item, quality) == 0) continue;
+                            string kind = GlowKind(item, quality);
+                            wasLit = true;
+                            were[kind] = were.TryGetValue(kind, out int soFar) ? soFar + 1 : 1;
+                            if (FusionGameplay.BeamRarity(loot, item, quality) == 0) continue;
+                            isLit = true;
+                            now[kind] = now.TryGetValue(kind, out soFar) ? soFar + 1 : 1;
+                        }
+                        if (wasLit) glow++;
+                        if (isLit) glowing++;
                     }
-                log($"  {(boss ? "bosses" : "others")}: {kills} kills, {gear / (float)Math.Max(1, kills):0.000} mod pieces and {vanilla / (float)Math.Max(1, kills):0.00} of the game's own each, {least} to {most}; {usable} of {gear} usable, {special} special, {glow} glow");
+                log($"  {(boss ? "bosses" : "others")}: {kills} kills, {gear / (float)Math.Max(1, kills):0.000} mod pieces and {vanilla / (float)Math.Max(1, kills):0.00} of the game's own each, {least} to {most}; {usable} of {gear} usable, {special} special");
+                float enemies = boss ? DungeonClear.Size.Bosses : DungeonClear.Size.Trash, share = enemies / Math.Max(1, kills);
+                glowsWere += glow * share; glowsNow += glowing * share;
+                string Kinds(Dictionary<string, int> of) => string.Join(", ", of.OrderByDescending(one => one.Value).Select(one => $"{one.Key} {one.Value * share:0.00}"));
+                log($"    per clear: {glow * share:0.0} worth a colour ({Kinds(were)}); {glowing * share:0.00} glow ({Kinds(now)})");
+                if (boss) { log($"  glowing corpses in one full clear: {glowsNow:0.0}, before {glowsWere:0.0}"); Check(glowsNow < 2.5f, "only a couple of glows in a clear"); }
                 run += shards / (float)Math.Max(1, kills) * (boss ? DungeonClear.Size.Bosses : DungeonClear.Size.Trash);
                 if (boss) log($"  shards from the ordinary pieces of one full clear, {DungeonClear.Size.Bosses} bosses and {DungeonClear.Size.Trash} others: {run:0}");
                 if (kills == 0 || tier == 0) continue;
@@ -58,12 +94,15 @@ namespace AscendantRealms
                 yield return null;
             }
 
+            Empty();
+
             // --- What glows ---
             if (tier > 0)
             {
                 var plain = DungeonLoot.SamplePieces(tier).Take(200).ToArray();
                 Check(plain.All(item => FusionGameplay.LootBeamRarity(item, 1) > 0) && plain.Count(item => FusionGameplay.GlowRarity(null, item, 1) == 0) > 150, $"ordinary Tier {tier} pieces keep their colour but do not glow");
-                Check(plain.All(item => FusionGameplay.GlowRarity(null, item, EquipmentFusion.StandardQuality(5)) >= 5), "a +5 piece glows");
+                Check(plain.All(item => FusionGameplay.BeamRarity(null, item, EquipmentFusion.StandardQuality(5)) >= 5), "a +5 piece glows");
+                Check(plain.All(item => FusionGameplay.BeamRarity(null, item, EquipmentFusion.StandardQuality(2)) == 0 || DungeonLoot.Prize(item) >= 7), "a +2 piece does not, unless it is one of a kind");
             }
 
             // --- Trophies ---

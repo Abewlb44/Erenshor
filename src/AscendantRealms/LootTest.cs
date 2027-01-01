@@ -102,7 +102,7 @@ namespace AscendantRealms
                 int best = 0;
                 for (int i = 0; i < loot.ActualDrops.Count; i++)
                 {
-                    best = Math.Max(best, FusionGameplay.GlowRarity(loot, loot.ActualDrops[i], loot.ActualDropsQual[i]));
+                    best = Math.Max(best, FusionGameplay.BeamRarity(loot, loot.ActualDrops[i], loot.ActualDropsQual[i]));
                     if (Array.IndexOf(foes, foe) < 6 && EquipmentFusion.CanFuse(loot.ActualDrops[i]) && EquipmentFusion.RankOf(loot.ActualDropsQual[i]) > 0) eliteFused++;
                 }
                 var beam = UnityEngine.Object.FindObjectsOfType<RareLootBeam>().FirstOrDefault(one => one.Belongs(loot));

@@ -49,6 +49,23 @@ namespace AscendantRealms
             return Math.Max(rank, rarity < 3 ? 0 : rarity);
         }
 
+        // What stands over a corpse and is named on screen: only the few finds of a clear worth running to. Attuned, set and companion
+        // pieces and the scrolls that drop on every clear keep their colours in the loot window instead.
+        internal const int BeamRank = 5;
+        internal static int BeamRarity(LootTable loot, Item item, int quality)
+        {
+            int rarity = GlowRarity(loot, item, quality);
+            if (rarity == 0) return 0;
+            if (TrySpellExperienceScroll(item.Id, out int xp)) return xp < 4 ? 0 : rarity;
+            if (TryStatScroll(item.Id, out _) || IsKeystoneScroll(item)) return 0;
+            // The small materials any enemy may carry turn up about once a clear.
+            if (GameData.GM != null && (item == GameData.GM.Sivak || item == GameData.GM.PlanarShard)) return 0;
+            int rank = EquipmentFusion.CanFuse(item) ? EquipmentFusion.RankOf(quality) : 0;
+            if (rank >= BeamRank) return rarity;
+            if (DungeonLoot.IsDungeonGear(item)) return DungeonLoot.Prize(item) >= GreatFind ? rarity : 0;
+            return LootBeamRarity(loot, item, 1) >= 5 ? rarity : 0;
+        }
+
         internal const int GreatFind = 7;
         private AudioClip findSound;
         // A great find is heard and named as it drops.
@@ -90,7 +107,7 @@ namespace AscendantRealms
             var drops = new Dictionary<Item, int>();
             foreach (var (item, quality) in items)
             {
-                int rarity = GlowRarity(loot, item, quality);
+                int rarity = BeamRarity(loot, item, quality);
                 if (rarity == 0) continue;
                 drops.TryGetValue(item, out int previous);
                 drops[item] = Math.Max(previous, rarity);
@@ -115,7 +132,7 @@ namespace AscendantRealms
             for (int i = 0; i < loot.ActualDrops.Count; i++)
             {
                 var item = loot.ActualDrops[i];
-                int rarity = GlowRarity(loot, item, loot.ActualDropsQual[i]);
+                int rarity = BeamRarity(loot, item, loot.ActualDropsQual[i]);
                 if (rarity == 0) continue;
                 drops.TryGetValue(item, out int previous);
                 drops[item] = Math.Max(previous, rarity);

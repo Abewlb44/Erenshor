@@ -58,8 +58,8 @@ namespace AscendantRealms
             if (rarity == 0) return 0;
             if (TrySpellExperienceScroll(item.Id, out int xp)) return xp < 4 ? 0 : rarity;
             if (TryStatScroll(item.Id, out _) || IsKeystoneScroll(item)) return 0;
-            // The small materials any enemy may carry turn up about once a clear.
-            if (GameData.GM != null && (item == GameData.GM.Sivak || item == GameData.GM.PlanarShard)) return 0;
+            // The materials any enemy may carry turn up about once a clear, and Planar Stones several times in a raid.
+            if (GameData.GM != null && (item == GameData.GM.Sivak || item == GameData.GM.PlanarShard || item == GameData.GM.Planar)) return 0;
             int rank = EquipmentFusion.CanFuse(item) ? EquipmentFusion.RankOf(quality) : 0;
             if (rank >= BeamRank) return rarity;
             if (DungeonLoot.IsDungeonGear(item)) return DungeonLoot.Prize(item) >= GreatFind ? rarity : 0;

@@ -407,7 +407,32 @@ namespace AscendantRealms
         {
             ReplaceRolledGear(loot, tier, catalog: false);
             SuitSyncedGear(loot, tier);
+            SuitRaidGear(loot, tier, GameData.PlayerStats?.CharacterClass);
             if (tier > 0) MarkDrops(loot);
+        }
+
+        // Most raid bosses have only a few pieces to choose from, often none the player can wear. What does not suit the class usually
+        // becomes a piece of the same raid that does: for the same slot, or another if the class has nothing there.
+        internal static void SuitRaidGear(LootTable loot, int tier, Class who)
+        {
+            if (tier < 1 || who == null || loot?.ActualDrops == null) return;
+            for (int i = 0; i < loot.ActualDrops.Count; i++)
+            {
+                var had = loot.ActualDrops[i];
+                if (UsableBy(had, who) || !Decode(had?.Id, out var table, out int family, out _, out int entry, out _) || !table.Raid) continue;
+                // Signature and companion pieces have their own rules.
+                bool attuned = IsAttuned(entry);
+                if (entry >= AttunedEntry && !attuned || UnityEngine.Random.value >= OwnClassSignatureShare) continue;
+                var kind = attuned ? PieceKind.Attuned : table.Families[family].Boss ? PieceKind.Boss : PieceKind.Trash;
+                for (int turn = 0; turn < 8; turn++)
+                {
+                    var slot = turn < 4 ? had.RequiredSlot : SetSlots[UnityEngine.Random.Range(0, SetSlots.Length)];
+                    var suited = ContractPiece(table.Scene, slot, Math.Min(tier, 10), who, UnityEngine.Random.Range(1, 100000), kind);
+                    if (suited == null || loot.ActualDrops.Any(one => one != null && one.Id == suited.Id)) continue;
+                    loot.ActualDrops[i] = suited;
+                    break;
+                }
+            }
         }
 
         // With level sync, an outgrown dungeon's tiered pieces come from the dungeon nearest the player's level instead.

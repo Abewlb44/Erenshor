@@ -85,11 +85,40 @@ namespace AscendantRealms
                 glowsWere += glow * share; glowsNow += glowing * share;
                 string Kinds(Dictionary<string, int> of) => string.Join(", ", of.OrderByDescending(one => one.Value).Select(one => $"{one.Key} {one.Value * share:0.00}"));
                 log($"    per clear: {glow * share:0.0} worth a colour ({Kinds(were)}); {glowing * share:0.00} glow ({Kinds(now)})");
-                if (boss) { log($"  glowing corpses in one full clear: {glowsNow:0.0}, before {glowsWere:0.0}"); Check(glowsNow < 2.5f, "only a couple of glows in a clear"); }
+                if (boss) { log($"  glowing corpses in one full clear: {glowsNow:0.0}, before {glowsWere:0.0}"); Check(glowsNow < (DungeonClear.IsRaid(scene) ? DungeonClear.Size.Bosses + .5f : 2.5f), "only a couple of glows in a clear, and about one for each boss of a raid"); }
                 run += shards / (float)Math.Max(1, kills) * (boss ? DungeonClear.Size.Bosses : DungeonClear.Size.Trash);
                 if (boss) log($"  shards from the ordinary pieces of one full clear, {DungeonClear.Size.Bosses} bosses and {DungeonClear.Size.Trash} others: {run:0}");
                 if (kills == 0 || tier == 0) continue;
-                if (boss) Check(least >= 1 && most <= 4 && gear < kills * 2.2f && vanilla == 0 && usable > gear * .55f, "a boss leaves one or two pieces, mostly for the class");
+                if (boss && DungeonClear.IsRaid(scene))
+                {
+                    Check(least >= 1 && most <= 5 && gear < kills * 3f && vanilla == 0 && usable > gear * .65f, $"a raid boss leaves mostly gear for the class ({usable} of {gear})");
+                    // The same for every class of the game.
+                    foreach (var who in DungeonLoot.SamplePieces(tier).Where(item => item?.Classes != null).SelectMany(item => item.Classes).Where(one => one != null).Distinct().ToArray())
+                    {
+                        int of = 0, suits = 0, was = 0;
+                        var kinds = new Dictionary<Item.SlotType, int>();
+                        foreach (var loot in tables.Where(loot => DungeonClear.Boss(loot.GetComponent<NPC>(), scene)))
+                            for (int turn = 0; turn < 15; turn++)
+                            {
+                                loot.ActualDrops.Clear(); loot.ActualDropsQual.Clear();
+                                roll.Invoke(loot, null);
+                                DungeonLoot.ReplaceRolledGear(loot, tier);
+                                was += loot.ActualDrops.Count(item => DungeonLoot.IsDungeonGear(item) && DungeonLoot.UsableBy(item, who));
+                                DungeonLoot.SuitRaidGear(loot, tier, who);
+                                foreach (var item in loot.ActualDrops.Where(DungeonLoot.IsDungeonGear))
+                                {
+                                    of++;
+                                    if (!DungeonLoot.UsableBy(item, who)) continue;
+                                    suits++;
+                                    kinds[item.RequiredSlot] = kinds.TryGetValue(item.RequiredSlot, out int worn) ? worn + 1 : 1;
+                                }
+                            }
+                        log($"    {who.DisplayName}: {suits} of {of} usable, {was} of them before; " + string.Join(", ", kinds.OrderByDescending(one => one.Value).Select(one => $"{one.Key} {one.Value}")));
+                        Check(suits > of * .6f && kinds.Count >= 6, $"{who.DisplayName} finds gear for many slots");
+                        yield return null;
+                    }
+                }
+                else if (boss) Check(least >= 1 && most <= 4 && gear < kills * 2.2f && vanilla == 0 && usable > gear * .55f, "a boss leaves one or two pieces, mostly for the class");
                 else Check(gear < kills * .12f && most <= 1 && vanilla == 0, "others seldom leave gear");
                 yield return null;
             }

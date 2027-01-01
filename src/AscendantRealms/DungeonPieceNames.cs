@@ -29,13 +29,38 @@ namespace AscendantRealms
             if (IsAttuned(entry))
             {
                 int grade = EmpowerGrade(entry, tier);
-                return (grade > 0 ? GradeNames[grade] + " " : "") + name + " " + AttunementOf(entry).Suffix;
+                // Glowmere's own Tier 7 design is called Radiant too.
+                return (grade > 0 && design != GradeNames[grade] ? GradeNames[grade] + " " : "") + name + " " + AttunementOf(entry).Suffix;
             }
             int repeat = Enumerable.Range(0, entry).Count(previous => BaseIndex(table, family, visualTier, previous) == gear);
             if (repeat > 0)
                 name += " " + Epithets[(Array.IndexOf(Tables, table) * 5 + visualTier * 7 + family * 11 + gear * 3 + repeat) % Epithets.Length];
             // The last tier's design made with this tier's strength.
             return visualTier == tier ? name : "Reforged " + name;
+        }
+
+        // For the live test: every name that says a word twice in a row.
+        internal static (int Names, string[] Doubled) DoubledNamesForTest()
+        {
+            if (!LoadTemplates(GameData.ItemDB)) return (0, Array.Empty<string>());
+            int names = 0;
+            var doubled = new List<string>();
+            foreach (var table in Tables)
+                for (int tier = 1; tier <= table.Tiers.Length; tier++)
+                    for (int family = 0; family < table.Families.Length; family++)
+                    {
+                        var entries = Enumerable.Range(0, Bases.Length).Concat(table.Families[family].Boss ? AttunedEntries(table, family, tier) : Enumerable.Empty<int>());
+                        foreach (int entry in entries)
+                        {
+                            int gear = BaseIndex(table, family, tier, entry);
+                            if (!(TemplateFor(gear) is Item template)) continue;
+                            names++;
+                            string name = PieceName(table, family, tier, tier, entry, gear, template);
+                            var words = name.Split(' ');
+                            if (Enumerable.Range(1, words.Length - 1).Any(i => words[i] == words[i - 1])) doubled.Add($"{table.Name} T{tier}: {name}");
+                        }
+                    }
+            return (names, doubled.Distinct().ToArray());
         }
 
         // Vanilla has a few different items with one name: all but the first get an epithet.

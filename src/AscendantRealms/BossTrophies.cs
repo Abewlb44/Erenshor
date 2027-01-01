@@ -214,11 +214,14 @@ namespace AscendantRealms
             item.ItemIcon = KrakengardArt.Fused($"{id}_icon", model.ItemIcon, charm, main, second, hash % 2 == 0,
                 new KrakengardRelicProfile(0, Math.Max(1, tier), 0, gear, true), Math.Max(1, tier)) ?? template.ItemIcon;
             item.Lore = $"{TravelZones.Find(scene)?.Name ?? scene} · {(tier > 0 ? $"Dungeon Tier {tier} · " : "")}Boss trophy\nCarried only by {boss}";
-            DressRelic(item, template, gear, tier, Array.Find(Tables, table => table.Scene == scene)?.BudgetScale ?? .45f + .046f * LevelOf(scene), TrophyBudget);
+            float zoneScale = Array.Find(Tables, table => table.Scene == scene)?.BudgetScale ?? .45f + .046f * LevelOf(scene);
+            DressRelic(item, template, gear, tier, zoneScale, TrophyBudget);
             if (tier > 0)
             {
-                // A little of every attribute, but together no more than on other pieces: a trophy is worn for its power.
-                int Less(int value) => Mathf.RoundToInt(value * TrophyAttributes);
+                // A little of every attribute, but together no more than on a boss's own piece of the kind: a trophy is worn for its power.
+                int Sum(Item one) => one.Str + one.End + one.Dex + one.Agi + one.Int + one.Wis + one.Cha;
+                float share = Mathf.Min(TrophyAttributes, (Sum(template) + 3) * Budget(tier, true) * zoneScale * 1.1f / Mathf.Max(1, Sum(item)));
+                int Less(int value) => Mathf.RoundToInt(value * share);
                 (item.Str, item.End, item.Dex, item.Agi, item.Int, item.Wis, item.Cha) = (Less(item.Str), Less(item.End), Less(item.Dex), Less(item.Agi), Less(item.Int), Less(item.Wis), Less(item.Cha));
             }
             ApplyAffixes(item);

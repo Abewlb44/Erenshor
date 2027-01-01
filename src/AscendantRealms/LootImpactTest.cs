@@ -28,8 +28,10 @@ namespace AscendantRealms
             // --- Drops ---
             var roll = AccessTools.Method(typeof(LootTable), "InitLootTable");
             var tables = UnityEngine.Object.FindObjectsOfType<LootTable>().Where(loot => loot.GetComponent<NPC>() is NPC npc && npc.gameObject.scene.name == scene && DungeonClear.Combatant(npc) && DungeonLoot.InLootGroup(loot)).ToArray();
+            float run = 0f;
             foreach (bool boss in new[] { false, true })
             {
+                int shards = 0;
                 int kills = 0, gear = 0, vanilla = 0, most = 0, least = 99, usable = 0, special = 0, glow = 0;
                 foreach (var loot in tables.Where(loot => DungeonClear.Boss(loot.GetComponent<NPC>(), scene) == boss))
                     for (int turn = 0; turn < (boss ? 60 : 12); turn++)
@@ -40,12 +42,16 @@ namespace AscendantRealms
                         var pieces = loot.ActualDrops.Where(DungeonLoot.IsDungeonGear).ToArray();
                         kills++; gear += pieces.Length;
                         vanilla += loot.ActualDrops.Count(DungeonLoot.VanillaGear);
+                        for (int i = 0; i < loot.ActualDrops.Count; i++)
+                            if (DungeonLoot.IsDungeonGear(loot.ActualDrops[i]) && DungeonLoot.Prize(loot.ActualDrops[i]) == 0) shards += Salvage.Worth(loot.ActualDrops[i], i < loot.ActualDropsQual.Count ? loot.ActualDropsQual[i] : 1).Shards;
                         most = Math.Max(most, pieces.Length); least = Math.Min(least, pieces.Length);
                         usable += pieces.Count(item => DungeonLoot.UsableBy(item, player.CharacterClass));
                         special += pieces.Count(item => DungeonLoot.Prize(item) > 0);
                         for (int i = 0; i < loot.ActualDrops.Count; i++) if (FusionGameplay.GlowRarity(loot, loot.ActualDrops[i], loot.ActualDropsQual[i]) > 0) { glow++; break; }
                     }
                 log($"  {(boss ? "bosses" : "others")}: {kills} kills, {gear / (float)Math.Max(1, kills):0.000} mod pieces and {vanilla / (float)Math.Max(1, kills):0.00} of the game's own each, {least} to {most}; {usable} of {gear} usable, {special} special, {glow} glow");
+                run += shards / (float)Math.Max(1, kills) * (boss ? DungeonClear.Size.Bosses : DungeonClear.Size.Trash);
+                if (boss) log($"  shards from the ordinary pieces of one full clear, {DungeonClear.Size.Bosses} bosses and {DungeonClear.Size.Trash} others: {run:0}");
                 if (kills == 0 || tier == 0) continue;
                 if (boss) Check(least >= 1 && most <= 4 && gear < kills * 2.2f && vanilla == 0 && usable > gear * .55f, "a boss leaves one or two pieces, mostly for the class");
                 else Check(gear < kills * .12f && most <= 1 && vanilla == 0, "others seldom leave gear");
@@ -83,9 +89,26 @@ namespace AscendantRealms
             if (tier > 0)
             {
                 var rivals = new[] { DungeonLoot.PieceKind.Trash, DungeonLoot.PieceKind.Boss, DungeonLoot.PieceKind.Attuned }.Select(kind => DungeonLoot.ContractPiece(home2, trophy.RequiredSlot, tier, player.CharacterClass, 3, kind)).Where(item => item != null).ToArray();
-                var ratios = all.Select(one => DungeonLoot.Trophy(one.Item1, one.Item2, tier)).Select(item => (Item: item, Rival: DungeonLoot.ContractPiece(scene, item.RequiredSlot, tier, player.CharacterClass, 3, DungeonLoot.PieceKind.Boss)))
-                    .Where(one => one.Rival != null && Sum(one.Rival) > 0).Select(one => Sum(one.Item) / (float)Sum(one.Rival)).ToArray();
-                if (rivals.Length > 0) Check(Sum(trophy) <= rivals.Max(Sum) * 1.25f, $"a trophy has no more attributes than other pieces ({Sum(trophy)} to {rivals.Max(Sum)}; all against pieces from here {(ratios.Length == 0 ? 0f : ratios.Min()):0.00} to {(ratios.Length == 0 ? 0f : ratios.Max()):0.00})");
+                // Each against a boss piece of its own dungeon and slot: dungeons differ in strength.
+                var ratios = new List<float>();
+                for (int at = 1; at <= 10; at++)
+                {
+                    var here = new List<(float Ratio, string Name)>();
+                    foreach (var (place, boss) in all)
+                    {
+                        var item = DungeonLoot.Trophy(place, boss, at);
+                        var same = Enumerable.Range(0, 5).Select(seed => DungeonLoot.ContractPiece(place, item.RequiredSlot, at, null, seed, DungeonLoot.PieceKind.Boss)).Where(one => one != null && Sum(one) > 0).ToArray();
+                        if (same.Length > 0) here.Add((Sum(item) / (float)same.Average(Sum), item.ItemName));
+                    }
+                    if (here.Count == 0) continue;
+                    ratios.AddRange(here.Select(one => one.Ratio));
+                    log($"  Tier {at}: {here.Count} trophies have {here.Min(one => one.Ratio):0.00} to {here.Max(one => one.Ratio):0.00} times the attributes of a boss piece, {here.Average(one => one.Ratio):0.00} on average; most: {here.OrderByDescending(one => one.Ratio).First().Name}");
+                    yield return null;
+                }
+                Check(ratios.Count > 0 && ratios.Max() <= 1.3f && ratios.Average() > .85f, $"on every tier trophies are in line with their dungeon's boss pieces ({(ratios.Count == 0 ? 0f : ratios.Max()):0.00} at most)");
+                var (names, doubled) = DungeonLoot.DoubledNamesForTest();
+                Check(names > 1000 && doubled.Length == 0, $"{names} piece names, {doubled.Length} with a doubled word: {string.Join(", ", doubled.Take(6))}");
+                if (rivals.Length > 0) Check(Sum(trophy) <= rivals.Max(Sum) * 1.25f, $"a trophy has no more attributes than other pieces ({Sum(trophy)} to {rivals.Max(Sum)})");
                 log($"  {trophy.ItemName}: {trophy.RequiredSlot}, {trophy.HP} health, {trophy.AC} armor, {Sum(trophy)} attributes; an ordinary, a boss and an attuned piece: {string.Join(" / ", rivals.Select(item => $"{item.HP}, {item.AC}, {Sum(item)}"))}");
             }
             BossTrophies.ForgetForTest();
@@ -140,22 +163,30 @@ namespace AscendantRealms
             GameData.PlayerControl.CurrentTarget = foe;
             var combos = ClassCombos.Of(folk);
             int attack = Array.FindIndex(combos, one => one.Attack), free = Array.FindIndex(combos, one => one.Free), mend = Array.FindIndex(combos, one => !one.Attack && !one.Free);
-            int dealt = 0, before = 0, health = 0, struck = 0;
+            string blows = "";
+            string State(Character one) => $"{one.MyStats.CurrentHP}/{one.MyStats.CurrentMaxHP} health, ward {one.MyStats.SpellShield}, armor {one.MyStats.CurrentAC}, alive {one.Alive}, invulnerable {one.Invulnerable}, faction {one.MyFaction}, curses {EnemyCurses.On(one)}, share {LevelSync.ShareOf(one):0.00}, effects {string.Join(", ", one.MyStats.StatusEffects.Where(effect => effect?.Effect != null).Select(effect => effect.Effect.SpellName))}";
+            int ward = 0, dealt = 0, before = 0, health = 0, struck = 0;
             IEnumerable<object> Do(BossTrophies.Power? power, int which)
             {
                 BossTrophies.WornForTest = power;
                 ClassCombos.ForgetForTest();
                 dealt = 0;
+                blows = "";
                 for (int i = 0; i < 3; i++)
                 {
                     foe.Invulnerable = false;
+                    // Some enemies carry a ward that takes hits first, and on Heroic Tiers enemies dodge or parry about three in ten: a combo repeats only the health that was lost.
+                    ward = Math.Max(ward, foe.MyStats.SpellShield);
+                    foe.MyStats.SpellShield = 0;
                     foe.MyStats.CurrentHP = foe.MyStats.CurrentMaxHP;
                     player.CurrentHP = player.CurrentMaxHP;
                     foe.MyNPC.ForceAggroOn(me);
                     GameData.InCombat = true;
                     ClassCombos.Use(combos[which].Steps[i], foe);
                     int was = foe.MyStats.CurrentHP, blow = Math.Max(20, foe.MyStats.CurrentMaxHP / 20);
-                    foe.DamageMe(blow, true, GameData.DamageType.Physical, me, false, false, blow);
+                    int result = 0;
+                    for (int tries = 0; tries < 30 && result <= 0; tries++) result = foe.DamageMe(blow, true, GameData.DamageType.Physical, me, false, false, blow);
+                    blows += $" [{blow} gave {result}, {was} to {foe.MyStats.CurrentHP}]";
                     dealt += was - foe.MyStats.CurrentHP;
                     if (i < 2) yield return new WaitForSeconds(.45f);
                 }
@@ -167,7 +198,8 @@ namespace AscendantRealms
             }
             foreach (var step in Do(null, attack)) yield return step;
             float usual = ClassCombos.LastDamage / (float)Math.Max(1, dealt), rest = ClassCombos.ReadyInForTest(attack);
-            Check(Mathf.Abs(usual - ClassCombos.Share) < .03f && rest > 9f, $"without a trophy the attack combo repeats {usual:P0} and rests {rest:0.0} s");
+            Check(Mathf.Abs(usual - ClassCombos.Share) < .03f && rest > 9f, $"without a trophy the attack combo repeats {usual:P0} and rests {rest:0.0} s ({foe.MyStats.MyName}: {dealt} dealt, {ClassCombos.LastDamage} repeated;{blows}; {State(foe)}; attack {player.AttackAbility}, me alive {me.Alive})");
+            if (ward > 0) log($"  {foe.MyStats.MyName} had a ward of {ward}; a blow here is {Math.Max(20, foe.MyStats.CurrentMaxHP / 20)}");
             foreach (var (power, share) in new[] { (BossTrophies.Power.BreakingWave, BossTrophies.WaveShare), (BossTrophies.Power.SinglePoint, BossTrophies.PointShare), (BossTrophies.Power.RedFeast, BossTrophies.FeastShare) })
             {
                 foreach (var step in Do(power, attack)) yield return step;
@@ -333,6 +365,7 @@ namespace AscendantRealms
                     took = DungeonClear.ChooseForTest(1);
                     yield return null;
                 }
+                log($"  the two others give {others} shards");
                 Check(took && DungeonClear.ChoicesForTest.Length == 0 && bags.StoredSlots.Any(slot => slot != null && slot.MyItem == offers[1].Item && slot.Quantity == offers[1].Quality) && Salvage.Shards(bags) == others,
                     $"one is kept, the others give {others} shards ({Salvage.Shards(bags)})");
                 Check(!DungeonClear.ChooseForTest(0), "and that is all");
